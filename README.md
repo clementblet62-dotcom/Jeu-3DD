@@ -161,6 +161,7 @@ Chaque commerce de proximité a son **design 3D unique** selon sa spécialité.
 - Les habitants **arrivent** si le bonheur est d'au moins 50 ; s'il passe sous 40, des habitants **partent**.
 - **Taille des objets** : les **routes** occupent **2x2 cases**, les **decorations** (arbres, rochers, fontaines) **2x2**, les **parcs** **3x3**, et les **batiments** **4x4** (le centre commercial aussi **4x4**).
 - **Pas d'empilement** : tu ne peux pas poser un objet sur une case deja occupee. Le fantome devient **rouge** quand la position est invalide.
+- **Socle en beton** : les batiments ont un socle en beton (gris clair, comme les trottoirs) qui remplit leur empreinte et joint parfaitement les routes voisines.
 - **Après une vente** : le jeu retourne automatiquement à l'**écran de base** (mode Explorer, panneaux fermés).
 
 ## Messages et notifications
@@ -178,6 +179,7 @@ Chaque commerce de proximité a son **design 3D unique** selon sa spécialité.
 
 - Le bouton **Paramètres** est en bas du menu (livre en bas a droite).
 - Il permet de **refaire une partie** : supprime la sauvegarde et recharge le jeu avec une ville vide.
+- Il permet d'**afficher une grille** qui suit le cadrage de la carte.
 
 ## Technologies
 

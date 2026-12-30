@@ -120,6 +120,8 @@ var objectives: Array = []
 var obj_label: Label
 var info_panel: PanelContainer
 var settings_panel: PanelContainer
+var grid_overlay: Node3D
+var grid_visible := false
 var info_title: Label
 var info_level: Label
 var info_cost: Label
@@ -323,6 +325,11 @@ func _setup_ui() -> void:
 	var settings_title := _make_label(24)
 	settings_title.text = "Paramètres"
 	settings_vbox.add_child(settings_title)
+	var grid_check := CheckBox.new()
+	grid_check.text = "Afficher la grille"
+	grid_check.button_pressed = false
+	grid_check.toggled.connect(_toggle_grid)
+	settings_vbox.add_child(grid_check)
 	var reset_button := _make_tool_button("Refaire une partie", 18)
 	reset_button.add_theme_color_override("font_color", Color(1.0, 0.3, 0.3))
 	reset_button.pressed.connect(_confirm_reset)
@@ -1866,7 +1873,11 @@ func _exit_road_edit_mode() -> void:
 
 func _restore_node_material(node: Node) -> void:
 	if node is GeometryInstance3D:
-		node.material_override = null
+		if node.has_meta("original_material"):
+			node.material_override = node.get_meta("original_material")
+			node.remove_meta("original_material")
+		else:
+			node.material_override = null
 	for child in node.get_children():
 		_restore_node_material(child)
 
@@ -1886,6 +1897,8 @@ func _update_road_edit_visuals() -> void:
 
 func _set_selected_material(node: Node) -> void:
 	if node is GeometryInstance3D:
+		if not node.has_meta("original_material") and node.material_override != null:
+			node.set_meta("original_material", node.material_override)
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = Color(1.0, 0.8, 0.2, 0.7)
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -1898,7 +1911,7 @@ func _set_selected_material(node: Node) -> void:
 
 func _sell_selected_roads() -> void:
 	if road_edit_selected.is_empty():
-		_message("Selectionne des routes d'abord !")
+		_exit_road_edit_mode()
 		return
 	var count := 0
 	for cell in road_edit_selected.keys():
@@ -2184,6 +2197,49 @@ func _toggle_menu(open: bool) -> void:
 		_clear_item_actions()
 	menu_panel.visible = open
 	_update_road_controls()
+
+
+func _toggle_grid(enabled: bool) -> void:
+	grid_visible = enabled
+	if grid_overlay == null:
+		grid_overlay = Node3D.new()
+		add_child(grid_overlay)
+		_build_grid_mesh()
+	grid_overlay.visible = enabled
+
+
+func _build_grid_mesh() -> void:
+	for child in grid_overlay.get_children():
+		child.queue_free()
+	var half := MAP_CELLS * BUILD_CELL / 2.0
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(1.0, 1.0, 1.0, 0.3)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var step := BUILD_CELL
+	var x := -half
+	while x <= half:
+		var mi := MeshInstance3D.new()
+		var mesh := ImmediateMesh.new()
+		mesh.surface_begin(Mesh.PRIMITIVE_LINES, mat)
+		mesh.surface_add_vertex(Vector3(x, 1.6, -half))
+		mesh.surface_add_vertex(Vector3(x, 1.6, half))
+		mesh.surface_end()
+		mi.mesh = mesh
+		grid_overlay.add_child(mi)
+		x += step
+	var z := -half
+	while z <= half:
+		var mi := MeshInstance3D.new()
+		var mesh := ImmediateMesh.new()
+		mesh.surface_begin(Mesh.PRIMITIVE_LINES, mat)
+		mesh.surface_add_vertex(Vector3(-half, 1.6, z))
+		mesh.surface_add_vertex(Vector3(half, 1.6, z))
+		mesh.surface_end()
+		mi.mesh = mesh
+		grid_overlay.add_child(mi)
+		z += step
+	grid_overlay.visible = grid_visible
 
 
 func _show_settings() -> void:
