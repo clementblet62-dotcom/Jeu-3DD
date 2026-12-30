@@ -81,6 +81,7 @@ var niveau_value: Label
 var xp_value: Label
 var info_label: Label
 var message_label: Label
+var notification_label: Label
 var selected_label: Label
 var building_grid: GridContainer
 var menu_panel: PanelContainer
@@ -155,6 +156,9 @@ var hover_cell := Vector2i(-1, -1)
 var hover_position := Vector2.ZERO
 var hover_timer := 0.0
 var last_input_touch := false
+var last_tap_time := 0.0
+var last_tap_cell := Vector2i(-1, -1)
+var notification_timer := 0.0
 
 
 func _ready() -> void:
@@ -289,6 +293,14 @@ func _setup_ui() -> void:
 	layer.add_child(message_label)
 	message_label.text = "Les batiments produisent de l'argent : touche la piece doree au-dessus d'eux pour la collecter !"
 
+	notification_label = _make_label(20)
+	notification_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	notification_label.offset_top = -320
+	notification_label.offset_bottom = -288
+	notification_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
+	notification_label.visible = false
+	layer.add_child(notification_label)
+
 	selected_label = _make_label(24)
 	selected_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	selected_label.offset_top = -248
@@ -322,7 +334,7 @@ func _setup_ui() -> void:
 	cancel_road_button.offset_bottom = -20.0
 	cancel_road_button.add_theme_color_override("font_color", Color(1.0, 0.15, 0.15))
 	cancel_road_button.add_theme_color_override("font_hover_color", Color(1.0, 0.35, 0.35))
-	cancel_road_button.tooltip_text = "Arreter de poser des routes"
+	cancel_road_button.tooltip_text = "Arreter la pose d'objets"
 	cancel_road_button.visible = false
 	cancel_road_button.pressed.connect(_cancel_road_mode)
 	layer.add_child(cancel_road_button)
@@ -445,8 +457,13 @@ func _setup_ui() -> void:
 	hover_panel = PanelContainer.new()
 	hover_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hover_panel.visible = false
+	hover_panel.add_theme_constant_override("margin_left", 24)
+	hover_panel.add_theme_constant_override("margin_right", 24)
+	hover_panel.add_theme_constant_override("margin_top", 12)
+	hover_panel.add_theme_constant_override("margin_bottom", 12)
 	layer.add_child(hover_panel)
-	hover_label = _make_label(18)
+	hover_label = _make_label(40)
+	hover_label.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
 	hover_panel.add_child(hover_label)
 	Input.set_custom_mouse_cursor(hand_texture, Input.CURSOR_ARROW, Vector2(12, 4))
 	_select_category("service")
@@ -496,7 +513,7 @@ func _update_hand_cursor(screen_pos: Vector2) -> void:
 		if hover_panel != null:
 			hover_panel.visible = false
 		return
-	var cell = _building_at_screen(screen_pos)
+	var cell = _building_at_screen(screen_pos, 120.0)
 	if cell == null:
 		cell = Vector2i(-1, -1)
 	if cell != hover_cell:
@@ -510,7 +527,7 @@ func _update_hover(delta: float) -> void:
 		return
 	if hover_cell.x >= 0 and not mouse_down and touches.is_empty() and not long_press_done and mode == "explorer":
 		hover_timer += delta
-		if hover_timer >= 0.6:
+		if hover_timer >= 0.25:
 			if not buildings.has(hover_cell):
 				hover_panel.visible = false
 				return
@@ -895,18 +912,11 @@ func _release_long_press(screen_pos: Vector2) -> void:
 
 func _finish_placement() -> void:
 	_clear_ghost()
-	if mode == "route":
-		build_rotation = 0
-		build_rotation_manual = false
-		if rotation_button != null:
-			rotation_button.text = "Rotation : 0°"
-		selected_label.text = "Route sélectionnée - touche pour en poser une autre"
-		_update_road_controls()
-		return
-	mode = "explorer"
 	build_rotation = 0
 	build_rotation_manual = false
-	selected_label.text = "Objet posé - rouvre le livre pour en poser un autre"
+	if rotation_button != null:
+		rotation_button.text = "Rotation : 0°"
+	selected_label.text = "%s sélectionnée - touche pour en poser une autre" % DEFS[mode]["name"]
 	_update_road_controls()
 
 
@@ -973,6 +983,10 @@ func _process(delta: float) -> void:
 		growth_timer = 0.0
 		_update_population()
 	_produce(delta)
+	notification_timer += delta
+	if notification_timer >= 2.0:
+		notification_timer = 0.0
+		_update_notification()
 
 	var fwd := _ground_forward()
 	var right := fwd.cross(Vector3.UP).normalized()
@@ -1080,6 +1094,7 @@ func _collect_building(cell: Vector2i) -> void:
 	b["coin"].visible = false
 	_message("Revenus collectes : +%d  (+%d XP)" % [gain, xp_gain])
 	add_xp(xp_gain)
+	_update_notification()
 
 
 func _ground_forward() -> Vector3:
@@ -1265,7 +1280,15 @@ func handle_tap(screen_pos: Vector2) -> void:
 		return
 	var info_cell_tapped = _building_at_screen(screen_pos)
 	if info_cell_tapped != null:
-		_open_building_info(info_cell_tapped)
+		var now := Time.get_ticks_msec() / 1000.0
+		if info_cell_tapped == last_tap_cell and now - last_tap_time < 0.5:
+			_open_building_info(info_cell_tapped)
+			last_tap_cell = Vector2i(-1, -1)
+			last_tap_time = 0.0
+		else:
+			last_tap_cell = info_cell_tapped
+			last_tap_time = now
+			_message("Touche une deuxieme fois pour ouvrir le batiment !")
 		return
 	var removed: String = island.try_remove_at_screen(screen_pos, camera)
 	if removed == "":
@@ -1388,20 +1411,20 @@ func _cancel_road_mode() -> void:
 	mode = "explorer"
 	build_rotation = 0
 	build_rotation_manual = false
-	selected_label.text = "Mode Explorer - pose de routes annulee"
+	selected_label.text = "Mode Explorer - pose annulee"
 	_update_road_controls()
 
 
 func _update_road_controls() -> void:
-	var road_mode := mode == "route"
+	var placing_mode := mode != "explorer" and mode != "demolish"
 	var menu_open := false
 	if menu_panel != null:
 		menu_open = menu_panel.visible
 	if cancel_road_button != null:
-		cancel_road_button.visible = road_mode and not menu_open
+		cancel_road_button.visible = placing_mode and not menu_open
 	if rotation_button != null:
-		rotation_button.visible = mode != "explorer" and mode != "demolish" and not menu_open
-		if road_mode:
+		rotation_button.visible = placing_mode and not menu_open
+		if mode == "route":
 			rotation_button.offset_left = 94.0
 			rotation_button.offset_right = 264.0
 		else:
@@ -1510,6 +1533,23 @@ func _update_stats() -> void:
 
 func _message(text: String) -> void:
 	message_label.text = text
+
+
+func _update_notification() -> void:
+	if notification_label == null:
+		return
+	var pending_count := 0
+	var pending_total := 0
+	for cell in buildings:
+		var b: Dictionary = buildings[cell]
+		if b["pending"] > 0 and b["coin"] != null and b["coin"].visible:
+			pending_count += 1
+			pending_total += b["pending"]
+	if pending_count > 0:
+		notification_label.text = "%d batiment(s) avec %d $ a recoverer ! Va leur dire bonjour !" % [pending_count, pending_total]
+		notification_label.visible = true
+	else:
+		notification_label.visible = false
 
 
 func _housing_level(value: int) -> int:
@@ -2044,8 +2084,8 @@ func _update_objective_label() -> void:
 	obj_label.text = "Tous les objectifs sont termines ! Bravo !"
 
 
-func _building_at_screen(screen_pos: Vector2) -> Variant:
-	var best := 50.0
+func _building_at_screen(screen_pos: Vector2, radius: float = 50.0) -> Variant:
+	var best := radius
 	var result = null
 	for cell in buildings:
 		var b: Dictionary = buildings[cell]

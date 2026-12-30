@@ -86,21 +86,25 @@ La typographie utilise **Noto Sans**, police integree a Godot. Les boutons du me
 - **Glisser du doigt** (ou glisser a la souris avec le bouton gauche) : tourner la vue a **360 degres**. **Quand le zoom est rapproche**, glisser **deplace** la vue a la place de la faire tourner.
 - **Deux doigts** (ou **clic droit maintenu**, ou **fleches du clavier**) : se **deplacer**
 - **Zoom** : **molette de la souris** ou **pincer/ecarteler deux doigts**
-- **Toucher brièvement** : collecter une piece doree, ameliorer une habitation, enlever un arbre/roche (mode Explorer) ou construire
-- **Curseur main** : une **main** remplace le curseur de souris. En la laissant immobile **0,6 seconde** sur un batiment (sauf les routes), une **bulle** affiche son nom.
+- **Toucher brièvement** : collecter une piece doree, enlever un arbre/roche (mode Explorer) ou construire
+- **Double-tap sur un batiment** : touche deux fois rapidement le meme batiment pour ouvrir sa fiche (niveau, cout, revenus).
+- **Curseur main** : une **main** remplace le curseur de souris. En la laissant immobile **0,25 seconde** pres d'un batiment (sauf les routes), une **grande bulle** affiche son nom.
 - **Maintien sur le vide** : deplace la camera en glissant le doigt ou la souris.
 - **Maintien de 3 secondes sur un objet** : affiche les actions **revendre**, **tourner** et **deplacer en fantome**.
 - **Pose prioritaire** : en mode construction, toucher une case place l'objet sans ouvrir la fiche du bâtiment voisin.
 - **Rotation** : bouton **Rotation** ou touche **R**, par pas de **90°** jusqu'à **360°**. La fiche d'un bâtiment déjà placé propose aussi **Tourner 90°**.
 - **Aperçu transparent** : l'objet fantôme suit le doigt ou la souris pour aider à le positionner.
-- **Un objet à la fois** : après chaque placement, le jeu revient en mode Explorer ; rouvre le livre pour choisir un autre objet. **Exception : les routes restent en mode pose** avec leur fantôme.
-- **Route** : gratuite, avec trottoirs et lignes blanches, sans passage piéton. Le **X rouge** arrête le mode route ; le **bouton flèche circulaire** change sa rotation. Les routes voisines forment automatiquement des lignes droites, des **virages a 90° dans le meme style** (meme asphalte, trottoirs et lignes blanches) et des carrefours.
+- **Pose continue** : apres chaque placement, le jeu **reste en mode pose** avec le fantome de l'objet. Tu peux poser plusieurs objets de suite. Le **X rouge** en bas a gauche annule le mode pose pour **tous les objets** (pas seulement les routes).
+- **Notifications** : un message jaune en haut de l'ecran t'avertit quand des batiments ont de l'argent a recuperer (« Va leur dire bonjour ! »).
+- **Route** : gratuite, avec trottoirs et lignes blanches, sans passage piéton. Le **X rouge** arrête le mode pose ; le **bouton flèche circulaire** change sa rotation. Les routes voisines forment automatiquement des lignes droites, des **virages a 90° dans le meme style** (meme asphalte, trottoirs et lignes blanches) et des carrefours.
 
 ## Collecte des revenus
 
 Chaque batiment productif fabrique de l'argent selon sa periode. Quand un revenu est pret, une **piece doree apparition au-dessus du batiment**.
 
 **Touche la piece doree** pour recevoir **l'argent ET l'XP** correspondants. La piece disparait, et réapparaitra au prochain revenu.
+
+Quand plusieurs batiments ont de l'argent en attente, un **message jaune** s'affiche en haut de l'ecran pour te rappeler de les collecter.
 
 ## Les categories de batiments
 
