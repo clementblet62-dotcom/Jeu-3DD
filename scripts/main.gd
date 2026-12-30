@@ -164,6 +164,8 @@ var ghost_last_tap_time := 0.0
 var road_edit_mode := false
 var road_edit_cells: Dictionary = {}
 var road_edit_selected: Dictionary = {}
+var traffic_agents: Array = []
+var traffic_timer := 0.0
 
 
 func _ready() -> void:
@@ -571,7 +573,10 @@ func _select_category(cat: String) -> void:
 			var cost_text := "gratuit"
 			if int(def["cost"]) > 0:
 				cost_text = str(def["cost"])
-			button.text = "%s (%s)" % [def["name"], cost_text]
+			if def["cat"] == "habitation" and def.has("capacity"):
+				button.text = "%s\n%s hab. (%s)" % [def["name"], def["capacity"], cost_text]
+			else:
+				button.text = "%s (%s)" % [def["name"], cost_text]
 		else:
 			button.text = "%s niv.%d" % [def["name"], def["unlock"]]
 		button.pressed.connect(_select_tool.bind(kind))
@@ -997,6 +1002,7 @@ func _process(delta: float) -> void:
 			long_press_done = true
 			_on_long_press(press_start)
 	_update_hover(delta)
+	_update_traffic(delta)
 	objective_timer += delta
 	if objective_timer >= 1.0:
 		objective_timer = 0.0
@@ -1505,6 +1511,153 @@ func _find_connected_roads(start_cell: Vector2i) -> Dictionary:
 	return result
 
 
+func _spawn_traffic_agent() -> void:
+	var road_cells: Array = []
+	for cell in buildings:
+		if buildings[cell]["type"] == "route":
+			road_cells.append(cell)
+	if road_cells.is_empty():
+		return
+	if traffic_agents.size() >= 20:
+		return
+	var start_cell: Vector2i = road_cells[rng.randi_range(0, road_cells.size() - 1)]
+	var neighbors := _road_neighbors(start_cell)
+	if neighbors.is_empty():
+		return
+	var dirs := neighbors.keys()
+	var dir: String = dirs[rng.randi_range(0, dirs.size() - 1)]
+	var offset := Vector2i.ZERO
+	match dir:
+		"N": offset = Vector2i(0, -1)
+		"E": offset = Vector2i(1, 0)
+		"S": offset = Vector2i(0, 1)
+		"W": offset = Vector2i(-1, 0)
+	var next_cell := start_cell + offset
+	var is_car := rng.randf() < 0.4
+	var agent := {
+		"from": start_cell,
+		"to": next_cell,
+		"progress": 0.0,
+		"speed": rng.randf_range(0.8, 1.5) if is_car else rng.randf_range(0.4, 0.8),
+		"is_car": is_car,
+		"node": null
+	}
+	var node := _make_traffic_node(is_car)
+	node.position = _traffic_position(start_cell, next_cell, 0.0)
+	add_child(node)
+	agent["node"] = node
+	traffic_agents.append(agent)
+
+
+func _make_traffic_node(is_car: bool) -> Node3D:
+	var root := Node3D.new()
+	if is_car:
+		var body := MeshInstance3D.new()
+		var mesh := BoxMesh.new()
+		mesh.size = Vector3(0.8, 0.4, 1.4)
+		body.mesh = mesh
+		body.position = Vector3(0, 0.3, 0)
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(rng.randf_range(0.2, 0.9), rng.randf_range(0.2, 0.9), rng.randf_range(0.2, 0.9))
+		body.material_override = mat
+		root.add_child(body)
+		var cabin := MeshInstance3D.new()
+		var cabin_mesh := BoxMesh.new()
+		cabin_mesh.size = Vector3(0.6, 0.3, 0.7)
+		cabin.mesh = cabin_mesh
+		cabin.position = Vector3(0, 0.6, -0.1)
+		cabin.material_override = _material(Color(0.3, 0.4, 0.6))
+		root.add_child(cabin)
+	else:
+		var body := MeshInstance3D.new()
+		var mesh := CapsuleMesh.new()
+		mesh.radius = 0.15
+		mesh.height = 0.6
+		body.mesh = mesh
+		body.position = Vector3(0, 0.35, 0)
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(rng.randf_range(0.3, 0.9), rng.randf_range(0.3, 0.9), rng.randf_range(0.3, 0.9))
+		body.material_override = mat
+		root.add_child(body)
+		var head := MeshInstance3D.new()
+		var head_mesh := SphereMesh.new()
+		head_mesh.radius = 0.12
+		head_mesh.height = 0.24
+		head.mesh = head_mesh
+		head.position = Vector3(0, 0.75, 0)
+		head.material_override = _material(Color(0.95, 0.75, 0.55))
+		root.add_child(head)
+	return root
+
+
+func _traffic_position(from_cell: Vector2i, to_cell: Vector2i, t: float) -> Vector3:
+	var p0 := build_cell_center(from_cell)
+	var p1 := build_cell_center(to_cell)
+	var pos := p0.lerp(p1, t)
+	var h: float = island.terrain_height_at(pos.x, pos.z)
+	return Vector3(pos.x, h + 0.05, pos.z)
+
+
+func _update_traffic(delta: float) -> void:
+	traffic_timer += delta
+	if traffic_timer >= 3.0:
+		traffic_timer = 0.0
+		_spawn_traffic_agent()
+	var to_remove: Array = []
+	for i in range(traffic_agents.size()):
+		var agent: Dictionary = traffic_agents[i]
+		agent["progress"] += delta * agent["speed"]
+		if agent["progress"] >= 1.0:
+			var next_from: Vector2i = agent["to"]
+			var neighbors := _road_neighbors(next_from)
+			neighbors.erase(_direction_between(next_from, agent["from"]))
+			if neighbors.is_empty():
+				to_remove.append(i)
+				continue
+			var dirs := neighbors.keys()
+			var dir: String = dirs[rng.randi_range(0, dirs.size() - 1)]
+			var offset := Vector2i.ZERO
+			match dir:
+				"N": offset = Vector2i(0, -1)
+				"E": offset = Vector2i(1, 0)
+				"S": offset = Vector2i(0, 1)
+				"W": offset = Vector2i(-1, 0)
+			agent["from"] = next_from
+			agent["to"] = next_from + offset
+			agent["progress"] = 0.0
+		var node: Node3D = agent["node"]
+		if node != null:
+			node.position = _traffic_position(agent["from"], agent["to"], agent["progress"])
+			var dir_vec := build_cell_center(agent["to"]) - build_cell_center(agent["from"])
+			if dir_vec.length() > 0.01:
+				node.rotation.y = atan2(dir_vec.x, dir_vec.z)
+	for i in range(to_remove.size() - 1, -1, -1):
+		var idx: int = to_remove[i]
+		var agent: Dictionary = traffic_agents[idx]
+		if agent["node"] != null:
+			agent["node"].queue_free()
+		traffic_agents.remove_at(idx)
+
+
+func _direction_between(from_cell: Vector2i, to_cell: Vector2i) -> String:
+	var diff := to_cell - from_cell
+	if diff == Vector2i(0, -1):
+		return "N"
+	if diff == Vector2i(1, 0):
+		return "E"
+	if diff == Vector2i(0, 1):
+		return "S"
+	if diff == Vector2i(-1, 0):
+		return "W"
+	return ""
+
+
+func _material(color: Color) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	return mat
+
+
 func _enter_road_edit_mode(start_cell: Vector2i) -> void:
 	road_edit_mode = true
 	road_edit_cells = _find_connected_roads(start_cell)
@@ -1631,12 +1784,8 @@ func _update_road_controls() -> void:
 		cancel_road_button.visible = placing_mode and not menu_open
 	if rotation_button != null:
 		rotation_button.visible = placing_mode and not menu_open
-		if mode == "route":
-			rotation_button.offset_left = 94.0
-			rotation_button.offset_right = 264.0
-		else:
-			rotation_button.offset_left = 20.0
-			rotation_button.offset_right = 190.0
+		rotation_button.offset_left = 94.0
+		rotation_button.offset_right = 264.0
 
 
 func _place_building(screen_pos: Vector2) -> void:

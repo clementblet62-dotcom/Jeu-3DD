@@ -79,7 +79,7 @@ Les anciens modèles 3D ont été remplacés par un **nouveau module graphique**
 
 En haut de l'écran, des **cadres** affichent en permanence : **Habitants** (population / capacité), **Argent** (avec les revenus en attente), **Bonheur** (en %) et **Niveau** (avec le nombre d'XP restant avant le prochain niveau).
 
-La typographie utilise **Noto Sans**, police integree a Godot. Les boutons du menu de construction sont **agandis a 144×144 pixels** pour une meilleure lisibilité.
+La typographie utilise **Noto Sans**, police integree a Godot. Les boutons du menu de construction sont **agandis a 144×144 pixels** pour une meilleure lisibilité. Les **habitations** affichent leur **capacite en habitants** (ex : « 2 hab. »).
 
 ## Commandes
 
@@ -95,9 +95,10 @@ La typographie utilise **Noto Sans**, police integree a Godot. Les boutons du me
 - **Pose prioritaire** : en mode construction, toucher une case place l'objet sans ouvrir la fiche du bâtiment voisin.
 - **Rotation** : bouton **Rotation** ou touche **R**, par pas de **90°** jusqu'à **360°**. La fiche d'un bâtiment déjà placé propose aussi **Tourner 90°**.
 - **Aperçu transparent** : l'objet fantôme suit le doigt ou la souris pour aider à le positionner.
-- **Pose continue** : apres chaque placement, le jeu **reste en mode pose** avec le fantome de l'objet. Tu peux poser plusieurs objets de suite. Le **X rouge** en bas a gauche annule le mode pose pour **tous les objets** (pas seulement les routes).
+- **Pose continue** : apres chaque placement, le jeu **reste en mode pose** avec le fantome de l'objet. Tu peux poser plusieurs objets de suite. En bas a gauche : le **X rouge** annule le mode pose, et a sa **droite** la **fleche circulaire** change la rotation.
 - **Notifications** : un message jaune en haut de l'ecran t'avertit quand des batiments ont de l'argent a recuperer (« Va leur dire bonjour ! »).
 - **Route** : gratuite, avec trottoirs et lignes blanches, sans passage piéton. Le **X rouge** arrête le mode pose ; le **bouton flèche circulaire** change sa rotation. Les routes voisines forment automatiquement des lignes droites, des **virages a 90° dans le meme style** (meme asphalte, trottoirs et lignes blanches) et des carrefours.
+- **Trafic** : des **personnages** (petits bonhommes) et des **voitures** circulent automatiquement sur les routes de ta ville. Ils apparaissent regulierement et suivent le reseau routier.
 
 ## Collecte des revenus
 
