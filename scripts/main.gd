@@ -5,7 +5,7 @@ const TAP_MAX_MOVE := 12.0
 const BUILD_CELL := 2.0
 const MAX_LEVEL := 100
 const POP_TAX_PER_HABITANT := 1
-const CAT_NAMES := {"service": "Services", "habitation": "Habitations", "proximite": "Proximité", "commercial": "Commercial", "entreprise": "Entreprise", "usine": "Usine", "gouvernement": "Gouvernement"}
+const CAT_NAMES := {"service": "Services", "services_publics": "Services publics", "habitation": "Habitations", "proximite": "Proximité", "commercial": "Commercial", "entreprise": "Entreprise", "usine": "Usine", "gouvernement": "Gouvernement"}
 const HOUSING_CATS := {
 	"petite_maison": {"name": "Petite maison", "cost": 50, "time": 300.0, "income": 10, "capacity": 2, "unlock": 1, "xp": 15, "coin_h": 2.2},
 	"grande_maison": {"name": "Grande maison", "cost": 120, "time": 600.0, "income": 25, "capacity": 5, "unlock": 3, "xp": 25, "coin_h": 2.8},
@@ -19,7 +19,8 @@ const STYLES := {
 	"luxe": {"name": "luxe", "cost_mult": 1.8, "income_mult": 1.5}
 }
 var CATEGORIES := {
-	"service": ["route", "parc", "ecole", "hopital"],
+	"service": ["route", "parc"],
+	"services_publics": ["ecole", "college", "universite", "commissariat", "pompiers", "hopital"],
 	"proximite": ["commerce", "epicerie", "boulangerie", "poissonnerie", "boucherie", "bar", "restaurant", "pharmacie"],
 	"commercial": ["centre_commercial"],
 	"entreprise": ["bureau", "btp", "tech"],
@@ -29,8 +30,12 @@ var CATEGORIES := {
 var DEFS := {
 	"route": {"name": "Route", "cat": "service", "cost": 10, "xp": 5, "unlock": 1, "time": 0.0, "income": 0, "random": false},
 	"parc": {"name": "Parc", "cat": "service", "cost": 30, "xp": 10, "unlock": 2, "time": 0.0, "income": 0, "random": false},
-	"ecole": {"name": "École", "cat": "service", "cost": 120, "xp": 25, "unlock": 5, "time": 0.0, "income": 0, "random": false},
-	"hopital": {"name": "Hôpital", "cat": "service", "cost": 200, "xp": 30, "unlock": 10, "time": 0.0, "income": 0, "random": false},
+	"ecole": {"name": "École", "cat": "services_publics", "cost": 120, "xp": 25, "unlock": 5, "time": 0.0, "income": 0, "random": false},
+	"hopital": {"name": "Hôpital", "cat": "services_publics", "cost": 200, "xp": 30, "unlock": 10, "time": 0.0, "income": 0, "random": false},
+	"college": {"name": "Collège/Lycée", "cat": "services_publics", "cost": 200, "xp": 35, "unlock": 8, "time": 0.0, "income": 0, "random": false},
+	"universite": {"name": "Université", "cat": "services_publics", "cost": 400, "xp": 50, "unlock": 12, "time": 0.0, "income": 0, "random": false},
+	"commissariat": {"name": "Commissariat", "cat": "services_publics", "cost": 250, "xp": 30, "unlock": 6, "time": 0.0, "income": 0, "random": false},
+	"pompiers": {"name": "Caserne de pompiers", "cat": "services_publics", "cost": 300, "xp": 35, "unlock": 9, "time": 0.0, "income": 0, "random": false},
 	"commerce": {"name": "Commerce", "cat": "proximite", "cost": 80, "xp": 20, "unlock": 1, "time": 120.0, "income": 15, "random": false},
 	"epicerie": {"name": "Épicerie", "cat": "proximite", "cost": 60, "xp": 12, "unlock": 1, "time": 100.0, "income": 12, "random": false},
 	"boulangerie": {"name": "Boulangerie", "cat": "proximite", "cost": 70, "xp": 14, "unlock": 2, "time": 120.0, "income": 14, "random": false},
@@ -186,8 +191,10 @@ func _setup_ui() -> void:
 	explorer_button.icon = _icon_for("explorer")
 	explorer_button.pressed.connect(_select_category.bind("explorer"))
 	cat_grid.add_child(explorer_button)
-	for cat in ["service", "habitation", "proximite", "commercial", "entreprise", "usine", "gouvernement"]:
+	for cat in ["service", "services_publics", "habitation", "proximite", "commercial", "entreprise", "usine", "gouvernement"]:
 		var button := _make_tool_button(CAT_NAMES[cat], 16)
+		if cat == "services_publics":
+			button.icon = _icon_for("services_publics")
 		button.pressed.connect(_select_category.bind(cat))
 		cat_grid.add_child(button)
 	var scroll := ScrollContainer.new()
@@ -600,6 +607,14 @@ func _place_building(screen_pos: Vector2) -> void:
 			bonheur += 5
 		"hopital":
 			bonheur += 10
+		"college":
+			bonheur += 5
+		"universite":
+			bonheur += 8
+		"commissariat":
+			bonheur += 5
+		"pompiers":
+			bonheur += 5
 		_:
 			pass
 	bonheur = clampi(bonheur, 0, 100)
@@ -757,6 +772,26 @@ func make_building(kind: String) -> Node3D:
 		"hopital":
 			root.add_child(_box(Vector3(1.6, 1.4, 1.6), Vector3(0, 0.7, 0), Color(0.95, 0.95, 0.95)))
 			root.add_child(_box(Vector3(1.8, 0.2, 1.8), Vector3(0, 1.5, 0), Color(0.85, 0.2, 0.2)))
+		"college":
+			root.add_child(_box(Vector3(1.8, 1.6, 1.4), Vector3(0, 0.8, 0), Color(0.4, 0.55, 0.8)))
+			root.add_child(_box(Vector3(2.0, 0.15, 1.6), Vector3(0, 1.7, 0), Color(0.25, 0.35, 0.55)))
+			root.add_child(_cylinder(Vector3(0, 2.3, 0), 0.04, 1.0, Color(0.6, 0.6, 0.6)))
+			root.add_child(_box(Vector3(0.35, 0.22, 0.05), Vector3(0.2, 2.65, 0), Color(0.85, 0.2, 0.2)))
+		"universite":
+			root.add_child(_box(Vector3(2.0, 1.4, 1.6), Vector3(0, 0.7, 0), Color(0.9, 0.88, 0.8)))
+			root.add_child(_box(Vector3(2.2, 0.2, 1.8), Vector3(0, 1.5, 0), Color(0.7, 0.65, 0.55)))
+			for cx in [-0.66, -0.22, 0.22, 0.66]:
+				root.add_child(_cylinder(Vector3(float(cx), 0.6, 0.9), 0.1, 1.2, Color(0.95, 0.93, 0.85)))
+		"commissariat":
+			root.add_child(_box(Vector3(1.6, 1.3, 1.6), Vector3(0, 0.65, 0), Color(0.25, 0.35, 0.6)))
+			root.add_child(_box(Vector3(1.8, 0.15, 1.8), Vector3(0, 1.4, 0), Color(0.4, 0.55, 0.85)))
+			root.add_child(_cylinder(Vector3(0, 0.9, 0.82), 0.25, 0.05, Color(0.95, 0.95, 0.95), Vector3(90, 0, 0)))
+		"pompiers":
+			root.add_child(_box(Vector3(1.8, 1.2, 1.6), Vector3(0, 0.6, 0), Color(0.8, 0.25, 0.25)))
+			root.add_child(_box(Vector3(2.0, 0.15, 1.8), Vector3(0, 1.3, 0), Color(0.55, 0.15, 0.15)))
+			root.add_child(_box(Vector3(0.6, 0.8, 0.05), Vector3(-0.45, 0.4, 0.82), Color(0.25, 0.25, 0.3)))
+			root.add_child(_box(Vector3(0.6, 0.8, 0.05), Vector3(0.45, 0.4, 0.82), Color(0.25, 0.25, 0.3)))
+			root.add_child(_cylinder(Vector3(0, 1.5, 0), 0.15, 0.2, Color(0.95, 0.8, 0.2)))
 		"centre_commercial":
 			root.add_child(_box(Vector3(3.6, 2.0, 3.6), Vector3(0, 1.0, 0), Color(0.55, 0.4, 0.75)))
 			root.add_child(_box(Vector3(3.8, 0.2, 3.8), Vector3(0, 2.1, 0), Color(0.4, 0.3, 0.6)))
@@ -898,6 +933,31 @@ func _icon_for(kind: String) -> ImageTexture:
 				_icon_rect(img, 23, 0, 2, 5, roof)
 	else:
 		match kind:
+			"college":
+				_icon_rect(img, 10, 18, 28, 22, Color(0.4, 0.55, 0.8))
+				_icon_rect(img, 8, 14, 32, 4, Color(0.25, 0.35, 0.55))
+				_icon_rect(img, 23, 2, 2, 12, Color(0.6, 0.6, 0.6))
+				_icon_rect(img, 25, 2, 8, 5, Color(0.85, 0.2, 0.2))
+			"universite":
+				_icon_rect(img, 8, 20, 32, 20, Color(0.9, 0.88, 0.8))
+				_icon_rect(img, 6, 16, 36, 4, Color(0.7, 0.65, 0.55))
+				for cx in [12, 20, 28, 36]:
+					_icon_rect(img, cx, 22, 3, 16, Color(0.95, 0.93, 0.85))
+			"commissariat":
+				_icon_rect(img, 10, 18, 28, 22, Color(0.25, 0.35, 0.6))
+				_icon_rect(img, 8, 14, 32, 4, Color(0.4, 0.55, 0.85))
+				_icon_circle(img, 24, 28, 5, Color(0.95, 0.95, 0.95))
+			"pompiers":
+				_icon_rect(img, 8, 20, 32, 20, Color(0.8, 0.25, 0.25))
+				_icon_rect(img, 6, 16, 36, 4, Color(0.55, 0.15, 0.15))
+				_icon_rect(img, 12, 24, 8, 14, Color(0.25, 0.25, 0.3))
+				_icon_rect(img, 28, 24, 8, 14, Color(0.25, 0.25, 0.3))
+				_icon_circle(img, 24, 12, 3, Color(0.95, 0.8, 0.2))
+			"services_publics":
+				_icon_rect(img, 8, 20, 32, 20, Color(0.9, 0.88, 0.8))
+				_icon_triangle(img, 24, 20, 18, 10, Color(0.7, 0.65, 0.55))
+				_icon_rect(img, 23, 2, 2, 10, Color(0.6, 0.6, 0.6))
+				_icon_rect(img, 25, 2, 8, 5, Color(0.85, 0.2, 0.2))
 			"route":
 				_icon_rect(img, 4, 20, 40, 10, Color(0.25, 0.25, 0.28))
 				_icon_rect(img, 8, 24, 6, 2, Color(0.95, 0.95, 0.95))

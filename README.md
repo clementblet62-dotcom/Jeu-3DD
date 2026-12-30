@@ -25,7 +25,8 @@ Chaque batiment productif fabrique de l'argent selon sa periode. Quand un revenu
 
 | Catégorie | Contenu |
 |---|---|
-| Services | Route, Parc, École, Hôpital |
+| Services | Route, Parc |
+| Services publics | École, Collège/Lycée, Université, Commissariat, Caserne de pompiers, Hôpital —avec designs 3D uniques et icônes dans le menu |
 | Habitations | 5 categories x 3 styles (classique, moderne, luxe) = 15 types |
 | Commerce de proximité | Commerce, Épicerie, Boulangerie, Poissonnerie, Boucherie, Bar, Restaurant, Pharmacie —cycles courts |
 | Commercial | Centre commercial (grand batiment, 4 cases) —cycles moyens |
