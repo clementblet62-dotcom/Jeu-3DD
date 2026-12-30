@@ -1,0 +1,475 @@
+extends RefCounted
+
+const BUILD_CELL := 2.0
+
+
+func make_building(kind: String, def: Dictionary, building_level: int = 1, dims: Dictionary = {}) -> Node3D:
+	var cat: String = def["cat"]
+	if cat == "habitation":
+		return make_housing(def, building_level, dims)
+	if cat == "commodites":
+		return make_commodite(def)
+	if kind == "route":
+		return make_route()
+	if kind == "parc":
+		return make_park_service()
+	if cat == "proximite":
+		return make_shop(kind)
+	return make_structure(kind, def)
+
+
+func _box(size: Vector3, pos: Vector3, color: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	mi.mesh = mesh
+	mi.position = pos
+	mi.material_override = _material(color)
+	return mi
+
+
+func _cylinder(pos: Vector3, radius: float, height: float, color: Color, rot_deg: Vector3 = Vector3.ZERO, top_radius: float = -1.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.bottom_radius = radius
+	if top_radius < 0.0:
+		mesh.top_radius = radius
+	else:
+		mesh.top_radius = top_radius
+	mesh.height = height
+	mesh.radial_segments = 10
+	mi.mesh = mesh
+	mi.position = pos
+	mi.rotation_degrees = rot_deg
+	mi.material_override = _material(color)
+	return mi
+
+
+func _sphere(pos: Vector3, radius: float, scale: Vector3, color: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var mesh := SphereMesh.new()
+	mesh.radius = radius
+	mesh.height = radius * 2.0
+	mesh.radial_segments = 10
+	mesh.rings = 5
+	mi.mesh = mesh
+	mi.position = pos
+	mi.scale = scale
+	mi.material_override = _material(color)
+	return mi
+
+
+func _material(color: Color) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.roughness = 0.72
+	return mat
+
+
+func _multi_mesh(transforms: Array, color: Color) -> MultiMeshInstance3D:
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3.ONE
+	var multi := MultiMesh.new()
+	multi.transform_format = MultiMesh.TRANSFORM_3D
+	multi.mesh = mesh
+	multi.instance_count = transforms.size()
+	for i in range(transforms.size()):
+		multi.set_instance_transform(i, transforms[i])
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = multi
+	node.material_override = _material(color)
+	return node
+
+
+func _door(pos: Vector3, color: Color) -> Node3D:
+	var root := Node3D.new()
+	root.add_child(_box(Vector3(0.42, 0.68, 0.07), pos, color))
+	root.add_child(_sphere(pos + Vector3(0.13, 0, 0.06), 0.035, Vector3.ONE, Color(0.95, 0.8, 0.25)))
+	return root
+
+
+func _palette(style: String) -> Dictionary:
+	match style:
+		"moderne":
+			return {
+				"body": Color(0.34, 0.42, 0.5), "roof": Color(0.16, 0.22, 0.29),
+				"glass": Color(0.2, 0.55, 0.75), "frame": Color(0.82, 0.87, 0.9),
+				"trim": Color(0.55, 0.65, 0.72), "door": Color(0.12, 0.18, 0.25)
+			}
+		"luxe":
+			return {
+				"body": Color(0.82, 0.85, 0.88), "roof": Color(0.62, 0.48, 0.18),
+				"glass": Color(0.3, 0.65, 0.82), "frame": Color(0.98, 0.98, 0.95),
+				"trim": Color(0.8, 0.67, 0.3), "door": Color(0.25, 0.22, 0.18)
+			}
+		_:
+			return {
+				"body": Color(0.7, 0.66, 0.56), "roof": Color(0.5, 0.2, 0.16),
+				"glass": Color(0.25, 0.45, 0.62), "frame": Color(0.94, 0.93, 0.88),
+				"trim": Color(0.62, 0.58, 0.5), "door": Color(0.3, 0.2, 0.14)
+			}
+
+
+func _fallback_dimensions(hcat: String, building_level: int) -> Dictionary:
+	var lvl := clampi(building_level, 1, 10)
+	var floors := 1
+	var height := 1.2
+	var width := 1.2
+	var depth := 1.2
+	match hcat:
+		"grande_maison":
+			floors = 2
+			height = 1.8
+			width = 1.4
+			depth = 1.3
+		"appart_banlieue":
+			floors = 4
+			height = 2.6
+			width = 1.5
+			depth = 1.4
+		"grand_appart":
+			floors = 5
+			height = 3.6
+			width = 1.6
+			depth = 1.5
+		"gratte_ciel":
+			floors = roundi(10.0 + float(lvl - 1) * 40.0 / 9.0)
+			height = 6.0 + float(floors - 10) * 0.35
+			width = 1.3
+			depth = 1.3
+	return {"floors": floors, "height": height, "floor_height": height / float(floors), "width": width, "depth": depth}
+
+
+func make_housing(def: Dictionary, building_level: int, dims: Dictionary) -> Node3D:
+	var root := Node3D.new()
+	var hcat: String = def["hcat"]
+	var style: String = def["style"]
+	var d := dims
+	if d.is_empty():
+		d = _fallback_dimensions(hcat, building_level)
+	root.set_meta("housing_dims", d)
+	var palette := _palette(style)
+	var width: float = d["width"]
+	var depth: float = d["depth"]
+	var height: float = d["height"]
+	var floors: int = d["floors"]
+	root.add_child(_box(Vector3(width + 0.4, 0.08, depth + 0.4), Vector3(0, 0.04, 0), Color(0.5, 0.54, 0.52)))
+	var sections: Array = []
+	var roof_width := width
+	var roof_depth := depth
+	if floors >= 8:
+		var lower_height := height * 0.72
+		var lower_floors := maxi(1, roundi(float(floors) * 0.72))
+		var upper_floors := maxi(1, floors - lower_floors)
+		sections.append({"width": width, "depth": depth, "y": 0.0, "height": lower_height, "floors": lower_floors})
+		sections.append({"width": width * 0.78, "depth": depth * 0.82, "y": lower_height, "height": height - lower_height, "floors": upper_floors})
+		roof_width = width * 0.78
+		roof_depth = depth * 0.82
+	else:
+		sections.append({"width": width, "depth": depth, "y": 0.0, "height": height, "floors": floors})
+	for i in range(sections.size()):
+		var section: Dictionary = sections[i]
+		_add_section(root, section, palette, i == 0)
+	root.add_child(_box(Vector3(roof_width + 0.14, 0.12, roof_depth + 0.14), Vector3(0, height + 0.06, 0), palette["roof"]))
+	if floors >= 6:
+		root.add_child(_box(Vector3(roof_width * 0.42, 0.28, roof_depth * 0.42), Vector3(0, height + 0.25, 0), palette["roof"]))
+		root.add_child(_box(Vector3(roof_width * 0.2, 0.18, roof_depth * 0.2), Vector3(roof_width * 0.22, height + 0.43, -roof_depth * 0.22), palette["trim"]))
+		var antenna_height := 1.4 if style == "luxe" else 1.0
+		root.add_child(_cylinder(Vector3(0, height + 0.4 + antenna_height / 2.0, 0), 0.05, antenna_height, palette["trim"]))
+		root.add_child(_sphere(Vector3(0, height + 0.4 + antenna_height, 0), 0.08, Vector3.ONE, Color(0.9, 0.15, 0.1)))
+	elif hcat == "petite_maison" or hcat == "grande_maison":
+		var chimney := Vector3(width * 0.25, height + 0.35, -depth * 0.25)
+		root.add_child(_box(Vector3(0.14, 0.5, 0.14), chimney, Color(0.42, 0.28, 0.22)))
+		root.add_child(_box(Vector3(0.2, 0.06, 0.2), chimney + Vector3(0, 0.28, 0), Color(0.2, 0.2, 0.22)))
+	return root
+
+
+func _append_window(frames: Array, glass: Array, center: Vector3, size: Vector2, axis: String, direction: float) -> void:
+	var frame_size: Vector3
+	var glass_size: Vector3
+	var glass_center := center
+	if axis == "z":
+		frame_size = Vector3(size.x + 0.07, size.y + 0.05, 0.06)
+		glass_size = Vector3(size.x, size.y, 0.08)
+		glass_center.z += direction * 0.04
+	else:
+		frame_size = Vector3(0.06, size.y + 0.05, size.x + 0.07)
+		glass_size = Vector3(0.08, size.y, size.x)
+		glass_center.x += direction * 0.04
+	frames.append(Transform3D(Basis.from_scale(frame_size), center))
+	glass.append(Transform3D(Basis.from_scale(glass_size), glass_center))
+
+
+func _add_section(root: Node3D, section: Dictionary, palette: Dictionary, add_door: bool) -> void:
+	var width: float = section["width"]
+	var depth: float = section["depth"]
+	var y0: float = section["y"]
+	var section_height: float = section["height"]
+	var floors: int = section["floors"]
+	root.add_child(_box(Vector3(width, section_height, depth), Vector3(0, y0 + section_height / 2.0, 0), palette["body"]))
+	var floor_height := section_height / float(floors)
+	var frames: Array = []
+	var glass: Array = []
+	var columns := 3 if width >= 1.45 else 2
+	var side_columns := 2 if depth >= 1.4 else 1
+	var window_h := minf(0.42, floor_height * 0.55)
+	var window_w := minf(0.32, width * 0.2)
+	for f in range(floors):
+		var wy := y0 + (float(f) + 0.5) * floor_height
+		for face in [-1, 1]:
+			var face_f := float(face)
+			for i in range(columns):
+				var wx := 0.0
+				if columns == 2:
+					wx = -width * 0.24 + float(i) * width * 0.48
+				else:
+					wx = -width * 0.3 + float(i) * width * 0.3
+				if add_door and f == 0 and face == 1 and absf(wx) < 0.25:
+					continue
+				_append_window(frames, glass, Vector3(wx, wy, face_f * (depth / 2.0 + 0.03)), Vector2(window_w, window_h), "z", face_f)
+		for side in [-1, 1]:
+			var side_f := float(side)
+			for i in range(side_columns):
+				var wz := 0.0
+				if side_columns == 2:
+					wz = -depth * 0.22 + float(i) * depth * 0.44
+				_append_window(frames, glass, Vector3(side_f * (width / 2.0 + 0.03), wy, wz), Vector2(window_w, window_h), "x", side_f)
+	root.add_child(_multi_mesh(frames, palette["frame"]))
+	root.add_child(_multi_mesh(glass, palette["glass"]))
+	if floors >= 4:
+		for x in [-width / 2.0, width / 2.0]:
+			for z in [-depth / 2.0, depth / 2.0]:
+				root.add_child(_box(Vector3(0.06, section_height, 0.06), Vector3(x, y0 + section_height / 2.0, z), palette["trim"]))
+		for f in range(4, floors, 4):
+			var band_y := y0 + float(f) * floor_height
+			root.add_child(_box(Vector3(width + 0.06, 0.035, depth + 0.06), Vector3(0, band_y, 0), palette["trim"]))
+	if add_door:
+		var door_h := minf(0.65, maxf(0.35, section_height * 0.25))
+		root.add_child(_door(Vector3(0, door_h / 2.0, depth / 2.0 + 0.07), palette["door"]))
+
+
+func make_structure(kind: String, _def: Dictionary) -> Node3D:
+	var specs := {
+		"ecole": [1.8, 1.5, 1.5, Color(0.85, 0.68, 0.3), Color(0.55, 0.35, 0.18)],
+		"hopital": [1.7, 1.6, 1.8, Color(0.9, 0.92, 0.9), Color(0.75, 0.2, 0.2)],
+		"college": [1.8, 1.5, 1.8, Color(0.35, 0.5, 0.72), Color(0.2, 0.3, 0.5)],
+		"universite": [2.0, 1.7, 2.0, Color(0.85, 0.82, 0.72), Color(0.55, 0.5, 0.4)],
+		"commissariat": [1.7, 1.6, 1.6, Color(0.25, 0.35, 0.58), Color(0.15, 0.22, 0.4)],
+		"pompiers": [1.9, 1.7, 1.5, Color(0.75, 0.22, 0.22), Color(0.45, 0.12, 0.12)],
+		"eau": [1.5, 1.5, 1.4, Color(0.55, 0.6, 0.65), Color(0.2, 0.45, 0.75)],
+		"electricite": [1.7, 1.5, 1.4, Color(0.4, 0.42, 0.46), Color(0.85, 0.7, 0.2)],
+		"assainissement": [1.7, 1.5, 1.1, Color(0.35, 0.48, 0.43), Color(0.2, 0.5, 0.5)],
+		"centre_commercial": [3.6, 3.6, 2.6, Color(0.48, 0.38, 0.62), Color(0.28, 0.2, 0.42)],
+		"bureau": [1.5, 1.5, 2.8, Color(0.35, 0.42, 0.5), Color(0.2, 0.27, 0.34)],
+		"btp": [1.6, 1.5, 1.5, Color(0.85, 0.65, 0.18), Color(0.55, 0.4, 0.1)],
+		"tech": [1.5, 1.5, 2.2, Color(0.2, 0.3, 0.55), Color(0.1, 0.18, 0.35)],
+		"usine": [1.8, 1.6, 1.5, Color(0.42, 0.44, 0.46), Color(0.25, 0.27, 0.3)],
+		"mairie": [1.9, 1.8, 1.8, Color(0.85, 0.8, 0.68), Color(0.55, 0.25, 0.25)]
+	}
+	var spec: Array = [1.5, 1.5, 1.8, Color(0.5, 0.55, 0.6), Color(0.3, 0.35, 0.4)]
+	if specs.has(kind):
+		spec = specs[kind]
+	var width: float = spec[0]
+	var depth: float = spec[1]
+	var height: float = spec[2]
+	var palette := _palette("moderne")
+	palette["body"] = spec[3]
+	palette["roof"] = spec[4]
+	var root := Node3D.new()
+	root.add_child(_box(Vector3(width + 0.4, 0.08, depth + 0.4), Vector3(0, 0.04, 0), Color(0.5, 0.54, 0.52)))
+	var floors := maxi(1, roundi(height / 0.65))
+	_add_section(root, {"width": width, "depth": depth, "y": 0.0, "height": height, "floors": floors}, palette, true)
+	root.add_child(_box(Vector3(width + 0.15, 0.12, depth + 0.15), Vector3(0, height + 0.06, 0), spec[4]))
+	_add_function_details(root, kind, width, depth, height)
+	return root
+
+
+func _add_function_details(root: Node3D, kind: String, width: float, depth: float, height: float) -> void:
+	match kind:
+		"hopital":
+			root.add_child(_box(Vector3(0.18, 0.12, 0.55), Vector3(0, height + 0.25, 0), Color(0.85, 0.15, 0.15)))
+			root.add_child(_box(Vector3(0.55, 0.12, 0.18), Vector3(0, height + 0.25, 0), Color(0.85, 0.15, 0.15)))
+		"ecole", "college", "universite":
+			root.add_child(_cylinder(Vector3(width * 0.3, height + 0.65, 0), 0.04, 1.3, Color(0.65, 0.65, 0.65)))
+			root.add_child(_box(Vector3(0.45, 0.25, 0.05), Vector3(width * 0.3 + 0.22, height + 1.1, 0), Color(0.85, 0.2, 0.2)))
+		"commissariat":
+			root.add_child(_box(Vector3(0.55, 0.28, 0.08), Vector3(0, height * 0.65, depth / 2 + 0.1), Color(0.85, 0.9, 1.0)))
+			root.add_child(_cylinder(Vector3(0, height * 0.65, depth / 2 + 0.15), 0.12, 0.05, Color(0.2, 0.35, 0.7), Vector3(90, 0, 0)))
+		"pompiers":
+			for x in [-width * 0.25, width * 0.25]:
+				root.add_child(_box(Vector3(width * 0.35, height * 0.55, 0.08), Vector3(x, height * 0.3, depth / 2 + 0.08), Color(0.15, 0.17, 0.2)))
+			root.add_child(_cylinder(Vector3(0, height + 0.25, 0), 0.12, 0.18, Color(0.95, 0.75, 0.2)))
+		"eau":
+			root.add_child(_cylinder(Vector3(0, height + 0.55, 0), 0.45, 0.8, Color(0.2, 0.5, 0.85)))
+		"electricite":
+			for x in [-width * 0.25, width * 0.25]:
+				root.add_child(_cylinder(Vector3(x, height + 0.6, 0), 0.08, 1.2, Color(0.65, 0.65, 0.68)))
+			root.add_child(_box(Vector3(0.35, 0.25, 0.08), Vector3(0, height * 0.65, depth / 2 + 0.1), Color(0.95, 0.8, 0.2)))
+		"assainissement":
+			for x in [-width * 0.25, width * 0.25]:
+				root.add_child(_cylinder(Vector3(x, height + 0.35, 0), 0.3, 0.5, Color(0.2, 0.55, 0.55)))
+		"centre_commercial":
+			root.add_child(_box(Vector3(width * 0.7, 0.35, 0.08), Vector3(0, height * 0.75, depth / 2 + 0.12), Color(0.95, 0.75, 0.25)))
+		"bureau", "tech":
+			root.add_child(_cylinder(Vector3(0, height + 0.75, 0), 0.05, 1.5, Color(0.7, 0.75, 0.8)))
+			if kind == "tech":
+				root.add_child(_sphere(Vector3(0, height + 1.55, 0), 0.12, Vector3.ONE, Color(0.2, 0.75, 1.0)))
+		"btp":
+			root.add_child(_cylinder(Vector3(width * 0.35, height + 0.7, 0), 0.06, 1.4, Color(0.65, 0.65, 0.65)))
+			root.add_child(_box(Vector3(1.0, 0.1, 0.1), Vector3(width * 0.35 - 0.35, height + 1.35, 0), Color(0.65, 0.65, 0.65)))
+		"usine":
+			for x in [-width * 0.25, width * 0.25]:
+				root.add_child(_cylinder(Vector3(x, height + 0.7, 0), 0.16, 1.4, Color(0.25, 0.27, 0.3)))
+				root.add_child(_sphere(Vector3(x, height + 1.5, 0), 0.22, Vector3.ONE, Color(0.75, 0.75, 0.75)))
+		"mairie":
+			root.add_child(_sphere(Vector3(0, height + 0.35, 0), 0.55, Vector3(1, 0.55, 1), Color(0.6, 0.25, 0.25)))
+			root.add_child(_cylinder(Vector3(0, height + 1.0, 0), 0.04, 0.8, Color(0.65, 0.65, 0.65)))
+			root.add_child(_box(Vector3(0.35, 0.2, 0.05), Vector3(0.18, height + 1.25, 0), Color(0.85, 0.2, 0.2)))
+
+
+func make_shop(kind: String) -> Node3D:
+	var colors := {
+		"epicerie": Color(0.25, 0.6, 0.3), "boulangerie": Color(0.85, 0.65, 0.35),
+		"poissonnerie": Color(0.3, 0.65, 0.8), "boucherie": Color(0.75, 0.3, 0.3),
+		"bar": Color(0.3, 0.22, 0.38), "restaurant": Color(0.85, 0.4, 0.22),
+		"pharmacie": Color(0.85, 0.9, 0.85), "commerce": Color(0.3, 0.5, 0.8)
+	}
+	var body: Color = colors.get(kind, Color(0.4, 0.55, 0.7))
+	var palette := _palette("moderne")
+	palette["body"] = body
+	palette["roof"] = body.darkened(0.3)
+	var root := Node3D.new()
+	root.add_child(_box(Vector3(1.65, 0.08, 1.55), Vector3(0, 0.04, 0), Color(0.5, 0.54, 0.52)))
+	_add_section(root, {"width": 1.3, "depth": 1.2, "y": 0.0, "height": 1.25, "floors": 2}, palette, true)
+	root.add_child(_box(Vector3(1.45, 0.12, 1.35), Vector3(0, 1.31, 0), palette["roof"]))
+	for i in range(3):
+		root.add_child(_box(Vector3(0.35, 0.08, 0.35), Vector3(-0.4 + float(i) * 0.4, 0.95, 0.75), Color(0.95, 0.95, 0.9)))
+	_add_shop_object(root, kind)
+	return root
+
+
+func _add_shop_object(root: Node3D, kind: String) -> void:
+	match kind:
+		"epicerie":
+			for i in range(3):
+				root.add_child(_sphere(Vector3(-0.25 + float(i) * 0.25, 1.55, 0), 0.13, Vector3.ONE, Color(0.85, 0.25, 0.2)))
+		"boulangerie":
+			root.add_child(_cylinder(Vector3(-0.15, 1.6, 0), 0.07, 0.7, Color(0.85, 0.6, 0.25), Vector3(0, 0, 35)))
+			root.add_child(_cylinder(Vector3(0.15, 1.6, 0), 0.07, 0.7, Color(0.85, 0.6, 0.25), Vector3(0, 0, -35)))
+		"poissonnerie":
+			root.add_child(_sphere(Vector3(0, 1.6, 0), 0.25, Vector3(1.4, 0.6, 0.5), Color(0.55, 0.75, 0.85)))
+			root.add_child(_cylinder(Vector3(-0.4, 1.6, 0), 0.15, 0.25, Color(0.55, 0.75, 0.85), Vector3(0, 0, 90), 0.0))
+		"boucherie":
+			root.add_child(_sphere(Vector3(0, 1.6, 0), 0.3, Vector3(1.0, 0.8, 0.8), Color(0.85, 0.25, 0.3)))
+		"bar":
+			root.add_child(_cylinder(Vector3(0, 1.55, 0), 0.2, 0.45, Color(0.85, 0.6, 0.2)))
+			root.add_child(_sphere(Vector3(0, 1.82, 0), 0.22, Vector3(1, 0.4, 1), Color(0.95, 0.95, 0.95)))
+		"restaurant":
+			root.add_child(_cylinder(Vector3(0.45, 1.55, 0), 0.05, 0.8, Color(0.6, 0.6, 0.6)))
+			root.add_child(_cylinder(Vector3(0.45, 1.95, 0), 0.55, 0.3, Color(0.85, 0.25, 0.2), Vector3.ZERO, 0.0))
+		"pharmacie":
+			root.add_child(_box(Vector3(0.16, 0.12, 0.5), Vector3(0, 1.6, 0), Color(0.1, 0.7, 0.3)))
+			root.add_child(_box(Vector3(0.5, 0.12, 0.16), Vector3(0, 1.6, 0), Color(0.1, 0.7, 0.3)))
+		_:
+			root.add_child(_box(Vector3(0.45, 0.35, 0.25), Vector3(0, 1.55, 0), Color(0.9, 0.75, 0.3)))
+
+
+func make_commodite(def: Dictionary) -> Node3D:
+	var group: String = def["kind"]
+	var variant: int = int(def["variant"])
+	match group:
+		"arbre":
+			return _make_tree(variant)
+		"rocher":
+			return _make_rock(variant)
+		"fontaine":
+			return _make_fountain(variant)
+		"parc":
+			return _make_park(variant)
+	return Node3D.new()
+
+
+func _make_tree(variant: int) -> Node3D:
+	var root := Node3D.new()
+	var colors := [Color(0.2, 0.55, 0.2), Color(0.15, 0.45, 0.25), Color(0.35, 0.65, 0.25), Color(0.75, 0.75, 0.65), Color(0.15, 0.4, 0.2), Color(0.8, 0.45, 0.55), Color(0.45, 0.55, 0.35), Color(0.35, 0.65, 0.3), Color(0.65, 0.45, 0.7), Color(0.2, 0.35, 0.25)]
+	var color: Color = colors[variant % colors.size()]
+	root.add_child(_cylinder(Vector3(0, 0.45, 0), 0.12, 0.9, Color(0.42, 0.28, 0.15)))
+	if variant % 3 == 0:
+		root.add_child(_cylinder(Vector3(0, 1.3, 0), 0.65, 1.3, color, Vector3.ZERO, 0.0))
+	else:
+		root.add_child(_sphere(Vector3(0, 1.35, 0), 0.65, Vector3(1, 1.2, 1), color))
+		root.add_child(_sphere(Vector3(0.25, 1.65, 0), 0.4, Vector3.ONE, color.lightened(0.12)))
+	return root
+
+
+func _make_rock(variant: int) -> Node3D:
+	var root := Node3D.new()
+	var colors := [Color(0.5, 0.5, 0.52), Color(0.25, 0.27, 0.3), Color(0.7, 0.68, 0.6), Color(0.35, 0.38, 0.4), Color(0.55, 0.4, 0.35)]
+	var color: Color = colors[variant % colors.size()]
+	var rock := _sphere(Vector3(0, 0.35, 0), 0.55, Vector3(1.2, 0.75, 1.0), color)
+	rock.rotation_degrees = Vector3(0, float(variant) * 37.0, 0)
+	root.add_child(rock)
+	root.add_child(_sphere(Vector3(0.35, 0.2, 0.2), 0.3, Vector3(1, 0.6, 1), color.darkened(0.12)))
+	return root
+
+
+func _make_fountain(variant: int) -> Node3D:
+	var root := Node3D.new()
+	var stone := Color(0.72, 0.72, 0.68)
+	var water := Color(0.2, 0.55, 0.85)
+	if variant == 1 or variant == 4:
+		root.add_child(_box(Vector3(1.2, 0.18, 1.2), Vector3(0, 0.09, 0), stone))
+		root.add_child(_box(Vector3(0.95, 0.08, 0.95), Vector3(0, 0.2, 0), water))
+	else:
+		root.add_child(_cylinder(Vector3(0, 0.1, 0), 0.65, 0.2, stone))
+		root.add_child(_cylinder(Vector3(0, 0.22, 0), 0.5, 0.08, water))
+	root.add_child(_cylinder(Vector3(0, 0.55, 0), 0.12, 0.7, stone))
+	if variant == 2:
+		root.add_child(_cylinder(Vector3(0.35, 0.4, 0), 0.25, 0.5, stone))
+		root.add_child(_cylinder(Vector3(0.35, 0.68, 0), 0.2, 0.06, water))
+	if variant == 3:
+		root.add_child(_cylinder(Vector3(0, 0.95, 0), 0.35, 0.12, Color(0.85, 0.7, 0.25)))
+	return root
+
+
+func _make_park(variant: int) -> Node3D:
+	var root := Node3D.new()
+	var grass := Color(0.25, 0.6, 0.28)
+	if variant % 2 == 1:
+		grass = Color(0.35, 0.65, 0.3)
+	root.add_child(_box(Vector3(1.8, 0.08, 1.8), Vector3(0, 0.04, 0), grass))
+	root.add_child(_box(Vector3(1.8, 0.04, 0.22), Vector3(0, 0.1, 0), Color(0.75, 0.7, 0.55)))
+	root.add_child(_box(Vector3(0.22, 0.04, 1.8), Vector3(0, 0.1, 0), Color(0.75, 0.7, 0.55)))
+	var tree := _make_tree(variant % 10)
+	tree.position = Vector3(-0.5, 0.08, -0.5)
+	tree.scale = Vector3(0.65, 0.65, 0.65)
+	root.add_child(tree)
+	root.add_child(_box(Vector3(0.55, 0.12, 0.18), Vector3(0.45, 0.25, 0.45), Color(0.45, 0.3, 0.18)))
+	root.add_child(_box(Vector3(0.55, 0.25, 0.08), Vector3(0.45, 0.38, 0.52), Color(0.45, 0.3, 0.18)))
+	for i in range(3):
+		root.add_child(_sphere(Vector3(-0.55 + float(i) * 0.35, 0.22, 0.55), 0.1, Vector3.ONE, Color(0.9, 0.35 + float(i) * 0.15, 0.25)))
+	return root
+
+
+func make_route() -> Node3D:
+	var root := Node3D.new()
+	root.add_child(_box(Vector3(BUILD_CELL, 0.1, BUILD_CELL), Vector3(0, 0.05, 0), Color(0.2, 0.22, 0.25)))
+	root.add_child(_box(Vector3(BUILD_CELL, 0.04, 0.16), Vector3(0, 0.12, -0.92), Color(0.65, 0.67, 0.65)))
+	root.add_child(_box(Vector3(BUILD_CELL, 0.04, 0.16), Vector3(0, 0.12, 0.92), Color(0.65, 0.67, 0.65)))
+	for x in [-0.6, 0.0, 0.6]:
+		root.add_child(_box(Vector3(0.28, 0.025, 0.08), Vector3(x, 0.125, 0), Color(0.95, 0.85, 0.35)))
+	for x in [-0.7, -0.35, 0.0, 0.35, 0.7]:
+		root.add_child(_box(Vector3(0.12, 0.025, 0.35), Vector3(x, 0.125, 0.65), Color(0.9, 0.9, 0.85)))
+	return root
+
+
+func make_park_service() -> Node3D:
+	var root := Node3D.new()
+	root.add_child(_box(Vector3(BUILD_CELL, 0.1, BUILD_CELL), Vector3(0, 0.05, 0), Color(0.25, 0.6, 0.28)))
+	root.add_child(_box(Vector3(BUILD_CELL, 0.04, 0.25), Vector3(0, 0.12, 0), Color(0.75, 0.7, 0.55)))
+	var tree := _make_tree(2)
+	tree.position = Vector3(-0.5, 0.1, -0.45)
+	tree.scale = Vector3(0.65, 0.65, 0.65)
+	root.add_child(tree)
+	root.add_child(_box(Vector3(0.55, 0.12, 0.18), Vector3(0.45, 0.25, 0.45), Color(0.45, 0.3, 0.18)))
+	return root

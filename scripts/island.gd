@@ -63,14 +63,14 @@ func _normal_at(i: int, j: int) -> Vector3:
 func _color_for(h: float, variation: float) -> Color:
 	var c: Color
 	if h < SEA_LEVEL:
-		c = Color(0.76, 0.7, 0.5)
+		c = Color(0.82, 0.76, 0.58)
 	elif h < 1.0:
-		c = Color(0.87, 0.8, 0.55)
+		c = Color(0.9, 0.84, 0.62)
 	elif h > 7.0:
-		c = Color(0.55, 0.53, 0.5)
+		c = Color(0.42, 0.45, 0.48)
 	else:
 		var t := clampf((h - 1.0) / 6.0, 0.0, 1.0)
-		c = Color(0.35, 0.6, 0.25).lerp(Color(0.45, 0.55, 0.3), t)
+		c = Color(0.28, 0.62, 0.32).lerp(Color(0.42, 0.55, 0.35), t)
 	var f := clampf(1.0 + variation * 0.08, 0.8, 1.2)
 	return Color(c.r * f, c.g * f, c.b * f)
 
@@ -123,10 +123,10 @@ func _build_water() -> void:
 	water.mesh = plane
 	water.position = Vector3(0, SEA_LEVEL, 0)
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.15, 0.4, 0.65, 0.8)
+	mat.albedo_color = Color(0.1, 0.45, 0.75, 0.85)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.roughness = 0.15
-	mat.metallic = 0.2
+	mat.roughness = 0.1
+	mat.metallic = 0.3
 	water.material_override = mat
 	add_child(water)
 
@@ -188,11 +188,11 @@ func _build_nature_meshes() -> void:
 	trunk_mat.albedo_color = Color(0.45, 0.3, 0.15)
 	trunk_mesh.material = trunk_mat
 
-	var foliage_mesh := SphereMesh.new()
-	foliage_mesh.radius = 1.2
+	var foliage_mesh := CylinderMesh.new()
+	foliage_mesh.top_radius = 0.0
+	foliage_mesh.bottom_radius = 1.1
 	foliage_mesh.height = 2.4
 	foliage_mesh.radial_segments = 8
-	foliage_mesh.rings = 4
 	var foliage_mat := StandardMaterial3D.new()
 	foliage_mat.albedo_color = Color(0.2, 0.55, 0.2)
 	foliage_mesh.material = foliage_mat
@@ -208,11 +208,11 @@ func _build_nature_meshes() -> void:
 	_add_multimesh_node(trunk_mm)
 	_add_multimesh_node(foliage_mm)
 
-	var rock_mesh := SphereMesh.new()
-	rock_mesh.radius = 1.0
+	var rock_mesh := CylinderMesh.new()
+	rock_mesh.top_radius = 0.65
+	rock_mesh.bottom_radius = 1.0
 	rock_mesh.height = 1.4
-	rock_mesh.radial_segments = 6
-	rock_mesh.rings = 3
+	rock_mesh.radial_segments = 5
 	var rock_mat := StandardMaterial3D.new()
 	rock_mat.albedo_color = Color(0.5, 0.5, 0.52)
 	rock_mesh.material = rock_mat

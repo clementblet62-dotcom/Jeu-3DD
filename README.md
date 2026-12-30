@@ -53,9 +53,17 @@ La catégorie **Commodités** du menu contient **30 éléments de décoration** 
 - **1 habitant nécessite 1 point de bonheur** (non consommé) : un habitant arrive seulement si le bonheur est supérieur au nombre d'habitants actuel. Si le bonheur est inférieur à la population, des habitants partent.
 - Le cadre **Bonheur** en haut affiche les points de bonheur.
 
-## Designs détaillés des bâtiments
+## Nouveaux graphismes SimCity
 
-Tous les bâtiments (hors décorations) ont maintenant des **fenêtres avec cadres blancs**, une **porte avec poignée**, et des **objets liés à leur fonction** : croix d'hôpital, grue de chantier BTP, fumée d'usine, baguettes de boulangerie, poisson de poissonnerie, etc. Les habitations ont des façades denses de style **SimCity**, avec des rangées de fenêtres qui augmentent avec leur niveau. Les gratte-ciele gagnent aussi des poteaux de façade, des bandes d'étages, des toits techniques et des antennes. Les routes ont des **trottoirs et des marquages**.
+Les anciens modèles 3D ont été remplacés par un **nouveau module graphique** (`scripts/city_graphics.gd`), inspiré de la photo SimCity :
+
+- façades vitrées denses, fenêtres sur plusieurs côtés, balcons et toits techniques ;
+- gratte-ciele avec retraits, poteaux, bandes d'étages et antennes ;
+- commerces avec enseignes et objets liés à leur fonction ;
+- routes avec trottoirs, marquages et passages piétons ;
+- île, eau, arbres et rochers avec un nouveau style low-poly.
+
+**Le système de jeu, les niveaux, l'économie, les contrôles et les sauvegardes sont conservés.**
 
 ## Interface
 
@@ -147,5 +155,6 @@ Ou directement depuis un terminal Linux :
 - `project.godot` : configuration du projet Godot
 - `scenes/main.tscn` : scene principale
 - `scripts/main.gd` : camera 360 et zoom, interface par categories, habitations et improvements, production, collecte par pieces dorees, XP et niveaux
-- `scripts/island.gd` : generation du terrain, de la mer, des arbres et des roches
+- `scripts/city_graphics.gd` : nouveaux modeles 3D SimCity pour les batiments, commerces, routes et decorations
+- `scripts/island.gd` : generation du terrain, de la mer, des arbres et des roches au nouveau style low-poly
 - `icon.svg` : icone du projet
