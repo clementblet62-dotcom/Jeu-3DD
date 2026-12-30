@@ -172,6 +172,7 @@ func _ready() -> void:
 	rng.randomize()
 	_add_housing_defs()
 	_add_commodite_defs()
+	_setup_sizes()
 	_setup_environment()
 	_setup_light()
 	_setup_camera()
@@ -681,10 +682,12 @@ func _update_ghost(screen_pos: Vector2) -> void:
 		_set_ghost_material(ghost_node)
 		add_child(ghost_node)
 	var def: Dictionary = DEFS[mode]
+	var gsize: int = def.get("size", 1)
 	var center := build_cell_center(cell)
-	if def.get("big", false):
-		center += Vector3(BUILD_CELL / 2.0, 0, BUILD_CELL / 2.0)
+	center += Vector3(BUILD_CELL * (gsize - 1) / 2.0, 0, BUILD_CELL * (gsize - 1) / 2.0)
 	var h: float = island.terrain_height_at(center.x, center.z)
+	if gsize > 1 and mode != "route" and def["cat"] != "commodites":
+		ghost_node.scale = Vector3.ONE * (2.0 if gsize == 2 else 1.5)
 	ghost_node.position = Vector3(center.x, h + 0.04, center.z)
 	ghost_node.rotation.y = deg_to_rad(ghost_rotation)
 	ghost_node.visible = true
@@ -692,9 +695,11 @@ func _update_ghost(screen_pos: Vector2) -> void:
 
 
 func _building_cells(cell: Vector2i, def: Dictionary) -> Array:
-	var cells: Array = [cell]
-	if def.get("big", false):
-		cells = [cell, cell + Vector2i(1, 0), cell + Vector2i(0, 1), cell + Vector2i(1, 1)]
+	var size: int = def.get("size", 1)
+	var cells: Array = []
+	for dx in range(size):
+		for dy in range(size):
+			cells.append(cell + Vector2i(dx, dy))
 	return cells
 
 
@@ -750,15 +755,13 @@ func _can_move_item(target: Vector2i, from: Vector2i) -> bool:
 			return false
 		if occupied.has(c) and not original_cells.has(c):
 			return false
+	var size: int = def.get("size", 1)
 	var center := build_cell_center(target)
-	if def.get("big", false):
-		center += Vector3(BUILD_CELL / 2.0, 0, BUILD_CELL / 2.0)
+	center += Vector3(BUILD_CELL * (size - 1) / 2.0, 0, BUILD_CELL * (size - 1) / 2.0)
 	var h: float = island.terrain_height_at(center.x, center.z)
 	if h < 1.0:
 		return false
-	var radius := 3.0
-	if not def.get("big", false):
-		radius = 2.0
+	var radius := 2.0 + size * 0.5
 	return not island.nature_near(center, radius)
 
 
@@ -773,9 +776,9 @@ func _update_moving_ghost(screen_pos: Vector2) -> void:
 	var cell := world_to_build_cell(hit)
 	var b: Dictionary = buildings[moving_from_cell]
 	var def: Dictionary = DEFS[b["type"]]
+	var size: int = def.get("size", 1)
 	var center := build_cell_center(cell)
-	if def.get("big", false):
-		center += Vector3(BUILD_CELL / 2.0, 0, BUILD_CELL / 2.0)
+	center += Vector3(BUILD_CELL * (size - 1) / 2.0, 0, BUILD_CELL * (size - 1) / 2.0)
 	var h: float = island.terrain_height_at(center.x, center.z)
 	moving_ghost.position = Vector3(center.x, h + 0.04, center.z)
 	moving_ghost.rotation.y = deg_to_rad(int(b.get("rotation", 0)))
@@ -799,9 +802,9 @@ func _commit_item_move() -> void:
 	for c in _building_cells(old_cell, def):
 		occupied.erase(c)
 	buildings.erase(old_cell)
+	var size: int = def.get("size", 1)
 	var center := build_cell_center(new_cell)
-	if def.get("big", false):
-		center += Vector3(BUILD_CELL / 2.0, 0, BUILD_CELL / 2.0)
+	center += Vector3(BUILD_CELL * (size - 1) / 2.0, 0, BUILD_CELL * (size - 1) / 2.0)
 	var h: float = island.terrain_height_at(center.x, center.z)
 	original.position = Vector3(center.x, h, center.z)
 	original.visible = true
@@ -872,6 +875,21 @@ func _sell_action_item() -> void:
 	moving_to_cell = Vector2i(-1, -1)
 	_sell_building(action_cell)
 	_clear_item_actions()
+	_return_to_base()
+
+
+func _return_to_base() -> void:
+	mode = "explorer"
+	build_rotation = 0
+	build_rotation_manual = false
+	_clear_ghost()
+	if info_panel != null:
+		info_panel.visible = false
+	if menu_panel != null:
+		menu_panel.visible = false
+	selected_label.text = "Mode Explorer"
+	_update_road_controls()
+	_update_stats()
 
 
 func _rotate_action_item() -> void:
@@ -1073,8 +1091,11 @@ func _coin_height(kind: String, building_level: int = 1) -> float:
 		return height + 1.2
 	if def.has("coin_h"):
 		return def["coin_h"]
-	if def.get("big", false):
-		return 4.5
+	var csize: int = def.get("size", 1)
+	if csize >= 3:
+		return 5.5
+	if csize == 2:
+		return 4.0
 	return 3.0
 
 
@@ -1795,10 +1816,8 @@ func _place_building(screen_pos: Vector2) -> void:
 		return
 	var cell := world_to_build_cell(hit)
 	var def: Dictionary = DEFS[mode]
-	var big: bool = def.get("big", false)
-	var cells: Array = [cell]
-	if big:
-		cells = [cell, cell + Vector2i(1, 0), cell + Vector2i(0, 1), cell + Vector2i(1, 1)]
+	var size: int = def.get("size", 1)
+	var cells := _building_cells(cell, def)
 	for c in cells:
 		if c.x < 0 or c.x >= 50 or c.y < 0 or c.y >= 50:
 			return
@@ -1806,15 +1825,12 @@ func _place_building(screen_pos: Vector2) -> void:
 			_message("Case deja occupee !")
 			return
 	var center := build_cell_center(cell)
-	if big:
-		center += Vector3(BUILD_CELL / 2.0, 0, BUILD_CELL / 2.0)
+	center += Vector3(BUILD_CELL * (size - 1) / 2.0, 0, BUILD_CELL * (size - 1) / 2.0)
 	var h: float = island.terrain_height_at(center.x, center.z)
 	if h < 1.0:
 		_message("Construis sur l'herbe, pas dans l'eau ou sur le sable !")
 		return
-	var radius := 3.0
-	if not big:
-		radius = 2.0
+	var radius := 2.0 + size * 0.5
 	if island.nature_near(center, radius):
 		_message("Il y a un arbre ou une roche ici !")
 		return
@@ -1829,6 +1845,9 @@ func _place_building(screen_pos: Vector2) -> void:
 	var node := make_building(mode)
 	node.position = Vector3(center.x, h, center.z)
 	node.rotation.y = deg_to_rad(build_rotation)
+	if size > 1 and mode != "route" and def["cat"] != "commodites":
+		var scale_factor := 2.0 if size == 2 else 1.5
+		node.scale = Vector3.ONE * scale_factor
 	add_child(node)
 	for c in cells:
 		occupied[c] = true
@@ -2338,20 +2357,21 @@ func load_game() -> void:
 		var lvl := int(entry.get("level", 1))
 		var rotation := int(entry.get("rotation", 0))
 		var node := make_building(kind, lvl)
+		var size: int = def.get("size", 1)
 		var center := build_cell_center(cell)
-		var big: bool = def.get("big", false)
-		if big:
-			center += Vector3(BUILD_CELL / 2.0, 0, BUILD_CELL / 2.0)
+		center += Vector3(BUILD_CELL * (size - 1) / 2.0, 0, BUILD_CELL * (size - 1) / 2.0)
 		var h: float = island.terrain_height_at(center.x, center.z)
 		node.position = Vector3(center.x, h, center.z)
 		node.rotation.y = deg_to_rad(rotation)
+		var scale_factor := 1.0
+		if size > 1 and kind != "route" and def["cat"] != "commodites":
+			scale_factor = 2.0 if size == 2 else 1.5
 		if lvl > 1 and def["cat"] != "habitation":
-			var s: float = 1.0 + (lvl - 1) * 0.08
-			node.scale = Vector3(s, s, s)
+			scale_factor *= 1.0 + (lvl - 1) * 0.08
+		if scale_factor != 1.0:
+			node.scale = Vector3.ONE * scale_factor
 		add_child(node)
-		var cells: Array = [cell]
-		if big:
-			cells = [cell, cell + Vector2i(1, 0), cell + Vector2i(0, 1), cell + Vector2i(1, 1)]
+		var cells := _building_cells(cell, def)
 		for c in cells:
 			occupied[c] = true
 		var b := {
@@ -2460,6 +2480,7 @@ func _sell_at_screen(screen_pos: Vector2) -> void:
 		_message("Touche un batiment a vendre !")
 		return
 	_sell_building(cell)
+	_return_to_base()
 
 
 func _sell_building(cell: Vector2i) -> void:
@@ -2474,9 +2495,7 @@ func _sell_building(cell: Vector2i) -> void:
 	if b["coin"] != null:
 		b["coin"].queue_free()
 	b["node"].queue_free()
-	var cells: Array = [cell]
-	if def.get("big", false):
-		cells = [cell, cell + Vector2i(1, 0), cell + Vector2i(0, 1), cell + Vector2i(1, 1)]
+	var cells := _building_cells(cell, def)
 	for c in cells:
 		occupied.erase(c)
 	buildings.erase(cell)
@@ -2623,6 +2642,22 @@ func _service_coverage(kind: String) -> float:
 	return minf(1.0, float(_service_built(kind)) / float(req))
 
 
+func _setup_sizes() -> void:
+	for kind in DEFS:
+		var def: Dictionary = DEFS[kind]
+		if kind == "route":
+			def["size"] = 1
+		elif def["cat"] == "commodites":
+			if not def.has("size"):
+				def["size"] = 1
+		elif kind == "parc":
+			def["size"] = 2
+		elif kind == "centre_commercial":
+			def["size"] = 3
+		else:
+			def["size"] = 2
+
+
 func _add_commodite_defs() -> void:
 	CATEGORIES["commodites"] = []
 	for group in COMMODITE_GROUPS:
@@ -2640,7 +2675,7 @@ func _add_commodite_defs() -> void:
 				"time": 0.0,
 				"income": 0,
 				"random": false,
-				"big": g["size"] == 2,
+				"size": g["size"],
 				"happy": g["happy"],
 				"kind": group,
 				"variant": k

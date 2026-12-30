@@ -157,6 +157,8 @@ Chaque commerce de proximité a son **design 3D unique** selon sa spécialité.
 - Choisis une **catégorie**, puis un **batiment**, puis touche une case d'**herbe libre**.
 - Tu commences avec **500** d'argent.
 - Les habitants **arrivent** si le bonheur est d'au moins 50 ; s'il passe sous 40, des habitants **partent**.
+- **Taille des batiments** : les batiments occupent **2x2 cases** (le centre commercial **3x3**). Les decorations (arbres, rochers, fontaines, parcs) et les routes gardent leur taille d'origine.
+- **Après une vente** : le jeu retourne automatiquement à l'**écran de base** (mode Explorer, panneaux fermés).
 
 ## Technologies
 
