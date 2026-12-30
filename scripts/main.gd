@@ -685,9 +685,6 @@ func _update_population() -> void:
 
 
 func _update_stats() -> void:
-	var xp_text := "MAX"
-	if level < MAX_LEVEL:
-		xp_text = "%d/%d" % [xp, xp_needed()]
 	var total_pending := 0
 	for cell in buildings:
 		total_pending += buildings[cell]["pending"]
@@ -696,7 +693,10 @@ func _update_stats() -> void:
 	pending_value.text = "En attente : %d" % total_pending
 	bonheur_value.text = "%d %%" % bonheur
 	niveau_value.text = "%d / %d" % [level, MAX_LEVEL]
-	xp_value.text = "XP : %s" % xp_text
+	if level < MAX_LEVEL:
+		xp_value.text = "XP restants : %d" % (xp_needed() - xp)
+	else:
+		xp_value.text = "XP : MAX"
 	info_label.text = "Arbres : %d   Roches : %d" % [island.alive_trees(), island.alive_rocks()]
 
 

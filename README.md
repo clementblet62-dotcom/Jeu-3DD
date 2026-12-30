@@ -10,7 +10,7 @@ Un **bouton livre en bas a droite de l'ecran** ouvre une **fenetre** avec tous l
 
 ## Interface
 
-En haut de l'écran, des **cadres** affichent en permanence : **Habitants** (population / capacité), **Argent** (avec les revenus en attente), **Bonheur** (en %) et **Niveau** (avec l'XP).
+En haut de l'écran, des **cadres** affichent en permanence : **Habitants** (population / capacité), **Argent** (avec les revenus en attente), **Bonheur** (en %) et **Niveau** (avec le nombre d'XP restant avant le prochain niveau).
 
 ## Commandes
 
