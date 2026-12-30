@@ -40,6 +40,19 @@ Le nombre nécessaire = population ÷ capacité (arrondi supérieur). **Clique s
 
 **Clique sur un bâtiment** pour ouvrir sa fenêtre : **niveau**, **coût du prochain niveau**, **recette actuelle** et **recette du niveau suivant**. Le bouton **Améliorer** permet de payer le niveau suivant directement depuis la fenêtre. Les services sans production n'ont pas d'amélioration.
 
+## Commodités et bonheur
+
+La catégorie **Commodités** du menu contient **30 éléments de décoration** :
+
+- **1×1 (10 argent, +1 bonheur)** : 10 arbres aux couleurs variées (Chêne, Pin, Palmier, Bouleau, Sapin, Cerisier, Olivier, Bambou, Magnolia, If), 5 rochers (Granit, Basalte, Calcaire, Schiste, Porphyre) et 5 fontaines (Ronde, Carrée, Cascade, Luxe, Moderne).
+- **2×2 (50 argent, +15 bonheur)** : 10 parcs (Fleuri, Zen, Japonais, Aventure, Aquatique, Romantique, Sportif, Écologique, Médiéval, Futuriste).
+
+**Règles du bonheur** :
+- Les décorations 1×1 donnent **+1 bonheur**, les parcs 2×2 **+15 bonheur**.
+- Chaque **service public** donne **+30 bonheur** par bâtiment.
+- **1 habitant nécessite 1 point de bonheur** (non consommé) : un habitant arrive seulement si le bonheur est supérieur au nombre d'habitants actuel. Si le bonheur est inférieur à la population, des habitants partent.
+- Le cadre **Bonheur** en haut affiche les points de bonheur.
+
 ## Interface
 
 En haut de l'écran, des **cadres** affichent en permanence : **Habitants** (population / capacité), **Argent** (avec les revenus en attente), **Bonheur** (en %) et **Niveau** (avec le nombre d'XP restant avant le prochain niveau).

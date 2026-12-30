@@ -9,7 +9,7 @@ const POP_TAX_PER_HABITANT := 1
 const SERVICE_TYPES := ["pompiers", "commissariat", "eau", "electricite", "assainissement"]
 const SERVICE_CAPACITY := {"pompiers": 100, "commissariat": 150, "eau": 50, "electricite": 60, "assainissement": 50}
 const SERVICE_NAMES := {"pompiers": "Pompiers", "commissariat": "Police", "eau": "Eau", "electricite": "Électricité", "assainissement": "Assainissement"}
-const CAT_NAMES := {"service": "Services", "services_publics": "Services publics", "habitation": "Habitations", "proximite": "Proximité", "commercial": "Commercial", "entreprise": "Entreprise", "usine": "Usine", "gouvernement": "Gouvernement"}
+const CAT_NAMES := {"service": "Services", "services_publics": "Services publics", "habitation": "Habitations", "commodites": "Commodités", "proximite": "Proximité", "commercial": "Commercial", "entreprise": "Entreprise", "usine": "Usine", "gouvernement": "Gouvernement"}
 const HOUSING_CATS := {
 	"petite_maison": {"name": "Petite maison", "cost": 50, "time": 300.0, "income": 10, "capacity": 2, "unlock": 1, "xp": 15, "coin_h": 2.2},
 	"grande_maison": {"name": "Grande maison", "cost": 120, "time": 600.0, "income": 25, "capacity": 5, "unlock": 3, "xp": 25, "coin_h": 2.8},
@@ -21,6 +21,12 @@ const STYLES := {
 	"classique": {"name": "classique", "cost_mult": 1.0, "income_mult": 1.0},
 	"moderne": {"name": "moderne", "cost_mult": 1.3, "income_mult": 1.2},
 	"luxe": {"name": "luxe", "cost_mult": 1.8, "income_mult": 1.5}
+}
+const COMMODITE_GROUPS := {
+	"arbre": {"label": "Arbre", "size": 1, "cost": 10, "happy": 1, "xp": 2, "keys": ["chene", "pin", "palmier", "bouleau", "sapin", "cerisier", "olivier", "bambou", "magnolia", "if"], "names": ["Chêne", "Pin", "Palmier", "Bouleau", "Sapin", "Cerisier", "Olivier", "Bambou", "Magnolia", "If"]},
+	"rocher": {"label": "Roche", "size": 1, "cost": 10, "happy": 1, "xp": 2, "keys": ["granit", "basalte", "calcaire", "schiste", "porphyre"], "names": ["Granit", "Basalte", "Calcaire", "Schiste", "Porphyre"]},
+	"fontaine": {"label": "Fontaine", "size": 1, "cost": 10, "happy": 1, "xp": 2, "keys": ["ronde", "carre", "cascade", "luxe", "moderne"], "names": ["Ronde", "Carrée", "Cascade", "Luxe", "Moderne"]},
+	"parc": {"label": "Parc", "size": 2, "cost": 50, "happy": 15, "xp": 5, "keys": ["fleuri", "zen", "japonais", "aventure", "aquatique", "romantique", "sportif", "ecologique", "medieval", "futuriste"], "names": ["Fleuri", "Zen", "Japonais", "Aventure", "Aquatique", "Romantique", "Sportif", "Écologique", "Médiéval", "Futuriste"]}
 }
 var CATEGORIES := {
 	"service": ["route", "parc"],
@@ -118,6 +124,7 @@ var pinch_dist := 0.0
 func _ready() -> void:
 	rng.randomize()
 	_add_housing_defs()
+	_add_commodite_defs()
 	_setup_environment()
 	_setup_light()
 	_setup_camera()
@@ -280,10 +287,10 @@ func _setup_ui() -> void:
 	var sell_button := _make_tool_button("Vendre", 16)
 	sell_button.pressed.connect(_select_tool.bind("demolish"))
 	cat_grid.add_child(sell_button)
-	for cat in ["service", "services_publics", "habitation", "proximite", "commercial", "entreprise", "usine", "gouvernement"]:
+	for cat in ["service", "services_publics", "habitation", "commodites", "proximite", "commercial", "entreprise", "usine", "gouvernement"]:
 		var button := _make_tool_button(CAT_NAMES[cat], 16)
-		if cat == "services_publics":
-			button.icon = _icon_for("services_publics")
+		if cat == "services_publics" or cat == "commodites":
+			button.icon = _icon_for(cat)
 		button.pressed.connect(_select_category.bind(cat))
 		cat_grid.add_child(button)
 	var scroll := ScrollContainer.new()
@@ -723,25 +730,15 @@ func _place_building(screen_pos: Vector2) -> void:
 	buildings[cell] = {"type": mode, "node": node, "progress": 0.0, "pending": 0, "coin": null, "level": 1}
 	if def["cat"] == "entreprise":
 		enterprises += 1
-	match mode:
-		"parc":
-			bonheur += 10
-		"ecole":
-			schools += 1
-			bonheur += 5
-		"hopital":
-			bonheur += 10
-		"college":
-			bonheur += 5
-		"universite":
-			bonheur += 8
-		"commissariat":
-			bonheur += 5
-		"pompiers":
-			bonheur += 5
-		_:
-			pass
-	bonheur = clampi(bonheur, 0, 100)
+	if mode == "ecole":
+		schools += 1
+	if def["cat"] == "commodites":
+		bonheur += int(def["happy"])
+	elif def["cat"] == "services_publics":
+		bonheur += 30
+	elif mode == "parc":
+		bonheur += 10
+	bonheur = clampi(bonheur, 0, 9999)
 	_message("%s construite !" % def["name"])
 	add_xp(def["xp"])
 
@@ -757,9 +754,9 @@ func _capacity() -> int:
 
 func _update_population() -> void:
 	var capacity := _capacity()
-	if population < capacity and bonheur >= 50:
+	if population < capacity and bonheur >= population + 1:
 		population += 1
-	elif bonheur < 40 and population > 0:
+	elif population > 0 and bonheur < population:
 		population -= 1
 		_message("Des habitants sont partes...")
 
@@ -771,7 +768,7 @@ func _update_stats() -> void:
 	habitants_value.text = "%d / %d" % [population, _capacity()]
 	argent_value.text = "%d" % argent
 	pending_value.text = "En attente : %d" % total_pending
-	bonheur_value.text = "%d %%" % bonheur
+	bonheur_value.text = "%d" % bonheur
 	niveau_value.text = "%d / %d" % [level, MAX_LEVEL]
 	if level < MAX_LEVEL:
 		xp_value.text = "XP restants : %d" % (xp_needed() - xp)
@@ -868,6 +865,8 @@ func make_building(kind: String) -> Node3D:
 		return make_shop(kind)
 	if DEFS[kind]["cat"] == "habitation":
 		return make_housing(DEFS[kind]["hcat"], DEFS[kind]["style"])
+	if DEFS[kind]["cat"] == "commodites":
+		return make_commodite(kind, DEFS[kind]["kind"], int(DEFS[kind]["variant"]))
 	var root := Node3D.new()
 	match kind:
 		"route":
@@ -1104,6 +1103,11 @@ func _icon_for(kind: String) -> ImageTexture:
 				_icon_rect(img, 12, 24, 8, 14, Color(0.25, 0.25, 0.3))
 				_icon_rect(img, 28, 24, 8, 14, Color(0.25, 0.25, 0.3))
 				_icon_circle(img, 24, 12, 3, Color(0.95, 0.8, 0.2))
+			"commodites":
+				_icon_rect(img, 22, 26, 4, 14, Color(0.45, 0.3, 0.15))
+				_icon_circle(img, 24, 18, 12, Color(0.2, 0.55, 0.2))
+				_icon_rect(img, 6, 30, 10, 3, Color(0.55, 0.35, 0.2))
+				_icon_rect(img, 34, 30, 10, 3, Color(0.55, 0.35, 0.2))
 			"services_publics":
 				_icon_rect(img, 8, 20, 32, 20, Color(0.9, 0.88, 0.8))
 				_icon_triangle(img, 24, 20, 18, 10, Color(0.7, 0.65, 0.55))
@@ -1526,6 +1530,140 @@ func _service_coverage(kind: String) -> float:
 	if req <= 0:
 		return 1.0
 	return minf(1.0, float(_service_built(kind)) / float(req))
+
+
+func _add_commodite_defs() -> void:
+	CATEGORIES["commodites"] = []
+	for group in COMMODITE_GROUPS:
+		var g: Dictionary = COMMODITE_GROUPS[group]
+		var keys: Array = g["keys"]
+		var names: Array = g["names"]
+		for k in keys.size():
+			var key: String = group + "_" + keys[k]
+			DEFS[key] = {
+				"name": "%s %s" % [g["label"], names[k]],
+				"cat": "commodites",
+				"cost": g["cost"],
+				"xp": g["xp"],
+				"unlock": 1,
+				"time": 0.0,
+				"income": 0,
+				"random": false,
+				"big": g["size"] == 2,
+				"happy": g["happy"],
+				"kind": group,
+				"variant": k
+			}
+			CATEGORIES["commodites"].append(key)
+
+
+func make_commodite(_kind: String, group: String, variant: int) -> Node3D:
+	match group:
+		"arbre":
+			return _make_tree(variant)
+		"rocher":
+			return _make_rock(variant)
+		"fontaine":
+			return _make_fountain(variant)
+		"parc":
+			return _make_park(variant)
+	return Node3D.new()
+
+
+func _make_tree(variant: int) -> Node3D:
+	var root := Node3D.new()
+	var trunk_colors := [Color(0.45, 0.3, 0.15), Color(0.45, 0.3, 0.15), Color(0.6, 0.5, 0.35), Color(0.9, 0.9, 0.85), Color(0.35, 0.25, 0.15), Color(0.45, 0.3, 0.15), Color(0.5, 0.5, 0.45), Color(0.4, 0.6, 0.25), Color(0.45, 0.3, 0.15), Color(0.35, 0.25, 0.15)]
+	var leaf_colors := [Color(0.2, 0.55, 0.2), Color(0.15, 0.45, 0.2), Color(0.25, 0.6, 0.25), Color(0.5, 0.75, 0.3), Color(0.1, 0.4, 0.2), Color(0.95, 0.55, 0.65), Color(0.55, 0.65, 0.4), Color(0.3, 0.65, 0.3), Color(0.95, 0.8, 0.85), Color(0.1, 0.35, 0.15)]
+	var trunk_h := 1.0
+	if variant == 2 or variant == 7:
+		trunk_h = 1.6
+	root.add_child(_cylinder(Vector3(0, trunk_h / 2.0, 0), 0.12, trunk_h, trunk_colors[variant]))
+	if variant == 1 or variant == 4 or variant == 9:
+		root.add_child(_cylinder(Vector3(0, trunk_h + 0.4, 0), 0.7, 1.0, leaf_colors[variant], Vector3.ZERO, 0.0))
+		root.add_child(_cylinder(Vector3(0, trunk_h + 0.9, 0), 0.5, 0.8, leaf_colors[variant], Vector3.ZERO, 0.0))
+	elif variant == 7:
+		for dx in [-0.2, 0.0, 0.2]:
+			root.add_child(_cylinder(Vector3(float(dx), 0.8, 0), 0.06, 1.6, leaf_colors[variant]))
+			root.add_child(_sphere(Vector3(float(dx), 1.7, 0), 0.25, Vector3(1, 0.6, 1), leaf_colors[variant]))
+	else:
+		var r := 0.7
+		if variant == 2:
+			r = 0.9
+		root.add_child(_sphere(Vector3(0, trunk_h + 0.4, 0), r, Vector3(1, 0.8, 1), leaf_colors[variant]))
+	return root
+
+
+func _make_rock(variant: int) -> Node3D:
+	var root := Node3D.new()
+	var colors := [Color(0.55, 0.55, 0.55), Color(0.25, 0.25, 0.28), Color(0.75, 0.72, 0.65), Color(0.4, 0.45, 0.5), Color(0.6, 0.4, 0.35)]
+	var scales := [Vector3(1.0, 0.8, 1.0), Vector3(1.2, 0.6, 1.0), Vector3(0.9, 1.0, 0.9), Vector3(1.1, 0.7, 1.2), Vector3(1.0, 0.9, 1.1)]
+	root.add_child(_sphere(Vector3(0, 0.4, 0), 0.6, scales[variant], colors[variant]))
+	return root
+
+
+func _make_fountain(variant: int) -> Node3D:
+	var root := Node3D.new()
+	match variant:
+		0:
+			root.add_child(_cylinder(Vector3(0, 0.15, 0), 0.8, 0.3, Color(0.7, 0.7, 0.7)))
+			root.add_child(_cylinder(Vector3(0, 0.32, 0), 0.65, 0.05, Color(0.2, 0.5, 0.85)))
+			root.add_child(_cylinder(Vector3(0, 0.6, 0), 0.1, 0.6, Color(0.7, 0.7, 0.7)))
+		1:
+			root.add_child(_box(Vector3(1.4, 0.3, 1.4), Vector3(0, 0.15, 0), Color(0.75, 0.75, 0.75)))
+			root.add_child(_box(Vector3(1.1, 0.05, 1.1), Vector3(0, 0.32, 0), Color(0.2, 0.5, 0.85)))
+			root.add_child(_box(Vector3(0.2, 0.6, 0.2), Vector3(0, 0.6, 0), Color(0.75, 0.75, 0.75)))
+		2:
+			root.add_child(_cylinder(Vector3(0, 0.15, 0), 0.8, 0.3, Color(0.7, 0.7, 0.7)))
+			root.add_child(_cylinder(Vector3(0, 0.32, 0), 0.65, 0.05, Color(0.2, 0.5, 0.85)))
+			root.add_child(_cylinder(Vector3(0, 0.7, 0), 0.4, 0.2, Color(0.75, 0.75, 0.75)))
+			root.add_child(_cylinder(Vector3(0, 0.82, 0), 0.3, 0.05, Color(0.2, 0.5, 0.85)))
+		3:
+			root.add_child(_cylinder(Vector3(0, 0.15, 0), 0.8, 0.3, Color(0.85, 0.7, 0.2)))
+			root.add_child(_cylinder(Vector3(0, 0.32, 0), 0.65, 0.05, Color(0.2, 0.5, 0.85)))
+			root.add_child(_sphere(Vector3(0, 0.7, 0), 0.25, Vector3.ONE, Color(0.95, 0.8, 0.2)))
+		_:
+			root.add_child(_box(Vector3(1.6, 0.25, 0.8), Vector3(0, 0.12, 0), Color(0.5, 0.5, 0.55)))
+			root.add_child(_box(Vector3(1.4, 0.05, 0.6), Vector3(0, 0.27, 0), Color(0.2, 0.5, 0.85)))
+			root.add_child(_box(Vector3(0.15, 0.8, 0.15), Vector3(0, 0.6, 0), Color(0.5, 0.5, 0.55)))
+	return root
+
+
+func _make_park(variant: int) -> Node3D:
+	var root := Node3D.new()
+	var grass_colors := [Color(0.3, 0.6, 0.25), Color(0.35, 0.6, 0.3), Color(0.4, 0.55, 0.25), Color(0.25, 0.55, 0.3), Color(0.2, 0.5, 0.55), Color(0.5, 0.5, 0.4), Color(0.35, 0.6, 0.35), Color(0.3, 0.55, 0.25), Color(0.45, 0.5, 0.35), Color(0.3, 0.45, 0.6)]
+	root.add_child(_box(Vector3(BUILD_CELL, 0.1, BUILD_CELL), Vector3(0, 0.05, 0), grass_colors[variant]))
+	match variant:
+		0:
+			for i in 6:
+				var fx := -0.6 + float(i % 3) * 0.6
+				var fz := -0.6 + float(int(i / 3)) * 0.9
+				root.add_child(_sphere(Vector3(fx, 0.25, fz), 0.12, Vector3.ONE, Color(0.95, 0.4, 0.6)))
+		1:
+			root.add_child(_cylinder(Vector3(0, 0.12, 0), 0.6, 0.05, Color(0.85, 0.8, 0.65)))
+			root.add_child(_sphere(Vector3(0.3, 0.3, 0.3), 0.25, Vector3(1, 0.7, 1), Color(0.5, 0.5, 0.5)))
+		2:
+			root.add_child(_box(Vector3(0.15, 0.8, 0.15), Vector3(-0.4, 0.4, 0), Color(0.8, 0.2, 0.2)))
+			root.add_child(_box(Vector3(0.15, 0.8, 0.15), Vector3(0.4, 0.4, 0), Color(0.8, 0.2, 0.2)))
+			root.add_child(_box(Vector3(1.1, 0.15, 0.2), Vector3(0, 0.85, 0), Color(0.8, 0.2, 0.2)))
+		3:
+			root.add_child(_cylinder(Vector3(0.4, 0.5, 0.4), 0.3, 0.8, Color(0.6, 0.5, 0.4), Vector3.ZERO, 0.0))
+		4:
+			root.add_child(_cylinder(Vector3(0, 0.12, 0), 0.7, 0.05, Color(0.2, 0.5, 0.85)))
+		5:
+			root.add_child(_box(Vector3(0.8, 0.1, 0.3), Vector3(0, 0.3, 0), Color(0.55, 0.35, 0.2)))
+			root.add_child(_box(Vector3(0.8, 0.3, 0.1), Vector3(0, 0.5, -0.12), Color(0.55, 0.35, 0.2)))
+		6:
+			root.add_child(_box(Vector3(1.4, 0.02, 0.05), Vector3(0, 0.12, 0), Color(0.95, 0.95, 0.95)))
+			root.add_child(_box(Vector3(0.05, 0.02, 1.4), Vector3(0, 0.12, 0), Color(0.95, 0.95, 0.95)))
+		7:
+			root.add_child(_cylinder(Vector3(0.4, 0.6, 0.4), 0.05, 1.2, Color(0.8, 0.8, 0.8)))
+			root.add_child(_box(Vector3(0.6, 0.1, 0.05), Vector3(0.4, 1.2, 0.4), Color(0.9, 0.9, 0.9)))
+		8:
+			root.add_child(_box(Vector3(0.6, 1.0, 0.6), Vector3(-0.4, 0.5, -0.4), Color(0.6, 0.6, 0.65)))
+			root.add_child(_cylinder(Vector3(-0.4, 1.2, -0.4), 0.45, 0.4, Color(0.5, 0.2, 0.2), Vector3.ZERO, 0.0))
+		_:
+			root.add_child(_sphere(Vector3(0, 0.3, 0), 0.6, Vector3(1, 0.5, 1), Color(0.4, 0.7, 0.9)))
+	return root
 
 
 func _add_housing_defs() -> void:
