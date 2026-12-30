@@ -5,6 +5,8 @@ const BUILD_CELL := 2.0
 
 func make_building(kind: String, def: Dictionary, building_level: int = 1, dims: Dictionary = {}) -> Node3D:
 	var cat: String = def["cat"]
+	if kind == "petite_maison_classique":
+		return make_petite_maison_classique()
 	if cat == "habitation":
 		return make_housing(def, building_level, dims)
 	if cat == "commodites":
@@ -18,6 +20,57 @@ func make_building(kind: String, def: Dictionary, building_level: int = 1, dims:
 	if cat == "proximite":
 		return make_shop(kind)
 	return make_structure(kind, def)
+
+
+func make_petite_maison_classique() -> Node3D:
+	var root := Node3D.new()
+	var concrete := Color(0.65, 0.67, 0.65)
+	var hedge := Color(0.2, 0.5, 0.2)
+	var wall := Color(0.95, 0.92, 0.85)
+	var roof := Color(0.55, 0.25, 0.2)
+	var door := Color(0.4, 0.25, 0.15)
+	var window := Color(0.3, 0.5, 0.7)
+	var path := Color(0.75, 0.72, 0.65)
+
+	# Zone de propriete 3x4 (en unites modèle, scalee plus tard)
+	# 3 largeurs x 4 profondeurs -> 3.0 x 4.0 en modele
+	root.add_child(_box(Vector3(3.0, 0.08, 4.0), Vector3(0, 0.04, 0), concrete))
+
+	# Haie sur 3 cotes (gauche, droite, arriere)
+	var hedge_h := 0.5
+	var hedge_w := 0.15
+	# Cote gauche
+	root.add_child(_box(Vector3(hedge_w, hedge_h, 4.0), Vector3(-1.5 + hedge_w / 2.0, hedge_h / 2.0 + 0.08, 0), hedge))
+	# Cote droit
+	root.add_child(_box(Vector3(hedge_w, hedge_h, 4.0), Vector3(1.5 - hedge_w / 2.0, hedge_h / 2.0 + 0.08, 0), hedge))
+	# Cote arriere
+	root.add_child(_box(Vector3(3.0 - hedge_w * 2.0, hedge_h, hedge_w), Vector3(0, hedge_h / 2.0 + 0.08, -2.0 + hedge_w / 2.0), hedge))
+
+	# Facade (cote avant, +Z) : mur avec porte au milieu et fenetres
+	var facade_z := 2.0 - 0.1
+	var facade_w := 3.0
+	var facade_h := 1.2
+	root.add_child(_box(Vector3(facade_w, facade_h, 0.15), Vector3(0, facade_h / 2.0 + 0.08, facade_z), wall))
+	# Porte au milieu
+	root.add_child(_box(Vector3(0.5, 0.8, 0.18), Vector3(0, 0.4 + 0.08, facade_z + 0.01), door))
+	# Fenetre gauche
+	root.add_child(_box(Vector3(0.4, 0.4, 0.18), Vector3(-0.9, 0.6 + 0.08, facade_z + 0.01), window))
+	# Fenetre droite
+	root.add_child(_box(Vector3(0.4, 0.4, 0.18), Vector3(0.9, 0.6 + 0.08, facade_z + 0.01), window))
+
+	# toit au-dessus de la facade
+	root.add_child(_box(Vector3(facade_w + 0.2, 0.15, 0.4), Vector3(0, facade_h + 0.15, facade_z), roof))
+
+	# Petit chemin depuis la porte vers l'exterieur
+	root.add_child(_box(Vector3(0.6, 0.04, 1.0), Vector3(0, 0.06, facade_z + 0.6), path))
+
+	# Petit batiment derriere la facade (corps de la maison)
+	var body_h := 1.0
+	root.add_child(_box(Vector3(2.4, body_h, 2.4), Vector3(0, body_h / 2.0 + 0.08, -0.5), wall))
+	# Toit du batiment
+	root.add_child(_box(Vector3(2.6, 0.2, 2.6), Vector3(0, body_h + 0.18, -0.5), roof))
+
+	return root
 
 
 func _box(size: Vector3, pos: Vector3, color: Color) -> MeshInstance3D:
