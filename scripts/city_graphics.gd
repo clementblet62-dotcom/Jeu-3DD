@@ -490,15 +490,21 @@ func _make_route_straight() -> Node3D:
 
 func _make_route_curve() -> Node3D:
 	var root := Node3D.new()
-	for i in range(10):
-		var a0 := deg_to_rad(-90.0 - float(i) * 9.0)
-		var a1 := deg_to_rad(-90.0 - float(i + 1) * 9.0)
+	for i in range(12):
+		var a0 := deg_to_rad(-90.0 - float(i) * 7.5)
+		var a1 := deg_to_rad(-90.0 - float(i + 1) * 7.5)
 		var p0 := Vector3(1.0 + cos(a0), 0, 1.0 + sin(a0))
 		var p1 := Vector3(1.0 + cos(a1), 0, 1.0 + sin(a1))
-		_route_segment(root, p0, p1, 0.9, 0.08, 0.05, Color(0.65, 0.67, 0.65))
-		_route_segment(root, p0, p1, 0.65, 0.1, 0.11, Color(0.2, 0.22, 0.25))
+		_route_segment(root, p0, p1, 1.45, 0.08, 0.05, Color(0.65, 0.67, 0.65))
+		_route_segment(root, p0, p1, 1.15, 0.1, 0.11, Color(0.2, 0.22, 0.25))
 		if i % 2 == 0:
 			_route_segment(root, p0, p1, 0.06, 0.025, 0.17, Color(0.95, 0.95, 0.95))
+	root.add_child(_box(Vector3(0.6, 0.08, 2.1), Vector3(0.7, 0.05, 0), Color(0.65, 0.67, 0.65)))
+	root.add_child(_box(Vector3(2.1, 0.08, 0.6), Vector3(0, 0.05, 0.7), Color(0.65, 0.67, 0.65)))
+	root.add_child(_box(Vector3(0.55, 0.1, 2.0), Vector3(0.725, 0.11, 0), Color(0.2, 0.22, 0.25)))
+	root.add_child(_box(Vector3(2.0, 0.1, 0.55), Vector3(0, 0.11, 0.725), Color(0.2, 0.22, 0.25)))
+	root.add_child(_box(Vector3(0.55, 0.025, 0.06), Vector3(0.725, 0.17, 0), Color(0.95, 0.95, 0.95)))
+	root.add_child(_box(Vector3(0.06, 0.025, 0.55), Vector3(0, 0.17, 0.725), Color(0.95, 0.95, 0.95)))
 	return root
 
 

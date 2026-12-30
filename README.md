@@ -85,10 +85,13 @@ En haut de l'écran, des **cadres** affichent en permanence : **Habitants** (pop
 - **Deux doigts** (ou **clic droit maintenu**, ou **fleches du clavier**) : se **deplacer**
 - **Zoom** : **molette de la souris** ou **pincer/ecarteler deux doigts**
 - **Toucher brièvement** : collecter une piece doree, ameliorer une habitation, enlever un arbre/roche (mode Explorer) ou construire
+- **Maintien sur le vide** : deplace la camera en glissant le doigt ou la souris.
+- **Maintien de 3 secondes sur un objet** : affiche les actions **revendre**, **tourner** et **deplacer en fantome**.
+- **Pose prioritaire** : en mode construction, toucher une case place l'objet sans ouvrir la fiche du bâtiment voisin.
 - **Rotation** : bouton **Rotation** ou touche **R**, par pas de **90°** jusqu'à **360°**. La fiche d'un bâtiment déjà placé propose aussi **Tourner 90°**.
 - **Aperçu transparent** : l'objet fantôme suit le doigt ou la souris pour aider à le positionner.
 - **Un objet à la fois** : après chaque placement, le jeu revient en mode Explorer ; rouvre le livre pour choisir un autre objet. **Exception : les routes restent en mode pose** avec leur fantôme.
-- **Route** : gratuite, avec trottoirs et lignes blanches, sans passage piéton. Le **X rouge** arrête le mode route ; le **bouton flèche circulaire** change sa rotation. Les routes voisines forment automatiquement des lignes, des virages à 90° et des carrefours.
+- **Route** : gratuite, avec trottoirs et lignes blanches, sans passage piéton. Le **X rouge** arrête le mode route ; le **bouton flèche circulaire** change sa rotation. Les routes voisines forment automatiquement des lignes, des virages à 90° avec jonctions élargies et des carrefours.
 
 ## Collecte des revenus
 

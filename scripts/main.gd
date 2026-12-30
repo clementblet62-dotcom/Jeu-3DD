@@ -131,6 +131,22 @@ var tap_candidate := false
 var moved := 0.0
 var touches: Dictionary = {}
 var pinch_dist := 0.0
+var press_active := false
+var press_elapsed := 0.0
+var press_start := Vector2.ZERO
+var press_checked := false
+var press_target_cell := Vector2i(-1, -1)
+var long_press_done := false
+var pan_after_press := false
+var action_cell := Vector2i(-1, -1)
+var sell_item_button: Button
+var rotate_item_button: Button
+var move_item_button: Button
+var moving_ghost: Node3D = null
+var moving_original: Node3D = null
+var moving_from_cell := Vector2i(-1, -1)
+var moving_to_cell := Vector2i(-1, -1)
+var moving_valid := false
 
 
 func _ready() -> void:
@@ -303,6 +319,53 @@ func _setup_ui() -> void:
 	cancel_road_button.pressed.connect(_cancel_road_mode)
 	layer.add_child(cancel_road_button)
 
+	sell_item_button = _make_tool_button("X", 24)
+	sell_item_button.anchor_left = 0.0
+	sell_item_button.anchor_top = 1.0
+	sell_item_button.anchor_right = 0.0
+	sell_item_button.anchor_bottom = 1.0
+	sell_item_button.offset_left = 20.0
+	sell_item_button.offset_top = -84.0
+	sell_item_button.offset_right = 84.0
+	sell_item_button.offset_bottom = -20.0
+	sell_item_button.add_theme_color_override("font_color", Color(1.0, 0.15, 0.15))
+	sell_item_button.tooltip_text = "Revendre l'objet selectionne"
+	sell_item_button.visible = false
+	sell_item_button.pressed.connect(_sell_action_item)
+	layer.add_child(sell_item_button)
+
+	rotate_item_button = _make_tool_button("", 18)
+	rotate_item_button.anchor_left = 0.0
+	rotate_item_button.anchor_top = 1.0
+	rotate_item_button.anchor_right = 0.0
+	rotate_item_button.anchor_bottom = 1.0
+	rotate_item_button.offset_left = 94.0
+	rotate_item_button.offset_top = -84.0
+	rotate_item_button.offset_right = 164.0
+	rotate_item_button.offset_bottom = -20.0
+	rotate_item_button.icon = _make_rotation_icon()
+	rotate_item_button.expand_icon = true
+	rotate_item_button.tooltip_text = "Tourner l'objet selectionne de 90 degres"
+	rotate_item_button.visible = false
+	rotate_item_button.pressed.connect(_rotate_action_item)
+	layer.add_child(rotate_item_button)
+
+	move_item_button = _make_tool_button("", 18)
+	move_item_button.anchor_left = 0.0
+	move_item_button.anchor_top = 1.0
+	move_item_button.anchor_right = 0.0
+	move_item_button.anchor_bottom = 1.0
+	move_item_button.offset_left = 174.0
+	move_item_button.offset_top = -84.0
+	move_item_button.offset_right = 244.0
+	move_item_button.offset_bottom = -20.0
+	move_item_button.icon = _make_move_icon()
+	move_item_button.expand_icon = true
+	move_item_button.tooltip_text = "Deplacer ou annuler le fantome"
+	move_item_button.visible = false
+	move_item_button.pressed.connect(_toggle_move_action)
+	layer.add_child(move_item_button)
+
 	menu_panel = PanelContainer.new()
 	menu_panel.anchor_left = 0.05
 	menu_panel.anchor_top = 0.15
@@ -432,6 +495,7 @@ func _refresh_unlocks() -> void:
 
 
 func _select_tool(kind: String) -> void:
+	_clear_item_actions()
 	_clear_ghost()
 	build_rotation_manual = false
 	if kind == "explorer":
@@ -532,6 +596,236 @@ func _update_ghost(screen_pos: Vector2) -> void:
 	ghost_cell = cell
 
 
+func _building_cells(cell: Vector2i, def: Dictionary) -> Array:
+	var cells: Array = [cell]
+	if def.get("big", false):
+		cells = [cell, cell + Vector2i(1, 0), cell + Vector2i(0, 1), cell + Vector2i(1, 1)]
+	return cells
+
+
+func _update_item_action_controls() -> void:
+	var visible := action_cell.x >= 0 and buildings.has(action_cell)
+	if sell_item_button != null:
+		sell_item_button.visible = visible
+	if rotate_item_button != null:
+		rotate_item_button.visible = visible
+	if move_item_button != null:
+		move_item_button.visible = visible
+	if visible:
+		if cancel_road_button != null:
+			cancel_road_button.visible = false
+		if rotation_button != null:
+			rotation_button.visible = false
+	else:
+		_update_road_controls()
+
+
+func _begin_item_move(cell: Vector2i) -> void:
+	if not buildings.has(cell):
+		return
+	if moving_ghost != null:
+		_cancel_item_move()
+	action_cell = cell
+	var b: Dictionary = buildings[cell]
+	var original: Node3D = b["node"]
+	moving_original = original
+	moving_from_cell = cell
+	moving_to_cell = cell
+	moving_valid = true
+	moving_ghost = make_building(b["type"], int(b["level"]))
+	moving_ghost.position = original.position
+	moving_ghost.rotation = original.rotation
+	moving_ghost.scale = original.scale
+	_set_ghost_material(moving_ghost)
+	add_child(moving_ghost)
+	original.visible = false
+	selected_label.text = "Glisse pour deplacer - relache pour poser"
+	_update_item_action_controls()
+
+
+func _can_move_item(target: Vector2i, from: Vector2i) -> bool:
+	if not buildings.has(from):
+		return false
+	var b: Dictionary = buildings[from]
+	var def: Dictionary = DEFS[b["type"]]
+	var target_cells := _building_cells(target, def)
+	var original_cells := _building_cells(from, def)
+	for c in target_cells:
+		if c.x < 0 or c.x >= 50 or c.y < 0 or c.y >= 50:
+			return false
+		if occupied.has(c) and not original_cells.has(c):
+			return false
+	var center := build_cell_center(target)
+	if def.get("big", false):
+		center += Vector3(BUILD_CELL / 2.0, 0, BUILD_CELL / 2.0)
+	var h: float = island.terrain_height_at(center.x, center.z)
+	if h < 1.0:
+		return false
+	var radius := 3.0
+	if not def.get("big", false):
+		radius = 2.0
+	return not island.nature_near(center, radius)
+
+
+func _update_moving_ghost(screen_pos: Vector2) -> void:
+	if moving_ghost == null or not buildings.has(moving_from_cell):
+		return
+	var hit = island.screen_to_terrain(screen_pos, camera)
+	if hit == null:
+		moving_ghost.visible = false
+		moving_valid = false
+		return
+	var cell := world_to_build_cell(hit)
+	var b: Dictionary = buildings[moving_from_cell]
+	var def: Dictionary = DEFS[b["type"]]
+	var center := build_cell_center(cell)
+	if def.get("big", false):
+		center += Vector3(BUILD_CELL / 2.0, 0, BUILD_CELL / 2.0)
+	var h: float = island.terrain_height_at(center.x, center.z)
+	moving_ghost.position = Vector3(center.x, h + 0.04, center.z)
+	moving_ghost.rotation.y = deg_to_rad(int(b.get("rotation", 0)))
+	moving_ghost.visible = true
+	moving_to_cell = cell
+	moving_valid = _can_move_item(cell, moving_from_cell)
+
+
+func _commit_item_move() -> void:
+	if moving_ghost == null or not buildings.has(moving_from_cell):
+		_clear_item_actions()
+		return
+	var old_cell := moving_from_cell
+	var new_cell := moving_to_cell
+	if not moving_valid or new_cell == old_cell:
+		_cancel_item_move()
+		return
+	var b: Dictionary = buildings[old_cell]
+	var def: Dictionary = DEFS[b["type"]]
+	var original: Node3D = b["node"]
+	for c in _building_cells(old_cell, def):
+		occupied.erase(c)
+	buildings.erase(old_cell)
+	var center := build_cell_center(new_cell)
+	if def.get("big", false):
+		center += Vector3(BUILD_CELL / 2.0, 0, BUILD_CELL / 2.0)
+	var h: float = island.terrain_height_at(center.x, center.z)
+	original.position = Vector3(center.x, h, center.z)
+	original.visible = true
+	b["node"] = original
+	for c in _building_cells(new_cell, def):
+		occupied[c] = true
+	buildings[new_cell] = b
+	if b["coin"] != null:
+		b["coin"].position = original.position + Vector3(0, _coin_height(b["type"], int(b["level"])) * original.scale.x, 0)
+	moving_ghost.queue_free()
+	moving_ghost = null
+	moving_original = null
+	moving_from_cell = Vector2i(-1, -1)
+	moving_to_cell = Vector2i(-1, -1)
+	moving_valid = false
+	action_cell = new_cell
+	if b["type"] == "route":
+		_refresh_road_network()
+	_clear_item_actions()
+	_update_stats()
+
+
+func _cancel_item_move() -> void:
+	if moving_ghost != null:
+		moving_ghost.queue_free()
+		moving_ghost = null
+	if moving_original != null:
+		moving_original.visible = true
+		moving_original = null
+	moving_from_cell = Vector2i(-1, -1)
+	moving_to_cell = Vector2i(-1, -1)
+	moving_valid = false
+	selected_label.text = "Objet selectionne"
+	_update_item_action_controls()
+
+
+func _clear_item_actions() -> void:
+	if moving_ghost != null:
+		moving_ghost.queue_free()
+		moving_ghost = null
+	if moving_original != null:
+		moving_original.visible = true
+		moving_original = null
+	action_cell = Vector2i(-1, -1)
+	moving_from_cell = Vector2i(-1, -1)
+	moving_to_cell = Vector2i(-1, -1)
+	moving_valid = false
+	if sell_item_button != null:
+		sell_item_button.visible = false
+	if rotate_item_button != null:
+		rotate_item_button.visible = false
+	if move_item_button != null:
+		move_item_button.visible = false
+	_update_road_controls()
+
+
+func _sell_action_item() -> void:
+	if action_cell.x < 0 or not buildings.has(action_cell):
+		return
+	if moving_ghost != null:
+		moving_ghost.queue_free()
+		moving_ghost = null
+	moving_original = null
+	moving_from_cell = Vector2i(-1, -1)
+	moving_to_cell = Vector2i(-1, -1)
+	_sell_building(action_cell)
+	_clear_item_actions()
+
+
+func _rotate_action_item() -> void:
+	if action_cell.x < 0 or not buildings.has(action_cell):
+		return
+	var b: Dictionary = buildings[action_cell]
+	var rotation := (int(b.get("rotation", 0)) + 90) % 360
+	b["rotation"] = rotation
+	b["node"].rotation.y = deg_to_rad(rotation)
+	if moving_ghost != null:
+		moving_ghost.rotation.y = deg_to_rad(rotation)
+	if b["type"] == "route":
+		b["auto_rotation"] = false
+		if moving_ghost == null:
+			_refresh_road_network()
+	_message("Rotation : %d°" % rotation)
+
+
+func _toggle_move_action() -> void:
+	if action_cell.x < 0 or not buildings.has(action_cell):
+		return
+	if moving_ghost != null:
+		_cancel_item_move()
+	else:
+		_begin_item_move(action_cell)
+
+
+func _on_long_press(screen_pos: Vector2) -> void:
+	_clear_ghost()
+	var cell = _building_at_screen(screen_pos)
+	if cell != null:
+		action_cell = cell
+		_begin_item_move(cell)
+	else:
+		action_cell = Vector2i(-1, -1)
+		pan_after_press = true
+		selected_label.text = "Deplacement de la vue"
+		_update_item_action_controls()
+
+
+func _release_long_press(screen_pos: Vector2) -> void:
+	if moving_ghost != null:
+		_update_moving_ghost(screen_pos)
+		if moving_valid and moving_to_cell != moving_from_cell:
+			_commit_item_move()
+		else:
+			_cancel_item_move()
+	pan_after_press = false
+	long_press_done = false
+	press_active = false
+
+
 func _finish_placement() -> void:
 	_clear_ghost()
 	if mode == "route":
@@ -581,6 +875,23 @@ func _on_level_up() -> void:
 
 
 func _process(delta: float) -> void:
+	if press_active and not long_press_done:
+		press_elapsed += delta
+		if not press_checked and press_elapsed >= 0.35:
+			press_checked = true
+			var long_cell = _building_at_screen(press_start)
+			if long_cell != null:
+				press_target_cell = long_cell
+			else:
+				press_target_cell = Vector2i(-1, -1)
+			if press_target_cell.x < 0:
+				long_press_done = true
+				pan_after_press = true
+				_clear_ghost()
+				selected_label.text = "Deplacement de la vue"
+		if press_target_cell.x >= 0 and press_elapsed >= 3.0:
+			long_press_done = true
+			_on_long_press(press_start)
 	objective_timer += delta
 	if objective_timer >= 1.0:
 		objective_timer = 0.0
@@ -742,13 +1053,24 @@ func _unhandled_input(event: InputEvent) -> void:
 			mouse_down = true
 			tap_candidate = true
 			moved = 0.0
+			press_active = true
+			press_elapsed = 0.0
+			press_start = event.position
+			press_checked = false
+			press_target_cell = Vector2i(-1, -1)
+			long_press_done = false
+			pan_after_press = false
 			_update_ghost(event.position)
 		else:
 			mouse_down = false
-			_update_ghost(event.position)
-			if tap_candidate and moved <= TAP_MAX_MOVE:
-				handle_tap(event.position)
+			if long_press_done:
+				_release_long_press(event.position)
+			else:
+				_update_ghost(event.position)
+				if tap_candidate and moved <= TAP_MAX_MOVE:
+					handle_tap(event.position)
 			tap_candidate = false
+			press_active = false
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
 		right_down = event.pressed
 	elif event is InputEventMouseButton and event.pressed and (event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN):
@@ -757,84 +1079,119 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			_zoom(1.1)
 	elif event is InputEventMouseMotion:
-		_update_ghost(event.position)
-		if right_down:
-			_pan(event.relative)
-		elif mouse_down:
+		if mouse_down and not long_press_done:
 			moved += event.relative.length()
 			if moved > TAP_MAX_MOVE:
 				tap_candidate = false
+				press_active = false
+		if right_down:
+			_pan(event.relative)
+		elif long_press_done:
+			if moving_ghost != null:
+				_update_moving_ghost(event.position)
+			elif pan_after_press:
+				_pan(event.relative)
+		else:
+			_update_ghost(event.position)
+			if mouse_down and moved > TAP_MAX_MOVE:
 				_rotate_view(event.relative)
 	elif event is InputEventScreenTouch:
 		if event.pressed:
 			touches[event.index] = event.position
-			_update_ghost(event.position)
 			if touches.size() == 1:
 				tap_candidate = true
 				moved = 0.0
 				pinch_dist = 0.0
+				press_active = true
+				press_elapsed = 0.0
+				press_start = event.position
+				press_checked = false
+				press_target_cell = Vector2i(-1, -1)
+				long_press_done = false
+				pan_after_press = false
+				_update_ghost(event.position)
 			else:
 				tap_candidate = false
+				press_active = false
+				if long_press_done:
+					if moving_ghost != null:
+						_cancel_item_move()
+					long_press_done = false
+					pan_after_press = false
 				if touches.size() == 2:
 					var ids := touches.keys()
 					var p1: Vector2 = touches[ids[0]]
 					var p2: Vector2 = touches[ids[1]]
 					pinch_dist = p1.distance_to(p2)
 		else:
-			_update_ghost(event.position)
-			if touches.size() == 1 and tap_candidate and moved <= TAP_MAX_MOVE:
-				handle_tap(event.position)
+			if long_press_done and touches.size() == 1:
+				_release_long_press(event.position)
+			else:
+				_update_ghost(event.position)
+				if touches.size() == 1 and tap_candidate and moved <= TAP_MAX_MOVE:
+					handle_tap(event.position)
 			touches.erase(event.index)
 			tap_candidate = false
+			if touches.is_empty():
+				press_active = false
 			if touches.size() < 2:
 				pinch_dist = 0.0
 	elif event is InputEventScreenDrag:
 		var delta: Vector2 = event.position - touches.get(event.index, event.position)
 		touches[event.index] = event.position
-		if touches.size() == 1:
-			_update_ghost(event.position)
-		if touches.size() >= 2:
-			_clear_ghost()
-			var ids := touches.keys()
-			var p1: Vector2 = touches[ids[0]]
-			var p2: Vector2 = touches[ids[1]]
-			var d := p1.distance_to(p2)
-			if pinch_dist <= 0.0:
-				pinch_dist = d
-			elif absf(d - pinch_dist) > 4.0:
-				_zoom(clampf(pinch_dist / d, 0.9, 1.1))
-				pinch_dist = d
-			else:
-				_pan(delta * 0.5)
-		else:
+		if touches.size() == 1 and not long_press_done:
 			moved += delta.length()
 			if moved > TAP_MAX_MOVE:
 				tap_candidate = false
+				press_active = false
+		if long_press_done:
+			if moving_ghost != null:
+				_update_moving_ghost(event.position)
+			elif pan_after_press and touches.size() == 1:
+				_pan(delta)
+		else:
+			if touches.size() == 1:
+				_update_ghost(event.position)
+			if touches.size() >= 2:
+				_clear_ghost()
+				var ids := touches.keys()
+				var p1: Vector2 = touches[ids[0]]
+				var p2: Vector2 = touches[ids[1]]
+				var d := p1.distance_to(p2)
+				if pinch_dist <= 0.0:
+					pinch_dist = d
+				elif absf(d - pinch_dist) > 4.0:
+					_zoom(clampf(pinch_dist / d, 0.9, 1.1))
+					pinch_dist = d
+				else:
+					_pan(delta * 0.5)
+			elif moved > TAP_MAX_MOVE:
 				_rotate_view(delta)
 
 
 func handle_tap(screen_pos: Vector2) -> void:
+	if mode == "demolish":
+		_sell_at_screen(screen_pos)
+		_update_stats()
+		return
+	if mode != "explorer":
+		_place_building(screen_pos)
+		_update_stats()
+		return
 	var coin_cell = _coin_at_screen(screen_pos)
 	if coin_cell != null:
 		_collect_building(coin_cell)
-		_update_stats()
-		return
-	if mode == "demolish":
-		_sell_at_screen(screen_pos)
 		_update_stats()
 		return
 	var info_cell_tapped = _building_at_screen(screen_pos)
 	if info_cell_tapped != null:
 		_open_building_info(info_cell_tapped)
 		return
-	if mode == "explorer":
-		var removed: String = island.try_remove_at_screen(screen_pos, camera)
-		if removed == "":
-			_message("Rien a enlever ici. Touche un arbre ou une roche !")
-		else:
-			_message("Un %s a ete enleve !" % removed)
+	var removed: String = island.try_remove_at_screen(screen_pos, camera)
+	if removed == "":
+		_message("Rien a enlever ici. Touche un arbre ou une roche !")
 	else:
-		_place_building(screen_pos)
+		_message("Un %s a ete enleve !" % removed)
 	_update_stats()
 
 
@@ -1170,6 +1527,7 @@ func housing_dimensions(hcat: String, building_level: int) -> Dictionary:
 func _toggle_menu(open: bool) -> void:
 	if open:
 		_clear_ghost()
+		_clear_item_actions()
 	menu_panel.visible = open
 	_update_road_controls()
 
@@ -1200,6 +1558,29 @@ func _make_rotation_icon() -> ImageTexture:
 	_icon_circle(img, 24, 24, 12, Color(0, 0, 0, 0))
 	_icon_rect(img, 29, 0, 19, 13, Color(0, 0, 0, 0))
 	_icon_triangle(img, 39, 13, 7, 11, color)
+	return ImageTexture.create_from_image(img)
+
+
+func _make_move_icon() -> ImageTexture:
+	var img := Image.create(48, 48, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var color := Color(0.95, 0.95, 0.9)
+	_icon_rect(img, 18, 18, 12, 12, color)
+	_icon_rect(img, 21, 21, 6, 6, Color(0, 0, 0, 0))
+	_icon_triangle(img, 24, 14, 6, 10, color)
+	_icon_rect(img, 22, 14, 4, 8, color)
+	for y in range(34, 44):
+		var half_down := int((43 - y) * 0.55)
+		_icon_rect(img, 24 - half_down, y, half_down * 2 + 1, 1, color)
+	_icon_rect(img, 22, 26, 4, 8, color)
+	for x in range(2, 12):
+		var half_left := int((x - 2) * 0.55)
+		_icon_rect(img, x, 24 - half_left, 1, half_left * 2 + 1, color)
+	_icon_rect(img, 12, 22, 8, 4, color)
+	for x in range(36, 46):
+		var half_right := int((45 - x) * 0.55)
+		_icon_rect(img, x, 24 - half_right, 1, half_right * 2 + 1, color)
+	_icon_rect(img, 28, 22, 8, 4, color)
 	return ImageTexture.create_from_image(img)
 
 
