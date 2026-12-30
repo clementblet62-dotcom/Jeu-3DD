@@ -3053,6 +3053,10 @@ func _rebuild_housing(b: Dictionary) -> void:
 	var new_node := make_building(b["type"], int(b["level"]))
 	new_node.position = old_node.position
 	new_node.rotation.y = old_node.rotation.y
+	var def: Dictionary = DEFS[b["type"]]
+	var size: int = def.get("size", 1)
+	if size > 1 and not _is_road_type(b["type"]):
+		new_node.scale = Vector3.ONE * _size_scale(size)
 	if old_node.get_parent() == self:
 		remove_child(old_node)
 	old_node.queue_free()
