@@ -51,29 +51,35 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 	# Herbe verte douce au centre
 	root.add_child(_box(Vector3(2.7, 0.06, 3.7), Vector3(0, 0.09, 0), grass))
 
-	# Haies arrondies (spheres alignees) sur 3 cotes
-	var bush_r := 0.18
+	# Haies continues (spheres qui se chevauchent) sur 3 cotes
+	var bush_r := 0.2
 	var bush_y := bush_r + 0.08
-	var bush_spacing := 0.35
+	var bush_spacing := 0.22
+	var hedge_dark := Color(0.22, 0.45, 0.20)
 	var z := -1.8
 	while z <= 1.8:
 		root.add_child(_sphere(Vector3(-1.35, bush_y, z), bush_r, Vector3.ONE, hedge))
 		root.add_child(_sphere(Vector3(1.35, bush_y, z), bush_r, Vector3.ONE, hedge))
+		# Detail de feuillage : petite sphere plus claire
+		root.add_child(_sphere(Vector3(-1.35, bush_y + 0.1, z), bush_r * 0.5, Vector3.ONE, hedge_dark))
+		root.add_child(_sphere(Vector3(1.35, bush_y + 0.1, z), bush_r * 0.5, Vector3.ONE, hedge_dark))
 		z += bush_spacing
 	var x := -1.2
 	while x <= 1.2:
 		root.add_child(_sphere(Vector3(x, bush_y, -1.85), bush_r, Vector3.ONE, hedge))
+		root.add_child(_sphere(Vector3(x, bush_y + 0.1, -1.85), bush_r * 0.5, Vector3.ONE, hedge_dark))
 		x += bush_spacing
 
 	# Facade : memes dimensions que le corps de la maison
 	var facade_z := 1.4
 	var facade_w := body_w + 0.15
-	var facade_h := body_h * 0.9
-	# Mur de facade avec leger ombrage
+	# Hauteur augmentee pour creer une bande blanche au-dessus de la porte
+	var facade_h := body_h * 1.1
+	# Mur de facade
 	root.add_child(_box(Vector3(facade_w, facade_h, 0.12), Vector3(0, facade_h / 2.0 + 0.08, facade_z), wall))
 	# Porte en bois avec poignée dorée
 	var door_w := 0.45
-	var door_h := 0.75
+	var door_h := 0.7
 	root.add_child(_box(Vector3(door_w, door_h, 0.14), Vector3(0, door_h / 2.0 + 0.08, facade_z + 0.02), door))
 	root.add_child(_sphere(Vector3(door_w * 0.3, door_h * 0.5 + 0.08, facade_z + 0.1), 0.04, Vector3.ONE, door_handle))
 	# Fenêtres avec cadres blancs
@@ -81,20 +87,24 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 	var win_x := facade_w * 0.32
 	for side in [-1.0, 1.0]:
 		var wx: float = side * win_x
-		# Cadre
 		root.add_child(_box(Vector3(0.42, 0.42, 0.14), Vector3(wx, win_y, facade_z + 0.01), window_frame))
-		# Vitre
 		root.add_child(_box(Vector3(0.32, 0.32, 0.16), Vector3(wx, win_y, facade_z + 0.02), window))
-		# Croisillon
 		root.add_child(_box(Vector3(0.02, 0.32, 0.17), Vector3(wx, win_y, facade_z + 0.03), window_frame))
 		root.add_child(_box(Vector3(0.32, 0.02, 0.17), Vector3(wx, win_y, facade_z + 0.03), window_frame))
 
-	# Petit auvent au-dessus de la porte
-	root.add_child(_box(Vector3(door_w + 0.3, 0.08, 0.3), Vector3(0, door_h + 0.15, facade_z + 0.1), roof_dark))
+	# Auvent au-dessus de la porte
+	root.add_child(_box(Vector3(door_w + 0.3, 0.08, 0.3), Vector3(0, door_h + 0.2, facade_z + 0.1), roof_dark))
 
 	# Chemin depuis la porte jusqu'au bord de la zone
 	var path_len := 2.0 - facade_z
 	root.add_child(_box(Vector3(0.5, 0.04, path_len), Vector3(0, 0.12, facade_z + path_len / 2.0), path))
+
+	# Boite aux lettres blanche a droite du chemin
+	var mailbox_x := 0.45
+	var mailbox_z := facade_z + path_len * 0.6
+	root.add_child(_box(Vector3(0.12, 0.25, 0.18), Vector3(mailbox_x, 0.2, mailbox_z), window_frame))
+	root.add_child(_box(Vector3(0.14, 0.04, 0.2), Vector3(mailbox_x, 0.33, mailbox_z), Color(0.9, 0.9, 0.9)))
+	root.add_child(_box(Vector3(0.04, 0.15, 0.04), Vector3(mailbox_x, 0.1, mailbox_z), Color(0.5, 0.5, 0.5)))
 
 	# Corps de la maison avec coins adoucis (légèrement plus petit que la facade)
 	var body_z := facade_z - 0.08 - body_d / 2.0
@@ -107,7 +117,7 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 	var roof_w := body_w + 0.25
 	var roof_d := body_d + 0.25
 	root.add_child(_box(Vector3(roof_w, 0.15, roof_d), Vector3(0, roof_y, body_z), roof))
-	# Tuiles en rangées (petites boites arrondies)
+	# Tuiles en rangées avec la première rangée inclinee sur les cotes
 	var rows := 3
 	var cols := 5
 	for r in range(rows):
@@ -115,7 +125,11 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 			var tx := -roof_w / 2.0 + (float(c) + 0.5) * roof_w / float(cols)
 			var tz := body_z - roof_d / 2.0 + (float(r) + 0.5) * roof_d / float(rows)
 			var tile_color := roof if (r + c) % 2 == 0 else roof_dark
-			root.add_child(_box(Vector3(roof_w / float(cols) * 0.9, 0.04, roof_d / float(rows) * 0.9), Vector3(tx, roof_y + 0.1, tz), tile_color))
+			var tile := _box(Vector3(roof_w / float(cols) * 0.9, 0.04, roof_d / float(rows) * 0.9), Vector3(tx, roof_y + 0.1, tz), tile_color)
+			# Première rangée : inclinaison vers le bas sur les cotes gauche et droit
+			if r == 0 and (c == 0 or c == cols - 1):
+				tile.rotation.z = deg_to_rad(15.0 * (1.0 if c == 0 else -1.0))
+			root.add_child(tile)
 
 	# Cheminee avec capot
 	var chimney_x := body_w * 0.28
@@ -123,9 +137,17 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 	root.add_child(_box(Vector3(0.18, 0.45, 0.18), Vector3(chimney_x, roof_y + 0.3, chimney_z), chimney))
 	root.add_child(_box(Vector3(0.22, 0.05, 0.22), Vector3(chimney_x, roof_y + 0.55, chimney_z), Color(0.35, 0.35, 0.35)))
 
-	# Arbuste arrondi pres de la porte
-	root.add_child(_sphere(Vector3(-facade_w * 0.4, 0.25, facade_z + 0.3), 0.2, Vector3.ONE, hedge))
-	root.add_child(_sphere(Vector3(facade_w * 0.4, 0.22, facade_z + 0.3), 0.18, Vector3.ONE, hedge))
+	# Arbustes arrondis pres de la porte avec details de feuillage
+	var bush_positions := [
+		Vector3(-facade_w * 0.4, 0.25, facade_z + 0.3),
+		Vector3(facade_w * 0.4, 0.22, facade_z + 0.3)
+	]
+	for bp in bush_positions:
+		root.add_child(_sphere(bp, 0.2, Vector3.ONE, hedge))
+		# Details de feuillage : petites sphères plus claires
+		root.add_child(_sphere(bp + Vector3(0.08, 0.12, 0.05), 0.08, Vector3.ONE, hedge_dark))
+		root.add_child(_sphere(bp + Vector3(-0.06, 0.1, -0.08), 0.07, Vector3.ONE, hedge_dark))
+		root.add_child(_sphere(bp + Vector3(0.02, 0.15, -0.05), 0.06, Vector3.ONE, hedge_dark))
 
 	# Etage supplementaire a partir du niveau 3
 	if lvl >= 3:
