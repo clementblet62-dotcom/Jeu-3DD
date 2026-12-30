@@ -57,6 +57,7 @@ var selected_label: Label
 var building_grid: GridContainer
 var menu_panel: PanelContainer
 var book_button: Button
+var icon_cache: Dictionary = {}
 var buildings: Dictionary = {}
 var occupied: Dictionary = {}
 var rng := RandomNumberGenerator.new()
@@ -182,6 +183,7 @@ func _setup_ui() -> void:
 	cat_grid.add_theme_constant_override("v_separation", 6)
 	vbox.add_child(cat_grid)
 	var explorer_button := _make_tool_button("Explorer", 16)
+	explorer_button.icon = _icon_for("explorer")
 	explorer_button.pressed.connect(_select_category.bind("explorer"))
 	cat_grid.add_child(explorer_button)
 	for cat in ["service", "habitation", "proximite", "commercial", "entreprise", "usine", "gouvernement"]:
@@ -241,6 +243,7 @@ func _select_category(cat: String) -> void:
 	for kind in CATEGORIES[cat]:
 		var def: Dictionary = DEFS[kind]
 		var button := _make_tool_button("", 16)
+		button.icon = _icon_for(kind)
 		var unlocked: bool = level >= def["unlock"]
 		button.disabled = not unlocked
 		if unlocked:
@@ -830,6 +833,155 @@ func _make_book_icon() -> ImageTexture:
 		for x in range(30, 38):
 			img.set_pixel(x, y, Color(0.85, 0.2, 0.2))
 	return ImageTexture.create_from_image(img)
+
+
+func _icon_rect(img: Image, x: int, y: int, w: int, h: int, color: Color) -> void:
+	for yy in range(y, y + h):
+		for xx in range(x, x + w):
+			if xx >= 0 and xx < 48 and yy >= 0 and yy < 48:
+				img.set_pixel(xx, yy, color)
+
+
+func _icon_circle(img: Image, cx: int, cy: int, r: int, color: Color) -> void:
+	for yy in range(cy - r, cy + r + 1):
+		for xx in range(cx - r, cx + r + 1):
+			if xx >= 0 and xx < 48 and yy >= 0 and yy < 48 and (xx - cx) * (xx - cx) + (yy - cy) * (yy - cy) <= r * r:
+				img.set_pixel(xx, yy, color)
+
+
+func _icon_triangle(img: Image, cx: int, base_y: int, half_w: int, height: int, color: Color) -> void:
+	for yy in range(base_y - height, base_y + 1):
+		var t := float(base_y - yy) / float(height)
+		var w := int(half_w * (1.0 - t))
+		_icon_rect(img, cx - w, yy, w * 2 + 1, 1, color)
+
+
+func _icon_for(kind: String) -> ImageTexture:
+	if icon_cache.has(kind):
+		return icon_cache[kind]
+	var img := Image.create(48, 48, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	if kind == "explorer":
+		_icon_circle(img, 20, 20, 11, Color(0.3, 0.3, 0.35))
+		_icon_circle(img, 20, 20, 6, Color(0, 0, 0, 0))
+		_icon_rect(img, 28, 28, 14, 5, Color(0.3, 0.3, 0.35))
+	elif DEFS.has(kind) and DEFS[kind]["cat"] == "habitation":
+		var def: Dictionary = DEFS[kind]
+		var body: Color
+		var roof: Color
+		match def["style"]:
+			"moderne":
+				body = Color(0.6, 0.65, 0.7)
+				roof = Color(0.3, 0.35, 0.45)
+			"luxe":
+				body = Color(0.95, 0.95, 0.98)
+				roof = Color(0.85, 0.7, 0.2)
+			_:
+				body = Color(0.85, 0.75, 0.6)
+				roof = Color(0.8, 0.3, 0.25)
+		match def["hcat"]:
+			"petite_maison":
+				_icon_rect(img, 14, 24, 20, 16, body)
+				_icon_triangle(img, 24, 24, 12, 10, roof)
+			"grande_maison":
+				_icon_rect(img, 10, 20, 28, 20, body)
+				_icon_triangle(img, 24, 20, 16, 12, roof)
+			"appart_banlieue":
+				_icon_rect(img, 14, 10, 20, 30, body)
+				_icon_rect(img, 12, 7, 24, 3, roof)
+			"grand_appart":
+				_icon_rect(img, 12, 6, 24, 34, body)
+				_icon_rect(img, 10, 3, 28, 3, roof)
+			"gratte_ciel":
+				_icon_rect(img, 16, 6, 16, 38, body)
+				_icon_rect(img, 14, 3, 20, 3, roof)
+				_icon_rect(img, 23, 0, 2, 5, roof)
+	else:
+		match kind:
+			"route":
+				_icon_rect(img, 4, 20, 40, 10, Color(0.25, 0.25, 0.28))
+				_icon_rect(img, 8, 24, 6, 2, Color(0.95, 0.95, 0.95))
+				_icon_rect(img, 20, 24, 6, 2, Color(0.95, 0.95, 0.95))
+				_icon_rect(img, 32, 24, 6, 2, Color(0.95, 0.95, 0.95))
+			"parc":
+				_icon_rect(img, 22, 26, 4, 14, Color(0.45, 0.3, 0.15))
+				_icon_circle(img, 24, 18, 12, Color(0.2, 0.55, 0.2))
+			"ecole":
+				_icon_rect(img, 10, 22, 28, 18, Color(0.95, 0.75, 0.3))
+				_icon_triangle(img, 24, 22, 16, 10, Color(0.7, 0.45, 0.2))
+			"hopital":
+				_icon_rect(img, 10, 14, 28, 26, Color(0.95, 0.95, 0.95))
+				_icon_rect(img, 21, 18, 6, 18, Color(0.85, 0.2, 0.2))
+				_icon_rect(img, 15, 24, 18, 6, Color(0.85, 0.2, 0.2))
+			"mairie":
+				_icon_rect(img, 10, 22, 28, 18, Color(0.9, 0.85, 0.7))
+				_icon_circle(img, 24, 18, 8, Color(0.7, 0.3, 0.3))
+				_icon_rect(img, 23, 2, 2, 12, Color(0.6, 0.6, 0.6))
+				_icon_rect(img, 25, 2, 8, 5, Color(0.85, 0.2, 0.2))
+			"centre_commercial":
+				_icon_rect(img, 6, 16, 36, 24, Color(0.55, 0.4, 0.75))
+				_icon_rect(img, 4, 12, 40, 4, Color(0.4, 0.3, 0.6))
+				_icon_rect(img, 20, 28, 8, 12, Color(0.3, 0.2, 0.45))
+			"bureau":
+				_icon_rect(img, 16, 8, 16, 32, Color(0.4, 0.45, 0.55))
+				for wy in range(12, 36, 6):
+					for wx in range(19, 30, 5):
+						_icon_rect(img, wx, wy, 3, 3, Color(0.9, 0.95, 1.0))
+			"btp":
+				_icon_rect(img, 10, 22, 28, 18, Color(0.9, 0.7, 0.2))
+				_icon_rect(img, 8, 18, 32, 4, Color(0.6, 0.45, 0.1))
+				_icon_rect(img, 36, 4, 3, 16, Color(0.6, 0.6, 0.6))
+				_icon_rect(img, 24, 4, 15, 3, Color(0.6, 0.6, 0.6))
+			"tech":
+				_icon_rect(img, 12, 14, 24, 24, Color(0.2, 0.3, 0.6))
+				_icon_rect(img, 23, 4, 2, 10, Color(0.7, 0.7, 0.7))
+				_icon_circle(img, 24, 4, 2, Color(0.85, 0.2, 0.2))
+				_icon_rect(img, 18, 20, 12, 12, Color(0.4, 0.55, 0.9))
+			"usine":
+				_icon_rect(img, 8, 22, 24, 18, Color(0.5, 0.5, 0.55))
+				_icon_rect(img, 30, 8, 6, 14, Color(0.3, 0.3, 0.32))
+				_icon_circle(img, 33, 5, 3, Color(0.75, 0.75, 0.75))
+			"commerce":
+				_icon_rect(img, 10, 18, 28, 22, Color(0.3, 0.5, 0.9))
+				_icon_rect(img, 8, 14, 32, 5, Color(0.95, 0.95, 0.95))
+				_icon_rect(img, 20, 28, 8, 12, Color(0.2, 0.25, 0.35))
+			"epicerie":
+				_icon_rect(img, 10, 22, 28, 16, Color(0.55, 0.4, 0.25))
+				_icon_circle(img, 17, 18, 5, Color(0.9, 0.2, 0.2))
+				_icon_circle(img, 24, 16, 5, Color(0.95, 0.6, 0.1))
+				_icon_circle(img, 31, 18, 5, Color(0.4, 0.8, 0.2))
+			"boulangerie":
+				_icon_circle(img, 24, 24, 13, Color(0.85, 0.6, 0.25))
+				_icon_rect(img, 15, 18, 2, 12, Color(0.95, 0.85, 0.6))
+				_icon_rect(img, 23, 16, 2, 16, Color(0.95, 0.85, 0.6))
+				_icon_rect(img, 31, 18, 2, 12, Color(0.95, 0.85, 0.6))
+			"poissonnerie":
+				_icon_circle(img, 27, 24, 10, Color(0.6, 0.75, 0.85))
+				_icon_rect(img, 6, 18, 10, 12, Color(0.6, 0.75, 0.85))
+				_icon_circle(img, 31, 20, 2, Color(0.1, 0.1, 0.1))
+			"boucherie":
+				_icon_circle(img, 24, 24, 12, Color(0.85, 0.3, 0.35))
+				_icon_rect(img, 6, 22, 36, 4, Color(0.95, 0.95, 0.9))
+				_icon_circle(img, 6, 24, 3, Color(0.95, 0.95, 0.9))
+				_icon_circle(img, 42, 24, 3, Color(0.95, 0.95, 0.9))
+			"bar":
+				_icon_rect(img, 14, 16, 20, 24, Color(0.85, 0.6, 0.2))
+				_icon_rect(img, 34, 20, 6, 12, Color(0.85, 0.6, 0.2))
+				_icon_circle(img, 24, 14, 8, Color(0.95, 0.95, 0.95))
+			"restaurant":
+				_icon_circle(img, 24, 26, 14, Color(0.95, 0.95, 0.95))
+				_icon_circle(img, 24, 26, 9, Color(0.8, 0.8, 0.8))
+				_icon_circle(img, 24, 26, 5, Color(0.9, 0.45, 0.25))
+			"pharmacie":
+				_icon_rect(img, 10, 14, 28, 26, Color(0.95, 0.95, 0.95))
+				_icon_rect(img, 21, 18, 6, 18, Color(0.1, 0.7, 0.3))
+				_icon_rect(img, 15, 24, 18, 6, Color(0.1, 0.7, 0.3))
+			_:
+				_icon_rect(img, 12, 12, 24, 24, Color(0.6, 0.6, 0.6))
+	img.resize(24, 24, Image.INTERPOLATE_NEAREST)
+	var tex := ImageTexture.create_from_image(img)
+	icon_cache[kind] = tex
+	return tex
 
 
 func _add_housing_defs() -> void:
