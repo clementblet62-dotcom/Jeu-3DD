@@ -465,6 +465,20 @@ func _make_park(variant: int) -> Node3D:
 
 
 func make_route() -> Node3D:
+	return make_route_shape("straight")
+
+
+func make_route_shape(shape: String) -> Node3D:
+	match shape:
+		"curve":
+			return _make_route_curve()
+		"intersection":
+			return _make_route_intersection()
+		_:
+			return _make_route_straight()
+
+
+func _make_route_straight() -> Node3D:
 	var root := Node3D.new()
 	root.add_child(_box(Vector3(BUILD_CELL, 0.1, BUILD_CELL), Vector3(0, 0.05, 0), Color(0.2, 0.22, 0.25)))
 	root.add_child(_box(Vector3(BUILD_CELL, 0.04, 0.16), Vector3(0, 0.12, -0.92), Color(0.65, 0.67, 0.65)))
@@ -472,6 +486,41 @@ func make_route() -> Node3D:
 	for x in [-0.6, 0.0, 0.6]:
 		root.add_child(_box(Vector3(0.28, 0.025, 0.08), Vector3(x, 0.125, 0), Color(0.95, 0.95, 0.95)))
 	return root
+
+
+func _make_route_curve() -> Node3D:
+	var root := Node3D.new()
+	for i in range(10):
+		var a0 := deg_to_rad(-90.0 - float(i) * 9.0)
+		var a1 := deg_to_rad(-90.0 - float(i + 1) * 9.0)
+		var p0 := Vector3(1.0 + cos(a0), 0, 1.0 + sin(a0))
+		var p1 := Vector3(1.0 + cos(a1), 0, 1.0 + sin(a1))
+		_route_segment(root, p0, p1, 0.9, 0.08, 0.05, Color(0.65, 0.67, 0.65))
+		_route_segment(root, p0, p1, 0.65, 0.1, 0.11, Color(0.2, 0.22, 0.25))
+		if i % 2 == 0:
+			_route_segment(root, p0, p1, 0.06, 0.025, 0.17, Color(0.95, 0.95, 0.95))
+	return root
+
+
+func _make_route_intersection() -> Node3D:
+	var root := Node3D.new()
+	root.add_child(_box(Vector3(BUILD_CELL, 0.1, BUILD_CELL), Vector3(0, 0.05, 0), Color(0.2, 0.22, 0.25)))
+	for x in [-0.82, 0.82]:
+		for z in [-0.82, 0.82]:
+			root.add_child(_box(Vector3(0.32, 0.04, 0.32), Vector3(x, 0.12, z), Color(0.65, 0.67, 0.65)))
+	for x in [-0.6, 0.0, 0.6]:
+		root.add_child(_box(Vector3(0.28, 0.025, 0.08), Vector3(x, 0.125, 0), Color(0.95, 0.95, 0.95)))
+	for z in [-0.6, 0.0, 0.6]:
+		root.add_child(_box(Vector3(0.08, 0.025, 0.28), Vector3(0, 0.125, z), Color(0.95, 0.95, 0.95)))
+	return root
+
+
+func _route_segment(root: Node3D, p0: Vector3, p1: Vector3, width: float, height: float, y: float, color: Color) -> void:
+	var mid := (p0 + p1) * 0.5
+	var length := p0.distance_to(p1) * 1.15
+	var segment := _box(Vector3(length, height, width), Vector3(mid.x, y, mid.z), color)
+	segment.rotation_degrees.y = rad_to_deg(atan2(-(p1.z - p0.z), p1.x - p0.x))
+	root.add_child(segment)
 
 
 func make_park_service() -> Node3D:

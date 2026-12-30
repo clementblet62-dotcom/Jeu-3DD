@@ -70,7 +70,7 @@ Les anciens modèles 3D ont été remplacés par un **nouveau module graphique**
 - façades vitrées denses, fenêtres sur plusieurs côtés, balcons et toits techniques ;
 - gratte-ciele très hauts avec jusqu'à trois retraits, façades plus denses, poteaux, bandes d'étages et antennes ;
 - commerces avec enseignes et objets liés à leur fonction ;
-- routes simples et gratuites avec trottoirs et lignes blanches, sans passage piéton ;
+- routes simples et gratuites avec trottoirs et lignes blanches, sans passage piéton, avec virages en arc et carrefours automatiques ;
 - île, eau, arbres et rochers avec un nouveau style low-poly.
 
 **Le système de jeu, les niveaux, l'économie, les contrôles et les sauvegardes sont conservés.**
@@ -87,8 +87,8 @@ En haut de l'écran, des **cadres** affichent en permanence : **Habitants** (pop
 - **Toucher brièvement** : collecter une piece doree, ameliorer une habitation, enlever un arbre/roche (mode Explorer) ou construire
 - **Rotation** : bouton **Rotation** ou touche **R**, par pas de **90°** jusqu'à **360°**. La fiche d'un bâtiment déjà placé propose aussi **Tourner 90°**.
 - **Aperçu transparent** : l'objet fantôme suit le doigt ou la souris pour aider à le positionner.
-- **Un objet à la fois** : après chaque placement, le jeu revient en mode Explorer ; rouvre le livre pour choisir un autre objet.
-- **Route** : gratuite, avec trottoirs et lignes blanches, sans passage piéton.
+- **Un objet à la fois** : après chaque placement, le jeu revient en mode Explorer ; rouvre le livre pour choisir un autre objet. **Exception : les routes restent en mode pose** avec leur fantôme.
+- **Route** : gratuite, avec trottoirs et lignes blanches, sans passage piéton. Le **X rouge** arrête le mode route ; le **bouton flèche circulaire** change sa rotation. Les routes voisines forment automatiquement des lignes, des virages à 90° et des carrefours.
 
 ## Collecte des revenus
 

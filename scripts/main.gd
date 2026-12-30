@@ -86,6 +86,7 @@ var building_grid: GridContainer
 var menu_panel: PanelContainer
 var book_button: Button
 var rotation_button: Button
+var cancel_road_button: Button
 var icon_cache: Dictionary = {}
 var buildings: Dictionary = {}
 var occupied: Dictionary = {}
@@ -93,6 +94,7 @@ var rng := RandomNumberGenerator.new()
 
 var mode := "explorer"
 var build_rotation := 0
+var build_rotation_manual := false
 var ghost_node: Node3D = null
 var ghost_cell := Vector2i(-1, -1)
 var current_category := "service"
@@ -278,10 +280,28 @@ func _setup_ui() -> void:
 	rotation_button.offset_top = -84.0
 	rotation_button.offset_right = 190.0
 	rotation_button.offset_bottom = -20.0
-	rotation_button.tooltip_text = "Tourner l'objet de 90 degres (ou touche R)"
+	rotation_button.tooltip_text = "Tourner la route de 90 degres (ou touche R)"
+	rotation_button.icon = _make_rotation_icon()
+	rotation_button.expand_icon = true
 	rotation_button.visible = false
 	rotation_button.pressed.connect(_rotate_build_item)
 	layer.add_child(rotation_button)
+
+	cancel_road_button = _make_tool_button("X", 24)
+	cancel_road_button.anchor_left = 0.0
+	cancel_road_button.anchor_top = 1.0
+	cancel_road_button.anchor_right = 0.0
+	cancel_road_button.anchor_bottom = 1.0
+	cancel_road_button.offset_left = 20.0
+	cancel_road_button.offset_top = -84.0
+	cancel_road_button.offset_right = 84.0
+	cancel_road_button.offset_bottom = -20.0
+	cancel_road_button.add_theme_color_override("font_color", Color(1.0, 0.15, 0.15))
+	cancel_road_button.add_theme_color_override("font_hover_color", Color(1.0, 0.35, 0.35))
+	cancel_road_button.tooltip_text = "Arreter de poser des routes"
+	cancel_road_button.visible = false
+	cancel_road_button.pressed.connect(_cancel_road_mode)
+	layer.add_child(cancel_road_button)
 
 	menu_panel = PanelContainer.new()
 	menu_panel.anchor_left = 0.05
@@ -413,20 +433,20 @@ func _refresh_unlocks() -> void:
 
 func _select_tool(kind: String) -> void:
 	_clear_ghost()
+	build_rotation_manual = false
 	if kind == "explorer":
 		mode = "explorer"
-		if rotation_button != null:
-			rotation_button.visible = false
 		selected_label.text = "Mode : Explorer - touche un arbre ou une roche"
+		_update_road_controls()
 		return
 	if kind == "demolish":
 		mode = "demolish"
-		if rotation_button != null:
-			rotation_button.visible = false
 		selected_label.text = "Mode : Vendre - touche un batiment (50% rembourse)"
 		_toggle_menu(false)
+		_update_road_controls()
 		return
 	if level < DEFS[kind]["unlock"]:
+		_update_road_controls()
 		return
 	build_rotation = 0
 	mode = kind
@@ -436,14 +456,15 @@ func _select_tool(kind: String) -> void:
 	selected_label.text = "Construction : %s (%s)" % [DEFS[kind]["name"], cost_text]
 	if rotation_button != null:
 		rotation_button.text = "Rotation : 0°"
-		rotation_button.visible = true
 	_toggle_menu(false)
+	_update_road_controls()
 
 
 func _rotate_build_item() -> void:
 	if mode == "explorer" or mode == "demolish":
 		return
 	build_rotation = (build_rotation + 90) % 360
+	build_rotation_manual = true
 	if rotation_button != null:
 		rotation_button.text = "Rotation : %d°" % build_rotation
 	if ghost_node != null:
@@ -479,31 +500,53 @@ func _update_ghost(screen_pos: Vector2) -> void:
 			ghost_node.visible = false
 		ghost_cell = Vector2i(-1, -1)
 		return
-	if ghost_node == null or str(ghost_node.get_meta("kind", "")) != mode:
+	var cell := world_to_build_cell(hit)
+	var ghost_shape := ""
+	var ghost_rotation := build_rotation
+	if mode == "route":
+		ghost_shape = _road_shape_for_cell(cell)
+		if build_rotation_manual:
+			ghost_rotation = build_rotation
+		else:
+			ghost_rotation = _road_rotation_for_shape(cell, ghost_shape, build_rotation)
+	if ghost_node == null or str(ghost_node.get_meta("kind", "")) != mode or (mode == "route" and (str(ghost_node.get_meta("road_shape", "")) != ghost_shape or int(ghost_node.get_meta("rotation", -999)) != ghost_rotation)):
 		_clear_ghost()
-		ghost_node = make_building(mode)
+		if mode == "route":
+			ghost_node = city_graphics.make_route_shape(ghost_shape)
+		else:
+			ghost_node = make_building(mode)
 		ghost_node.set_meta("kind", mode)
+		if mode == "route":
+			ghost_node.set_meta("road_shape", ghost_shape)
+			ghost_node.set_meta("rotation", ghost_rotation)
 		_set_ghost_material(ghost_node)
 		add_child(ghost_node)
-	var cell := world_to_build_cell(hit)
 	var def: Dictionary = DEFS[mode]
 	var center := build_cell_center(cell)
 	if def.get("big", false):
 		center += Vector3(BUILD_CELL / 2.0, 0, BUILD_CELL / 2.0)
 	var h: float = island.terrain_height_at(center.x, center.z)
 	ghost_node.position = Vector3(center.x, h + 0.04, center.z)
-	ghost_node.rotation.y = deg_to_rad(build_rotation)
+	ghost_node.rotation.y = deg_to_rad(ghost_rotation)
 	ghost_node.visible = true
 	ghost_cell = cell
 
 
 func _finish_placement() -> void:
 	_clear_ghost()
+	if mode == "route":
+		build_rotation = 0
+		build_rotation_manual = false
+		if rotation_button != null:
+			rotation_button.text = "Rotation : 0°"
+		selected_label.text = "Route sélectionnée - touche pour en poser une autre"
+		_update_road_controls()
+		return
 	mode = "explorer"
 	build_rotation = 0
-	if rotation_button != null:
-		rotation_button.visible = false
+	build_rotation_manual = false
 	selected_label.text = "Objet posé - rouvre le livre pour en poser un autre"
+	_update_road_controls()
 
 
 func xp_needed() -> int:
@@ -807,6 +850,128 @@ func world_to_build_cell(p: Vector3) -> Vector2i:
 	return Vector2i(floori((p.x + 50.0) / BUILD_CELL), floori((p.z + 50.0) / BUILD_CELL))
 
 
+func _road_neighbors(cell: Vector2i) -> Dictionary:
+	var result := {}
+	var directions := {"N": Vector2i(0, -1), "E": Vector2i(1, 0), "S": Vector2i(0, 1), "W": Vector2i(-1, 0)}
+	for direction in directions:
+		var offset: Vector2i = directions[direction]
+		var neighbor := cell + offset
+		if buildings.has(neighbor) and buildings[neighbor]["type"] == "route":
+			result[direction] = true
+	return result
+
+
+func _road_shape_for_cell(cell: Vector2i) -> String:
+	var neighbors := _road_neighbors(cell)
+	var count := neighbors.size()
+	var horizontal: bool = neighbors.get("E", false) or neighbors.get("W", false)
+	var vertical: bool = neighbors.get("N", false) or neighbors.get("S", false)
+	if count >= 3 or (horizontal and vertical and count > 2):
+		return "intersection"
+	if count == 2 and horizontal and vertical:
+		return "curve"
+	return "straight"
+
+
+func _route_ports(shape: String, rotation: int) -> Array:
+	var normalized := ((rotation % 360) + 360) % 360
+	match shape:
+		"straight":
+			if normalized % 180 == 0:
+				return ["E", "W"]
+			return ["N", "S"]
+		"curve":
+			match normalized:
+				0:
+					return ["E", "S"]
+				90:
+					return ["N", "E"]
+				180:
+					return ["W", "N"]
+				_:
+					return ["S", "W"]
+		_:
+			return ["N", "E", "S", "W"]
+	return []
+
+
+func _road_rotation_for_shape(cell: Vector2i, shape: String, current: int) -> int:
+	if shape == "intersection":
+		return current
+	var neighbors := _road_neighbors(cell)
+	if shape == "curve":
+		for candidate in [0, 90, 180, 270]:
+			var ports := _route_ports("curve", candidate)
+			var matches := ports.size() == neighbors.size()
+			for direction in neighbors:
+				if not ports.has(direction):
+					matches = false
+			if matches:
+				return candidate
+		return current
+	var horizontal: bool = neighbors.get("E", false) or neighbors.get("W", false)
+	var vertical: bool = neighbors.get("N", false) or neighbors.get("S", false)
+	if horizontal and not vertical:
+		if current % 180 == 0:
+			return current
+		return 0
+	if vertical and not horizontal:
+		if current % 180 == 90:
+			return current
+		return 90
+	return current
+
+
+func _refresh_road_network() -> void:
+	for cell in buildings.keys():
+		if buildings[cell]["type"] != "route":
+			continue
+		var b: Dictionary = buildings[cell]
+		var shape := _road_shape_for_cell(cell)
+		var rotation := int(b.get("rotation", 0))
+		if bool(b.get("auto_rotation", true)):
+			rotation = _road_rotation_for_shape(cell, shape, rotation)
+			b["rotation"] = rotation
+		b["shape"] = shape
+		var old_node: Node3D = b["node"]
+		var new_node := city_graphics.make_route_shape(shape)
+		new_node.position = old_node.position
+		new_node.rotation.y = deg_to_rad(rotation)
+		new_node.scale = old_node.scale
+		new_node.set_meta("road_shape", shape)
+		if old_node.get_parent() == self:
+			remove_child(old_node)
+		old_node.queue_free()
+		add_child(new_node)
+		b["node"] = new_node
+
+
+func _cancel_road_mode() -> void:
+	_clear_ghost()
+	mode = "explorer"
+	build_rotation = 0
+	build_rotation_manual = false
+	selected_label.text = "Mode Explorer - pose de routes annulee"
+	_update_road_controls()
+
+
+func _update_road_controls() -> void:
+	var road_mode := mode == "route"
+	var menu_open := false
+	if menu_panel != null:
+		menu_open = menu_panel.visible
+	if cancel_road_button != null:
+		cancel_road_button.visible = road_mode and not menu_open
+	if rotation_button != null:
+		rotation_button.visible = mode != "explorer" and mode != "demolish" and not menu_open
+		if road_mode:
+			rotation_button.offset_left = 94.0
+			rotation_button.offset_right = 264.0
+		else:
+			rotation_button.offset_left = 20.0
+			rotation_button.offset_right = 190.0
+
+
 func _place_building(screen_pos: Vector2) -> void:
 	var hit = island.screen_to_terrain(screen_pos, camera)
 	if hit == null:
@@ -852,6 +1017,10 @@ func _place_building(screen_pos: Vector2) -> void:
 	for c in cells:
 		occupied[c] = true
 	buildings[cell] = {"type": mode, "node": node, "progress": 0.0, "pending": 0, "coin": null, "level": 1, "rotation": build_rotation}
+	if mode == "route":
+		buildings[cell]["auto_rotation"] = not build_rotation_manual
+		buildings[cell]["shape"] = "straight"
+		_refresh_road_network()
 	if def["cat"] == "entreprise":
 		enterprises += 1
 	if mode == "ecole":
@@ -1002,6 +1171,7 @@ func _toggle_menu(open: bool) -> void:
 	if open:
 		_clear_ghost()
 	menu_panel.visible = open
+	_update_road_controls()
 
 
 func _make_book_icon() -> ImageTexture:
@@ -1019,6 +1189,17 @@ func _make_book_icon() -> ImageTexture:
 	for y in range(8, 24):
 		for x in range(30, 38):
 			img.set_pixel(x, y, Color(0.85, 0.2, 0.2))
+	return ImageTexture.create_from_image(img)
+
+
+func _make_rotation_icon() -> ImageTexture:
+	var img := Image.create(48, 48, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var color := Color(0.35, 0.75, 1.0)
+	_icon_circle(img, 24, 24, 17, color)
+	_icon_circle(img, 24, 24, 12, Color(0, 0, 0, 0))
+	_icon_rect(img, 29, 0, 19, 13, Color(0, 0, 0, 0))
+	_icon_triangle(img, 39, 13, 7, 11, color)
 	return ImageTexture.create_from_image(img)
 
 
@@ -1242,6 +1423,7 @@ func save_game() -> void:
 			"type": b["type"],
 			"level": b["level"],
 			"rotation": int(b.get("rotation", 0)),
+			"auto_rotation": bool(b.get("auto_rotation", true)),
 			"progress": b["progress"],
 			"pending": b["pending"]
 		})
@@ -1308,7 +1490,8 @@ func load_game() -> void:
 			"pending": int(entry.get("pending", 0)),
 			"coin": null,
 			"level": lvl,
-			"rotation": rotation
+			"rotation": rotation,
+			"auto_rotation": bool(entry.get("auto_rotation", true))
 		}
 		buildings[cell] = b
 		if int(entry.get("pending", 0)) > 0:
@@ -1318,6 +1501,7 @@ func load_game() -> void:
 			enterprises += 1
 		if kind == "ecole":
 			schools += 1
+	_refresh_road_network()
 	var done: Dictionary = parsed.get("objectives_done", {})
 	for obj in objectives:
 		obj["done"] = bool(done.get(obj["id"], false))
@@ -1429,6 +1613,8 @@ func _sell_building(cell: Vector2i) -> void:
 		enterprises -= 1
 	if kind == "ecole":
 		schools -= 1
+	if kind == "route":
+		_refresh_road_network()
 	_message("%s vendue : +%d d'argent" % [building_display_name(kind, int(b["level"])), refund])
 
 
@@ -1527,7 +1713,11 @@ func _on_info_rotate_pressed() -> void:
 	var b: Dictionary = buildings[info_cell]
 	var rotation := (int(b.get("rotation", 0)) + 90) % 360
 	b["rotation"] = rotation
-	b["node"].rotation.y = deg_to_rad(rotation)
+	if b["type"] == "route":
+		b["auto_rotation"] = false
+		_refresh_road_network()
+	else:
+		b["node"].rotation.y = deg_to_rad(rotation)
 	_message("Rotation : %d°" % rotation)
 	_open_building_info(info_cell)
 
