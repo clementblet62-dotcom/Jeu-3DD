@@ -581,36 +581,88 @@ func _message(text: String) -> void:
 	message_label.text = text
 
 
-func _shop_color(kind: String) -> Color:
+func _sphere(pos: Vector3, radius: float, scale: Vector3, color: Color) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var mesh := SphereMesh.new()
+	mesh.radius = radius
+	mesh.height = radius * 2.0
+	mesh.radial_segments = 12
+	mesh.rings = 6
+	mi.mesh = mesh
+	mi.position = pos
+	mi.scale = scale
+	return _with_material(mi, color)
+
+
+func _cylinder(pos: Vector3, radius: float, height: float, color: Color, rot_deg: Vector3 = Vector3.ZERO, top_radius: float = -1.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.bottom_radius = radius
+	if top_radius < 0.0:
+		mesh.top_radius = radius
+	else:
+		mesh.top_radius = top_radius
+	mesh.height = height
+	mesh.radial_segments = 12
+	mi.mesh = mesh
+	mi.position = pos
+	mi.rotation_degrees = rot_deg
+	return _with_material(mi, color)
+
+
+func make_shop(kind: String) -> Node3D:
+	var root := Node3D.new()
 	match kind:
 		"epicerie":
-			return Color(0.3, 0.65, 0.3)
+			root.add_child(_box(Vector3(1.2, 1.0, 1.2), Vector3(0, 0.5, 0), Color(0.3, 0.65, 0.3)))
+			root.add_child(_box(Vector3(1.4, 0.15, 1.4), Vector3(0, 1.05, 0), Color(0.2, 0.45, 0.2)))
+			root.add_child(_box(Vector3(0.9, 0.35, 0.4), Vector3(0, 0.18, 0.8), Color(0.55, 0.4, 0.25)))
+			root.add_child(_sphere(Vector3(-0.25, 0.5, 0.8), 0.12, Vector3.ONE, Color(0.9, 0.2, 0.2)))
+			root.add_child(_sphere(Vector3(0, 0.5, 0.8), 0.12, Vector3.ONE, Color(0.95, 0.6, 0.1)))
+			root.add_child(_sphere(Vector3(0.25, 0.5, 0.8), 0.12, Vector3.ONE, Color(0.4, 0.8, 0.2)))
 		"boulangerie":
-			return Color(0.9, 0.6, 0.25)
+			root.add_child(_box(Vector3(1.2, 1.0, 1.2), Vector3(0, 0.5, 0), Color(0.85, 0.7, 0.5)))
+			root.add_child(_box(Vector3(1.4, 0.15, 1.4), Vector3(0, 1.05, 0), Color(0.55, 0.35, 0.15)))
+			root.add_child(_cylinder(Vector3(0.18, 1.55, 0), 0.06, 1.1, Color(0.85, 0.6, 0.25), Vector3(0, 0, 35)))
+			root.add_child(_cylinder(Vector3(-0.18, 1.55, 0), 0.06, 1.1, Color(0.85, 0.6, 0.25), Vector3(0, 0, -35)))
+			root.add_child(_sphere(Vector3(0, 1.25, 0.65), 0.25, Vector3(1.2, 0.6, 0.6), Color(0.8, 0.55, 0.2)))
 		"poissonnerie":
-			return Color(0.4, 0.7, 0.85)
+			root.add_child(_box(Vector3(1.2, 1.0, 1.2), Vector3(0, 0.5, 0), Color(0.4, 0.7, 0.85)))
+			root.add_child(_box(Vector3(1.4, 0.15, 1.4), Vector3(0, 1.05, 0), Color(0.9, 0.95, 1.0)))
+			root.add_child(_sphere(Vector3(0.1, 1.5, 0), 0.3, Vector3(1.4, 0.6, 0.5), Color(0.6, 0.75, 0.85)))
+			root.add_child(_cylinder(Vector3(-0.45, 1.5, 0), 0.18, 0.3, Color(0.6, 0.75, 0.85), Vector3(0, 0, 90), 0.0))
 		"boucherie":
-			return Color(0.8, 0.35, 0.35)
+			root.add_child(_box(Vector3(1.2, 1.0, 1.2), Vector3(0, 0.5, 0), Color(0.8, 0.35, 0.35)))
+			root.add_child(_box(Vector3(1.4, 0.15, 1.4), Vector3(0, 1.05, 0), Color(0.95, 0.95, 0.95)))
+			root.add_child(_sphere(Vector3(0, 1.5, 0), 0.35, Vector3(1.0, 0.8, 0.8), Color(0.85, 0.3, 0.35)))
+			root.add_child(_cylinder(Vector3(0, 1.5, 0), 0.06, 1.0, Color(0.95, 0.95, 0.9), Vector3(0, 0, 90)))
 		"bar":
-			return Color(0.55, 0.35, 0.7)
+			root.add_child(_box(Vector3(1.2, 1.0, 1.2), Vector3(0, 0.5, 0), Color(0.25, 0.2, 0.35)))
+			root.add_child(_box(Vector3(1.4, 0.15, 1.4), Vector3(0, 1.05, 0), Color(0.15, 0.12, 0.2)))
+			root.add_child(_cylinder(Vector3(0, 1.45, 0), 0.25, 0.5, Color(0.85, 0.6, 0.2)))
+			root.add_child(_sphere(Vector3(0, 1.75, 0), 0.26, Vector3(1, 0.4, 1), Color(0.95, 0.95, 0.95)))
 		"restaurant":
-			return Color(0.9, 0.45, 0.25)
+			root.add_child(_box(Vector3(1.2, 1.0, 1.2), Vector3(0, 0.5, 0), Color(0.9, 0.45, 0.25)))
+			root.add_child(_box(Vector3(1.4, 0.15, 1.4), Vector3(0, 1.05, 0), Color(0.6, 0.25, 0.15)))
+			root.add_child(_cylinder(Vector3(0.9, 0.6, 0.9), 0.05, 1.2, Color(0.6, 0.6, 0.6)))
+			root.add_child(_cylinder(Vector3(0.9, 1.3, 0.9), 0.7, 0.4, Color(0.85, 0.25, 0.25), Vector3.ZERO, 0.0))
+			root.add_child(_cylinder(Vector3(0.9, 0.55, 0.9), 0.35, 0.08, Color(0.95, 0.95, 0.95)))
+			root.add_child(_cylinder(Vector3(0.9, 0.27, 0.9), 0.05, 0.55, Color(0.6, 0.6, 0.6)))
 		"pharmacie":
-			return Color(0.85, 0.9, 0.85)
+			root.add_child(_box(Vector3(1.2, 1.0, 1.2), Vector3(0, 0.5, 0), Color(0.95, 0.95, 0.95)))
+			root.add_child(_box(Vector3(1.4, 0.15, 1.4), Vector3(0, 1.05, 0), Color(0.85, 0.9, 0.85)))
+			root.add_child(_box(Vector3(0.18, 0.12, 0.6), Vector3(0, 1.18, 0), Color(0.1, 0.7, 0.3)))
+			root.add_child(_box(Vector3(0.6, 0.12, 0.18), Vector3(0, 1.18, 0), Color(0.1, 0.7, 0.3)))
 		_:
-			return Color(0.3, 0.5, 0.9)
-
-
-func _shop(body: Color) -> Node3D:
-	var root := Node3D.new()
-	root.add_child(_box(Vector3(1.2, 1.0, 1.2), Vector3(0, 0.5, 0), body))
-	root.add_child(_box(Vector3(1.4, 0.2, 1.4), Vector3(0, 1.1, 0), body.darkened(0.3)))
+			root.add_child(_box(Vector3(1.2, 1.0, 1.2), Vector3(0, 0.5, 0), Color(0.3, 0.5, 0.9)))
+			root.add_child(_box(Vector3(1.4, 0.12, 0.5), Vector3(0, 1.05, 0.75), Color(0.95, 0.95, 0.95)))
+			root.add_child(_box(Vector3(0.4, 0.6, 0.05), Vector3(0, 0.3, 0.62), Color(0.2, 0.25, 0.35)))
 	return root
 
 
 func make_building(kind: String) -> Node3D:
 	if DEFS[kind]["cat"] == "proximite":
-		return _shop(_shop_color(kind))
+		return make_shop(kind)
 	var root := Node3D.new()
 	match kind:
 		"route":
