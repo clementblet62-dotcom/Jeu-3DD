@@ -159,6 +159,8 @@ var last_input_touch := false
 var last_tap_time := 0.0
 var last_tap_cell := Vector2i(-1, -1)
 var notification_timer := 0.0
+var ghost_tap_count := 0
+var ghost_last_tap_time := 0.0
 
 
 func _ready() -> void:
@@ -901,10 +903,7 @@ func _on_long_press(screen_pos: Vector2) -> void:
 func _release_long_press(screen_pos: Vector2) -> void:
 	if moving_ghost != null:
 		_update_moving_ghost(screen_pos)
-		if moving_valid and moving_to_cell != moving_from_cell:
-			_commit_item_move()
-		else:
-			_cancel_item_move()
+		selected_label.text = "Double-clic pour poser - X pour annuler"
 	pan_after_press = false
 	long_press_done = false
 	press_active = false
@@ -952,7 +951,7 @@ func _on_level_up() -> void:
 
 
 func _process(delta: float) -> void:
-	if press_active and not long_press_done:
+	if press_active and not long_press_done and moving_ghost == null:
 		press_elapsed += delta
 		if not press_checked and press_elapsed >= 0.35:
 			press_checked = true
@@ -966,7 +965,10 @@ func _process(delta: float) -> void:
 				pan_after_press = true
 				_clear_ghost()
 				selected_label.text = "Deplacement de la vue"
-		if press_target_cell.x >= 0 and press_elapsed >= 3.0:
+		var hold_threshold := 3.0
+		if hover_panel != null and hover_panel.visible and hover_cell == press_target_cell:
+			hold_threshold = 0.8
+		if press_target_cell.x >= 0 and press_elapsed >= hold_threshold:
 			long_press_done = true
 			_on_long_press(press_start)
 	_update_hover(delta)
@@ -1142,17 +1144,21 @@ func _unhandled_input(event: InputEvent) -> void:
 			mouse_down = true
 			tap_candidate = true
 			moved = 0.0
-			press_active = true
-			press_elapsed = 0.0
-			press_start = event.position
-			press_checked = false
-			press_target_cell = Vector2i(-1, -1)
-			long_press_done = false
-			pan_after_press = false
-			_update_ghost(event.position)
+			if moving_ghost == null:
+				press_active = true
+				press_elapsed = 0.0
+				press_start = event.position
+				press_checked = false
+				press_target_cell = Vector2i(-1, -1)
+				long_press_done = false
+				pan_after_press = false
+				_update_ghost(event.position)
 		else:
 			mouse_down = false
-			if long_press_done:
+			if moving_ghost != null:
+				if tap_candidate and moved <= TAP_MAX_MOVE:
+					handle_tap(event.position)
+			elif long_press_done:
 				_release_long_press(event.position)
 			else:
 				_update_ghost(event.position)
@@ -1175,10 +1181,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				press_active = false
 		if right_down:
 			_pan(event.relative)
+		elif moving_ghost != null:
+			_update_moving_ghost(event.position)
 		elif long_press_done:
-			if moving_ghost != null:
-				_update_moving_ghost(event.position)
-			elif pan_after_press:
+			if pan_after_press:
 				_pan(event.relative)
 		else:
 			_update_ghost(event.position)
@@ -1194,20 +1200,21 @@ func _unhandled_input(event: InputEvent) -> void:
 				tap_candidate = true
 				moved = 0.0
 				pinch_dist = 0.0
-				press_active = true
-				press_elapsed = 0.0
-				press_start = event.position
-				press_checked = false
-				press_target_cell = Vector2i(-1, -1)
-				long_press_done = false
-				pan_after_press = false
-				_update_ghost(event.position)
+				if moving_ghost == null:
+					press_active = true
+					press_elapsed = 0.0
+					press_start = event.position
+					press_checked = false
+					press_target_cell = Vector2i(-1, -1)
+					long_press_done = false
+					pan_after_press = false
+					_update_ghost(event.position)
 			else:
 				tap_candidate = false
 				press_active = false
-				if long_press_done:
-					if moving_ghost != null:
-						_cancel_item_move()
+				if moving_ghost != null:
+					_cancel_item_move()
+				elif long_press_done:
 					long_press_done = false
 					pan_after_press = false
 				if touches.size() == 2:
@@ -1216,7 +1223,10 @@ func _unhandled_input(event: InputEvent) -> void:
 					var p2: Vector2 = touches[ids[1]]
 					pinch_dist = p1.distance_to(p2)
 		else:
-			if long_press_done and touches.size() == 1:
+			if moving_ghost != null:
+				if touches.size() == 1 and tap_candidate and moved <= TAP_MAX_MOVE:
+					handle_tap(event.position)
+			elif long_press_done and touches.size() == 1:
 				_release_long_press(event.position)
 			else:
 				_update_ghost(event.position)
@@ -1236,10 +1246,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			if moved > TAP_MAX_MOVE:
 				tap_candidate = false
 				press_active = false
-		if long_press_done:
-			if moving_ghost != null:
-				_update_moving_ghost(event.position)
-			elif pan_after_press and touches.size() == 1:
+		if moving_ghost != null:
+			_update_moving_ghost(event.position)
+		elif long_press_done:
+			if pan_after_press and touches.size() == 1:
 				_pan(delta)
 		else:
 			if touches.size() == 1:
@@ -1265,6 +1275,20 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func handle_tap(screen_pos: Vector2) -> void:
+	if moving_ghost != null:
+		var now := Time.get_ticks_msec() / 1000.0
+		if ghost_tap_count == 1 and now - ghost_last_tap_time < 0.6:
+			if moving_valid and moving_to_cell != moving_from_cell:
+				_commit_item_move()
+			else:
+				_cancel_item_move()
+			ghost_tap_count = 0
+		else:
+			ghost_tap_count = 1
+			ghost_last_tap_time = now
+			_update_moving_ghost(screen_pos)
+			_message("Double-clic pour poser l'objet !")
+		return
 	if mode == "demolish":
 		_sell_at_screen(screen_pos)
 		_update_stats()

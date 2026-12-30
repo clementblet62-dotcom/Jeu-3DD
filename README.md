@@ -90,7 +90,7 @@ La typographie utilise **Noto Sans**, police integree a Godot. Les boutons du me
 - **Double-tap sur un batiment** : touche deux fois rapidement le meme batiment pour ouvrir sa fiche (niveau, cout, revenus).
 - **Curseur main** : une **main** remplace le curseur de souris. En la laissant immobile **0,25 seconde** pres d'un batiment (sauf les routes), une **grande bulle** affiche son nom.
 - **Maintien sur le vide** : deplace la camera en glissant le doigt ou la souris.
-- **Maintien de 3 secondes sur un objet** : affiche les actions **revendre**, **tourner** et **deplacer en fantome**.
+- **Deplacement en fantome** : quand la **bulle de nom** est visible, maintiens le doigt/souris sur le batiment (**0,8 seconde**) pour le transformer en **fantome**. Glisse pour le deplacer, puis **double-clic** pour le poser. Le **X rouge** vend l'objet, la **fleche circulaire** le tourne.
 - **Pose prioritaire** : en mode construction, toucher une case place l'objet sans ouvrir la fiche du bâtiment voisin.
 - **Rotation** : bouton **Rotation** ou touche **R**, par pas de **90°** jusqu'à **360°**. La fiche d'un bâtiment déjà placé propose aussi **Tourner 90°**.
 - **Aperçu transparent** : l'objet fantôme suit le doigt ou la souris pour aider à le positionner.
