@@ -163,6 +163,11 @@ Chaque commerce de proximité a son **design 3D unique** selon sa spécialité.
 - **Pas d'empilement** : tu ne peux pas poser un objet sur une case deja occupee. Le fantome devient **rouge** quand la position est invalide.
 - **Après une vente** : le jeu retourne automatiquement à l'**écran de base** (mode Explorer, panneaux fermés).
 
+## Paramètres
+
+- Le bouton **Paramètres** est en bas du menu (livre en bas a droite).
+- Il permet de **refaire une partie** : supprime la sauvegarde et recharge le jeu avec une ville vide.
+
 ## Technologies
 
 - Godot 4 (GDScript)

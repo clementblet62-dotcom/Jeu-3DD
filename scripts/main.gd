@@ -3,6 +3,7 @@ extends Node3D
 const PAN_SPEED := 40.0
 const TAP_MAX_MOVE := 12.0
 const BUILD_CELL := 2.0
+const MAP_CELLS := 250
 const MAX_LEVEL := 100
 const SAVE_PATH := "user://sauvegarde.json"
 const POP_TAX_PER_HABITANT := 1
@@ -114,6 +115,7 @@ var total_collected := 0
 var objectives: Array = []
 var obj_label: Label
 var info_panel: PanelContainer
+var settings_panel: PanelContainer
 var info_title: Label
 var info_level: Label
 var info_cost: Label
@@ -304,6 +306,27 @@ func _setup_ui() -> void:
 	info_close.pressed.connect(_close_info)
 	info_vbox.add_child(info_close)
 
+	settings_panel = PanelContainer.new()
+	settings_panel.anchor_left = 0.25
+	settings_panel.anchor_top = 0.3
+	settings_panel.anchor_right = 0.75
+	settings_panel.anchor_bottom = 0.7
+	settings_panel.visible = false
+	layer.add_child(settings_panel)
+	var settings_vbox := VBoxContainer.new()
+	settings_vbox.add_theme_constant_override("separation", 10)
+	settings_panel.add_child(settings_vbox)
+	var settings_title := _make_label(24)
+	settings_title.text = "Paramètres"
+	settings_vbox.add_child(settings_title)
+	var reset_button := _make_tool_button("Refaire une partie", 18)
+	reset_button.add_theme_color_override("font_color", Color(1.0, 0.3, 0.3))
+	reset_button.pressed.connect(_confirm_reset)
+	settings_vbox.add_child(reset_button)
+	var settings_close := _make_tool_button("Fermer", 18)
+	settings_close.pressed.connect(_hide_settings)
+	settings_vbox.add_child(settings_close)
+
 	message_label = _make_label(22)
 	message_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	message_label.offset_top = -288
@@ -450,6 +473,9 @@ func _setup_ui() -> void:
 	building_grid.add_theme_constant_override("h_separation", 8)
 	building_grid.add_theme_constant_override("v_separation", 8)
 	scroll.add_child(building_grid)
+	var settings_button := _make_tool_button("Paramètres", 18)
+	settings_button.pressed.connect(_show_settings)
+	vbox.add_child(settings_button)
 	book_button = Button.new()
 	book_button.icon = _make_book_icon()
 	book_button.expand_icon = true
@@ -701,7 +727,7 @@ func _update_ghost(screen_pos: Vector2) -> void:
 	var cells := _building_cells(cell, def)
 	var valid := true
 	for c in cells:
-		if c.x < 0 or c.x >= 50 or c.y < 0 or c.y >= 50 or occupied.has(c):
+		if c.x < 0 or c.x >= MAP_CELLS or c.y < 0 or c.y >= MAP_CELLS or occupied.has(c):
 			valid = false
 			break
 	if valid:
@@ -747,7 +773,7 @@ func _building_cells(cell: Vector2i, def: Dictionary) -> Array:
 
 
 func _size_scale(size: int) -> float:
-	return float(size)
+	return float(size) * 0.5
 
 
 func _update_item_action_controls() -> void:
@@ -798,7 +824,7 @@ func _can_move_item(target: Vector2i, from: Vector2i) -> bool:
 	var target_cells := _building_cells(target, def)
 	var original_cells := _building_cells(from, def)
 	for c in target_cells:
-		if c.x < 0 or c.x >= 50 or c.y < 0 or c.y >= 50:
+		if c.x < 0 or c.x >= MAP_CELLS or c.y < 0 or c.y >= MAP_CELLS:
 			return false
 		if occupied.has(c) and not original_cells.has(c):
 			return false
@@ -1217,8 +1243,9 @@ func _pan(delta_screen: Vector2) -> void:
 
 
 func _clamp_pivot() -> void:
-	pivot.position.x = clampf(pivot.position.x, -60.0, 60.0)
-	pivot.position.z = clampf(pivot.position.z, -60.0, 60.0)
+	var half := MAP_CELLS * BUILD_CELL / 2.0
+	pivot.position.x = clampf(pivot.position.x, -half, half)
+	pivot.position.z = clampf(pivot.position.z, -half, half)
 
 
 func _rotate_view(delta: Vector2) -> void:
@@ -1453,14 +1480,14 @@ func handle_tap(screen_pos: Vector2) -> void:
 
 func build_cell_center(cell: Vector2i) -> Vector3:
 	return Vector3(
-		cell.x * BUILD_CELL + BUILD_CELL / 2.0 - 50.0,
+		cell.x * BUILD_CELL + BUILD_CELL / 2.0 - MAP_CELLS * BUILD_CELL / 2.0,
 		0,
-		cell.y * BUILD_CELL + BUILD_CELL / 2.0 - 50.0
+		cell.y * BUILD_CELL + BUILD_CELL / 2.0 - MAP_CELLS * BUILD_CELL / 2.0
 	)
 
 
 func world_to_build_cell(p: Vector3) -> Vector2i:
-	return Vector2i(floori((p.x + 50.0) / BUILD_CELL), floori((p.z + 50.0) / BUILD_CELL))
+	return Vector2i(floori((p.x + MAP_CELLS * BUILD_CELL / 2.0) / BUILD_CELL), floori((p.z + MAP_CELLS * BUILD_CELL / 2.0) / BUILD_CELL))
 
 
 func _road_neighbors(cell: Vector2i) -> Dictionary:
@@ -1918,7 +1945,7 @@ func _place_building(screen_pos: Vector2) -> void:
 	var size: int = def.get("size", 1)
 	var cells := _building_cells(cell, def)
 	for c in cells:
-		if c.x < 0 or c.x >= 50 or c.y < 0 or c.y >= 50:
+		if c.x < 0 or c.x >= MAP_CELLS or c.y < 0 or c.y >= MAP_CELLS:
 			return
 		if occupied.has(c):
 			_message("Case deja occupee !")
@@ -2123,6 +2150,38 @@ func _toggle_menu(open: bool) -> void:
 		_clear_item_actions()
 	menu_panel.visible = open
 	_update_road_controls()
+
+
+func _show_settings() -> void:
+	menu_panel.visible = false
+	settings_panel.visible = true
+
+
+func _hide_settings() -> void:
+	settings_panel.visible = false
+	menu_panel.visible = true
+
+
+func _confirm_reset() -> void:
+	settings_panel.visible = false
+	_confirm_reset_dialog()
+
+
+func _confirm_reset_dialog() -> void:
+	var dialog := ConfirmationDialog.new()
+	dialog.dialog_text = "Êtes-vous sûr de vouloir refaire une partie ?\n\nToutes vos constructions, votre argent, votre niveau et votre sauvegarde seront supprimés."
+	dialog.title = "Confirmer la réinitialisation"
+	dialog.ok_button_text = "Oui, recommencer"
+	dialog.cancel_button_text = "Annuler"
+	dialog.confirmed.connect(_do_reset)
+	add_child(dialog)
+	dialog.popup_centered()
+
+
+func _do_reset() -> void:
+	if FileAccess.file_exists(SAVE_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+	get_tree().reload_current_scene()
 
 
 func _make_book_icon() -> ImageTexture:

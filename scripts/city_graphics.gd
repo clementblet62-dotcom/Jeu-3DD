@@ -155,7 +155,7 @@ func make_housing(def: Dictionary, building_level: int, dims: Dictionary) -> Nod
 	var depth: float = d["depth"]
 	var height: float = d["height"]
 	var floors: int = d["floors"]
-	root.add_child(_box(Vector3(width + 0.4, 0.08, depth + 0.4), Vector3(0, 0.04, 0), Color(0.5, 0.54, 0.52)))
+	root.add_child(_box(Vector3(width + 0.4, 0.08, depth + 0.4), Vector3(0, 0.04, 0), Color(0.65, 0.67, 0.65)))
 	var sections: Array = []
 	var roof_width := width
 	var roof_depth := depth
@@ -291,7 +291,7 @@ func make_structure(kind: String, _def: Dictionary) -> Node3D:
 	palette["body"] = spec[3]
 	palette["roof"] = spec[4]
 	var root := Node3D.new()
-	root.add_child(_box(Vector3(width + 0.4, 0.08, depth + 0.4), Vector3(0, 0.04, 0), Color(0.5, 0.54, 0.52)))
+	root.add_child(_box(Vector3(width + 0.4, 0.08, depth + 0.4), Vector3(0, 0.04, 0), Color(0.65, 0.67, 0.65)))
 	var floors := maxi(1, roundi(height / 0.65))
 	_add_section(root, {"width": width, "depth": depth, "y": 0.0, "height": height, "floors": floors}, palette, true)
 	root.add_child(_box(Vector3(width + 0.15, 0.12, depth + 0.15), Vector3(0, height + 0.06, 0), spec[4]))
@@ -354,7 +354,7 @@ func make_shop(kind: String) -> Node3D:
 	palette["body"] = body
 	palette["roof"] = body.darkened(0.3)
 	var root := Node3D.new()
-	root.add_child(_box(Vector3(1.65, 0.08, 1.55), Vector3(0, 0.04, 0), Color(0.5, 0.54, 0.52)))
+	root.add_child(_box(Vector3(1.65, 0.08, 1.55), Vector3(0, 0.04, 0), Color(0.65, 0.67, 0.65)))
 	_add_section(root, {"width": 1.3, "depth": 1.2, "y": 0.0, "height": 1.25, "floors": 2}, palette, true)
 	root.add_child(_box(Vector3(1.45, 0.12, 1.35), Vector3(0, 1.31, 0), palette["roof"]))
 	for i in range(3):
