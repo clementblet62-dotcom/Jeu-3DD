@@ -2605,7 +2605,13 @@ func _open_building_info(cell: Vector2i) -> void:
 	info_next.visible = true
 	services_box.visible = false
 	var productive: bool = def["time"] > 0.0
-	if productive:
+	if def["cat"] == "commodites":
+		info_level.text = "Décoration"
+		info_cost.text = "Bonheur : +%d" % int(def.get("happy", 0))
+		info_income.text = "Pas de production de revenus"
+		info_next.text = ""
+		upgrade_button.visible = false
+	elif productive:
 		var lvl := int(b["level"])
 		info_level.text = "Niveau %d / 10 - %s" % [lvl, def["name"]]
 		info_income.text = "Recette actuelle : %d / cycle (%d s)" % [_building_income(b), int(def["time"])]
