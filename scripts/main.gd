@@ -1747,10 +1747,6 @@ func _enter_road_edit_mode(start_cell: Vector2i) -> void:
 	road_edit_cells = _find_connected_roads(start_cell)
 	road_edit_selected.clear()
 	road_edit_selected[start_cell] = true
-	for cell in road_edit_cells:
-		var b: Dictionary = buildings[cell]
-		if b["node"] != null:
-			_set_ghost_material(b["node"])
 	sell_item_button.visible = true
 	rotate_item_button.visible = true
 	move_item_button.visible = false
@@ -1796,7 +1792,7 @@ func _update_road_edit_visuals() -> void:
 		if road_edit_selected.has(cell):
 			_set_selected_material(b["node"])
 		else:
-			_set_ghost_material(b["node"])
+			_restore_node_material(b["node"])
 
 
 func _set_selected_material(node: Node) -> void:
@@ -2592,10 +2588,10 @@ func _building_income_next(b: Dictionary) -> int:
 func _open_building_info(cell: Vector2i) -> void:
 	var b: Dictionary = buildings[cell]
 	var def: Dictionary = DEFS[b["type"]]
+	info_cell = cell
 	if b["type"] == "mairie":
 		_open_public_services_info()
 		return
-	info_cell = cell
 	info_rotate_button.visible = true
 	info_move_button.visible = b["type"] != "route"
 	info_title.text = building_display_name(b["type"], int(b["level"]))
@@ -2605,9 +2601,9 @@ func _open_building_info(cell: Vector2i) -> void:
 	info_next.visible = true
 	services_box.visible = false
 	var productive: bool = def["time"] > 0.0
-	if def["cat"] == "commodites":
+	if def["cat"] == "commodites" or b["type"] == "parc":
 		info_level.text = "Décoration"
-		info_cost.text = "Bonheur : +%d" % int(def.get("happy", 0))
+		info_cost.text = "Bonheur : +%d" % int(def.get("happy", 15))
 		info_income.text = "Pas de production de revenus"
 		info_next.text = ""
 		upgrade_button.visible = false
@@ -2638,14 +2634,14 @@ func _open_building_info(cell: Vector2i) -> void:
 
 
 func _open_public_services_info() -> void:
-	info_title.text = "Services publics"
+	info_title.text = "Mairie - Services publics"
 	info_level.visible = false
 	info_cost.visible = false
 	info_income.visible = false
 	info_next.visible = false
 	upgrade_button.visible = false
-	info_rotate_button.visible = false
-	info_move_button.visible = false
+	info_rotate_button.visible = true
+	info_move_button.visible = true
 	services_box.visible = true
 	for child in services_box.get_children():
 		services_box.remove_child(child)
