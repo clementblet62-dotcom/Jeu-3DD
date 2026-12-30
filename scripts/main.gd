@@ -147,6 +147,14 @@ var moving_original: Node3D = null
 var moving_from_cell := Vector2i(-1, -1)
 var moving_to_cell := Vector2i(-1, -1)
 var moving_valid := false
+var hand_texture: ImageTexture
+var hand_cursor: TextureRect
+var hover_panel: PanelContainer
+var hover_label: Label
+var hover_cell := Vector2i(-1, -1)
+var hover_position := Vector2.ZERO
+var hover_timer := 0.0
+var last_input_touch := false
 
 
 func _ready() -> void:
@@ -426,6 +434,21 @@ func _setup_ui() -> void:
 	book_button.offset_bottom = -20.0
 	book_button.pressed.connect(_toggle_menu.bind(true))
 	layer.add_child(book_button)
+
+	hand_texture = _make_hand_icon()
+	hand_cursor = TextureRect.new()
+	hand_cursor.texture = hand_texture
+	hand_cursor.size = Vector2(48, 48)
+	hand_cursor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hand_cursor.visible = false
+	layer.add_child(hand_cursor)
+	hover_panel = PanelContainer.new()
+	hover_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hover_panel.visible = false
+	layer.add_child(hover_panel)
+	hover_label = _make_label(18)
+	hover_panel.add_child(hover_label)
+	Input.set_custom_mouse_cursor(hand_texture, Input.CURSOR_ARROW, Vector2(12, 4))
 	_select_category("service")
 
 
@@ -462,6 +485,47 @@ func _make_label(font_size: int) -> Label:
 	return label
 
 
+func _update_hand_cursor(screen_pos: Vector2) -> void:
+	hover_position = screen_pos
+	hover_timer = 0.0
+	if hand_cursor != null:
+		hand_cursor.position = screen_pos - Vector2(12, 4)
+		hand_cursor.visible = last_input_touch
+	if mode != "explorer":
+		hover_cell = Vector2i(-1, -1)
+		if hover_panel != null:
+			hover_panel.visible = false
+		return
+	var cell = _building_at_screen(screen_pos)
+	if cell == null:
+		cell = Vector2i(-1, -1)
+	if cell != hover_cell:
+		hover_cell = cell
+		if hover_panel != null:
+			hover_panel.visible = false
+
+
+func _update_hover(delta: float) -> void:
+	if hover_panel == null:
+		return
+	if hover_cell.x >= 0 and not mouse_down and touches.is_empty() and not long_press_done and mode == "explorer":
+		hover_timer += delta
+		if hover_timer >= 0.6:
+			if not buildings.has(hover_cell):
+				hover_panel.visible = false
+				return
+			var b: Dictionary = buildings[hover_cell]
+			if b["type"] == "route":
+				hover_panel.visible = false
+				return
+			hover_label.text = building_display_name(b["type"], int(b["level"]))
+			hover_panel.visible = true
+			hover_panel.position = hover_position + Vector2(24, 24)
+	else:
+		hover_timer = 0.0
+		hover_panel.visible = false
+
+
 func _select_category(cat: String) -> void:
 	current_category = cat
 	for child in building_grid.get_children():
@@ -474,6 +538,9 @@ func _select_category(cat: String) -> void:
 	for kind in CATEGORIES[cat]:
 		var def: Dictionary = DEFS[kind]
 		var button := _make_tool_button("", 16)
+		button.custom_minimum_size = Vector2(144, 144)
+		button.expand_icon = true
+		button.add_theme_constant_override("icon_max_width", 72)
 		button.icon = _icon_for(kind)
 		var unlocked: bool = level >= def["unlock"]
 		button.disabled = not unlocked
@@ -892,6 +959,7 @@ func _process(delta: float) -> void:
 		if press_target_cell.x >= 0 and press_elapsed >= 3.0:
 			long_press_done = true
 			_on_long_press(press_start)
+	_update_hover(delta)
 	objective_timer += delta
 	if objective_timer >= 1.0:
 		objective_timer = 0.0
@@ -1048,6 +1116,12 @@ func _zoom(factor: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and event.keycode == KEY_R:
 		_rotate_build_item()
+	if event is InputEventMouseButton or event is InputEventMouseMotion:
+		last_input_touch = false
+		_update_hand_cursor(event.position)
+	elif event is InputEventScreenTouch or event is InputEventScreenDrag:
+		last_input_touch = true
+		_update_hand_cursor(event.position)
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
 			mouse_down = true
@@ -1094,7 +1168,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			_update_ghost(event.position)
 			if mouse_down and moved > TAP_MAX_MOVE:
-				_rotate_view(event.relative)
+				if cam_dist < 184.0:
+					_pan(event.relative)
+				else:
+					_rotate_view(event.relative)
 	elif event is InputEventScreenTouch:
 		if event.pressed:
 			touches[event.index] = event.position
@@ -1166,7 +1243,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				else:
 					_pan(delta * 0.5)
 			elif moved > TAP_MAX_MOVE:
-				_rotate_view(delta)
+				if cam_dist < 184.0:
+					_pan(delta)
+				else:
+					_rotate_view(delta)
 
 
 func handle_tap(screen_pos: Vector2) -> void:
@@ -1558,6 +1638,21 @@ func _make_rotation_icon() -> ImageTexture:
 	_icon_circle(img, 24, 24, 12, Color(0, 0, 0, 0))
 	_icon_rect(img, 29, 0, 19, 13, Color(0, 0, 0, 0))
 	_icon_triangle(img, 39, 13, 7, 11, color)
+	return ImageTexture.create_from_image(img)
+
+
+func _make_hand_icon() -> ImageTexture:
+	var img := Image.create(48, 48, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var outline := Color(0.25, 0.18, 0.12)
+	var skin := Color(0.95, 0.75, 0.55)
+	_icon_rect(img, 12, 20, 26, 22, outline)
+	_icon_rect(img, 15, 23, 20, 16, skin)
+	for x in [13, 20, 27, 34]:
+		_icon_rect(img, x, 6, 7, 18, outline)
+		_icon_rect(img, x + 2, 8, 3, 14, skin)
+	_icon_rect(img, 5, 22, 12, 9, outline)
+	_icon_rect(img, 8, 24, 8, 5, skin)
 	return ImageTexture.create_from_image(img)
 
 

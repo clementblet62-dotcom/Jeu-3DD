@@ -79,19 +79,22 @@ Les anciens modèles 3D ont été remplacés par un **nouveau module graphique**
 
 En haut de l'écran, des **cadres** affichent en permanence : **Habitants** (population / capacité), **Argent** (avec les revenus en attente), **Bonheur** (en %) et **Niveau** (avec le nombre d'XP restant avant le prochain niveau).
 
+La typographie utilise **Noto Sans**, police integree a Godot. Les boutons du menu de construction sont **agandis a 144×144 pixels** pour une meilleure lisibilité.
+
 ## Commandes
 
-- **Glisser du doigt** (ou glisser a la souris avec le bouton gauche) : tourner la vue a **360 degres**
+- **Glisser du doigt** (ou glisser a la souris avec le bouton gauche) : tourner la vue a **360 degres**. **Quand le zoom est rapproche**, glisser **deplace** la vue a la place de la faire tourner.
 - **Deux doigts** (ou **clic droit maintenu**, ou **fleches du clavier**) : se **deplacer**
 - **Zoom** : **molette de la souris** ou **pincer/ecarteler deux doigts**
 - **Toucher brièvement** : collecter une piece doree, ameliorer une habitation, enlever un arbre/roche (mode Explorer) ou construire
+- **Curseur main** : une **main** remplace le curseur de souris. En la laissant immobile **0,6 seconde** sur un batiment (sauf les routes), une **bulle** affiche son nom.
 - **Maintien sur le vide** : deplace la camera en glissant le doigt ou la souris.
 - **Maintien de 3 secondes sur un objet** : affiche les actions **revendre**, **tourner** et **deplacer en fantome**.
 - **Pose prioritaire** : en mode construction, toucher une case place l'objet sans ouvrir la fiche du bâtiment voisin.
 - **Rotation** : bouton **Rotation** ou touche **R**, par pas de **90°** jusqu'à **360°**. La fiche d'un bâtiment déjà placé propose aussi **Tourner 90°**.
 - **Aperçu transparent** : l'objet fantôme suit le doigt ou la souris pour aider à le positionner.
 - **Un objet à la fois** : après chaque placement, le jeu revient en mode Explorer ; rouvre le livre pour choisir un autre objet. **Exception : les routes restent en mode pose** avec leur fantôme.
-- **Route** : gratuite, avec trottoirs et lignes blanches, sans passage piéton. Le **X rouge** arrête le mode route ; le **bouton flèche circulaire** change sa rotation. Les routes voisines forment automatiquement des lignes, des virages à 90° avec jonctions élargies et des carrefours.
+- **Route** : gratuite, avec trottoirs et lignes blanches, sans passage piéton. Le **X rouge** arrête le mode route ; le **bouton flèche circulaire** change sa rotation. Les routes voisines forment automatiquement des lignes droites, des **virages a 90° dans le meme style** (meme asphalte, trottoirs et lignes blanches) et des carrefours.
 
 ## Collecte des revenus
 
