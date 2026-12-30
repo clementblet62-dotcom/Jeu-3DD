@@ -1285,6 +1285,12 @@ func _zoom(factor: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and event.keycode == KEY_R:
 		_rotate_build_item()
+	if event is InputEventKey and event.pressed and event.keycode == KEY_F11:
+		var mode := DisplayServer.window_get_mode()
+		if mode == DisplayServer.WINDOW_MODE_FULLSCREEN:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		else:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	if event is InputEventMouseButton or event is InputEventMouseMotion:
 		last_input_touch = false
 		_update_hand_cursor(event.position)
