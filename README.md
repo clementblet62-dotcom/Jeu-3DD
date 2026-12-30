@@ -55,7 +55,7 @@ La catégorie **Commodités** du menu contient **30 éléments de décoration** 
 
 ## Designs détaillés des bâtiments
 
-Tous les bâtiments (hors décorations) ont maintenant des **fenêtres avec cadres blancs**, une **porte avec poignée**, et des **objets liés à leur fonction** : croix d'hôpital, grue de chantier BTP, fumée d'usine, baguettes de boulangerie, poisson de poissonnerie, etc. Les immeubles et gratte-ciele ont plusieurs étages de fenêtres.
+Tous les bâtiments (hors décorations) ont maintenant des **fenêtres avec cadres blancs**, une **porte avec poignée**, et des **objets liés à leur fonction** : croix d'hôpital, grue de chantier BTP, fumée d'usine, baguettes de boulangerie, poisson de poissonnerie, etc. Les habitations ont des façades denses de style **SimCity**, avec des rangées de fenêtres qui augmentent avec leur niveau.
 
 ## Interface
 
@@ -96,7 +96,20 @@ Chaque commerce de proximité a son **design 3D unique** selon sa spécialité.
 - Chaque habitation peut monter jusqu'au **niveau 10**, en **dépensant de l'argent** en la touchant :
   - **plus d'habitants** (capacité augmentée),
   - **plus d'impôts** (revenus augmentés),
-  - **le design grandit** (le batiment s'agrandit visuellement).
+  - **un nom et un design qui évoluent** (le batiment grandit et ses façades se densifient).
+- **Progression des noms des habitations** :
+
+| Niveau | Nom affiché dans la fiche du bâtiment |
+|---|---|
+| 1 | Bungalow |
+| 2-3 | Maison |
+| 4-5 | Appartement |
+| 6-7 | Immeuble |
+| 8-9 | Gratte-ciel |
+| 10 | Ville |
+
+- **Gratte-ciele** : le nom indique les étages, de **10 étages au niveau 1** à **50 étages au niveau 10**. La hauteur et le nombre de rangées de fenêtres augmentent avec le niveau.
+- Les façades style **SimCity** ont des vitres sur plusieurs côtés et plusieurs rangées ; les modèles sont regroupés en **MultiMesh** pour rester légers sur Chromebook.
 - **Impôt des habitants** : toutes les **30 minutes**, chaque habitant rapporte un petit impôt, **collecté à la mairie** (piece doree au-dessus de la mairie, comme pour les commerces).
 
 ## XP et niveaux

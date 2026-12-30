@@ -17,6 +17,10 @@ const HOUSING_CATS := {
 	"grand_appart": {"name": "Grand appartement", "cost": 500, "time": 1200.0, "income": 100, "capacity": 25, "unlock": 10, "xp": 45, "coin_h": 4.2},
 	"gratte_ciel": {"name": "Gratte-ciel", "cost": 1000, "time": 1800.0, "income": 200, "capacity": 60, "unlock": 15, "xp": 60, "coin_h": 6.0}
 }
+const HOUSING_LEVEL_NAMES := [
+	"Bungalow", "Maison", "Maison", "Appartement", "Appartement",
+	"Immeuble", "Immeuble", "Gratte-ciel", "Gratte-ciel", "Ville"
+]
 const STYLES := {
 	"classique": {"name": "classique", "cost_mult": 1.0, "income_mult": 1.0},
 	"moderne": {"name": "moderne", "cost_mult": 1.3, "income_mult": 1.2},
@@ -487,8 +491,13 @@ func _produce(delta: float) -> void:
 		_update_stats()
 
 
-func _coin_height(kind: String) -> float:
+func _coin_height(kind: String, building_level: int = 1) -> float:
 	var def: Dictionary = DEFS[kind]
+	if def["cat"] == "habitation":
+		var height := housing_height(def["hcat"], building_level)
+		if def["hcat"] == "gratte_ciel":
+			return height + 1.8
+		return height + 1.2
 	if def.has("coin_h"):
 		return def["coin_h"]
 	if def.get("big", false):
@@ -511,7 +520,7 @@ func _ensure_coin(b: Dictionary) -> void:
 	mat.metallic = 0.6
 	mat.roughness = 0.3
 	coin.material_override = mat
-	coin.position = b["node"].position + Vector3(0, _coin_height(b["type"]) * b["node"].scale.x, 0)
+	coin.position = b["node"].position + Vector3(0, _coin_height(b["type"], int(b["level"])) * b["node"].scale.x, 0)
 	coin.visible = false
 	add_child(coin)
 	b["coin"] = coin
@@ -739,7 +748,7 @@ func _place_building(screen_pos: Vector2) -> void:
 	elif mode == "parc":
 		bonheur += 10
 	bonheur = clampi(bonheur, 0, 9999)
-	_message("%s construite !" % def["name"])
+	_message("%s construite !" % building_display_name(mode, 1))
 	add_xp(def["xp"])
 
 
@@ -860,11 +869,103 @@ func make_shop(kind: String) -> Node3D:
 	return root
 
 
-func _make_building_base(kind: String) -> Node3D:
+func _housing_level(value: int) -> int:
+	return clampi(value, 1, 10)
+
+
+func gratte_ciel_floors(building_level: int) -> int:
+	var lvl := _housing_level(building_level)
+	return roundi(10.0 + float(lvl - 1) * 40.0 / 9.0)
+
+
+func housing_floor_height(hcat: String) -> float:
+	match hcat:
+		"petite_maison":
+			return 0.65
+		"grande_maison":
+			return 0.6
+		"appart_banlieue":
+			return 0.55
+		"grand_appart":
+			return 0.65
+		_:
+			return 0.4
+
+
+func housing_height(hcat: String, building_level: int) -> float:
+	var lvl := _housing_level(building_level)
+	match hcat:
+		"petite_maison":
+			return 0.8 + float(lvl - 1) * 0.45
+		"grande_maison":
+			return 1.2 + float(lvl - 1) * 0.5
+		"appart_banlieue":
+			return 1.8 + float(lvl - 1) * 0.55
+		"grand_appart":
+			return 2.6 + float(lvl - 1) * 0.6
+		"gratte_ciel":
+			return 4.0 + float(gratte_ciel_floors(lvl) - 10) * 0.12
+		_:
+			return 0.8
+
+
+func housing_floors(hcat: String, building_level: int) -> int:
+	var lvl := _housing_level(building_level)
+	if hcat == "gratte_ciel":
+		return gratte_ciel_floors(lvl)
+	return maxi(1, roundi(housing_height(hcat, lvl) / housing_floor_height(hcat)))
+
+
+func housing_level_name(hcat: String, building_level: int) -> String:
+	var lvl := _housing_level(building_level)
+	if hcat == "gratte_ciel":
+		return "Gratte-ciel %d étages" % gratte_ciel_floors(lvl)
+	return str(HOUSING_LEVEL_NAMES[lvl - 1])
+
+
+func building_display_name(kind: String, building_level: int = 1) -> String:
+	var def: Dictionary = DEFS[kind]
+	if def["cat"] == "habitation":
+		return "%s %s" % [housing_level_name(def["hcat"], building_level), def["style"]]
+	return str(def["name"])
+
+
+func housing_dimensions(hcat: String, building_level: int) -> Dictionary:
+	var lvl := _housing_level(building_level)
+	var floors := housing_floors(hcat, lvl)
+	var height := housing_height(hcat, lvl)
+	var floor_height := housing_floor_height(hcat)
+	if hcat == "gratte_ciel":
+		floor_height = height / float(floors)
+	var width := 1.0
+	var depth := 1.0
+	match hcat:
+		"petite_maison":
+			width = 1.0
+			depth = 1.0
+		"grande_maison":
+			width = 1.4
+			depth = 1.3
+		"appart_banlieue":
+			width = 1.5
+			depth = 1.4
+		"grand_appart":
+			width = 1.6
+			depth = 1.5
+		"gratte_ciel":
+			width = 1.3
+			depth = 1.3
+	var growth := float(lvl - 1) * 0.02
+	width += growth
+	depth += growth
+	return {"floors": floors, "height": height, "floor_height": floor_height, "width": width, "depth": depth}
+
+
+func _make_building_base(kind: String, building_level: int = 1) -> Node3D:
 	if DEFS[kind]["cat"] == "proximite":
 		return make_shop(kind)
 	if DEFS[kind]["cat"] == "habitation":
-		return make_housing(DEFS[kind]["hcat"], DEFS[kind]["style"])
+		return make_housing(DEFS[kind]["hcat"], DEFS[kind]["style"], building_level)
 	if DEFS[kind]["cat"] == "commodites":
 		return make_commodite(kind, DEFS[kind]["kind"], int(DEFS[kind]["variant"]))
 	var root := Node3D.new()
@@ -1268,15 +1369,15 @@ func load_game() -> void:
 		var cell := Vector2i(int(entry["x"]), int(entry["y"]))
 		var kind: String = entry["type"]
 		var def: Dictionary = DEFS[kind]
-		var node := make_building(kind)
+		var lvl := int(entry.get("level", 1))
+		var node := make_building(kind, lvl)
 		var center := build_cell_center(cell)
 		var big: bool = def.get("big", false)
 		if big:
 			center += Vector3(BUILD_CELL / 2.0, 0, BUILD_CELL / 2.0)
 		var h: float = island.terrain_height_at(center.x, center.z)
 		node.position = Vector3(center.x, h, center.z)
-		var lvl := int(entry.get("level", 1))
-		if lvl > 1:
+		if lvl > 1 and def["cat"] != "habitation":
 			var s: float = 1.0 + (lvl - 1) * 0.08
 			node.scale = Vector3(s, s, s)
 		add_child(node)
@@ -1412,7 +1513,7 @@ func _sell_building(cell: Vector2i) -> void:
 		enterprises -= 1
 	if kind == "ecole":
 		schools -= 1
-	_message("%s vendue : +%d d'argent" % [def["name"], refund])
+	_message("%s vendue : +%d d'argent" % [building_display_name(kind, int(b["level"])), refund])
 
 
 func _close_info() -> void:
@@ -1440,7 +1541,7 @@ func _open_building_info(cell: Vector2i) -> void:
 		_open_public_services_info()
 		return
 	info_cell = cell
-	info_title.text = def["name"]
+	info_title.text = building_display_name(b["type"], int(b["level"]))
 	info_level.visible = true
 	info_cost.visible = true
 	info_income.visible = true
@@ -1449,7 +1550,7 @@ func _open_building_info(cell: Vector2i) -> void:
 	var productive: bool = def["time"] > 0.0
 	if productive:
 		var lvl := int(b["level"])
-		info_level.text = "Niveau %d / 10" % lvl
+		info_level.text = "Niveau %d / 10 - %s" % [lvl, def["name"]]
 		info_income.text = "Recette actuelle : %d / cycle (%d s)" % [_building_income(b), int(def["time"])]
 		if def["random"]:
 			info_income.text += " (profit aléatoire)"
@@ -1666,11 +1767,80 @@ func _make_park(variant: int) -> Node3D:
 	return root
 
 
-func make_building(kind: String) -> Node3D:
-	var root := _make_building_base(kind)
+func make_building(kind: String, building_level: int = 1) -> Node3D:
+	var root := _make_building_base(kind, building_level)
 	if DEFS[kind]["cat"] != "commodites":
-		_detail_building(root, kind)
+		_detail_building(root, kind, building_level)
 	return root
+
+
+func _facade_multi_mesh(transforms: Array, color: Color) -> MultiMeshInstance3D:
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3.ONE
+	var multi := MultiMesh.new()
+	multi.transform_format = MultiMesh.TRANSFORM_3D
+	multi.mesh = mesh
+	multi.instance_count = transforms.size()
+	for i in range(transforms.size()):
+		multi.set_instance_transform(i, transforms[i])
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = multi
+	node.material_override = _material(color)
+	return node
+
+
+func _detail_housing(root: Node3D, hcat: String, building_level: int) -> void:
+	var dims := housing_dimensions(hcat, building_level)
+	var floors: int = dims["floors"]
+	var height: float = dims["height"]
+	var floor_height: float = dims["floor_height"]
+	var width: float = dims["width"]
+	var depth: float = dims["depth"]
+	var front := depth / 2.0 + 0.02
+	var door_h := minf(0.6, maxf(0.35, floor_height * 0.8))
+	root.add_child(_door(Vector3(0, door_h / 2.0, front + 0.02)))
+	var frames: Array = []
+	var glass: Array = []
+	var window_h := minf(0.34, floor_height * 0.58)
+	var window_w := minf(0.28, width * 0.22)
+	var frame_h := window_h + 0.04
+	var frame_w := window_w + 0.06
+	var columns := 2
+	if width >= 1.45:
+		columns = 3
+	var side_columns := 1
+	if depth >= 1.4:
+		side_columns = 2
+	for f in range(floors):
+		var wy := (float(f) + 0.5) * floor_height
+		if wy > height - 0.05:
+			continue
+		for face in [-1, 1]:
+			var face_f := float(face)
+			for i in range(columns):
+				var wx := 0.0
+				if columns == 2:
+					wx = -width * 0.24 + float(i) * width * 0.48
+				else:
+					wx = -width * 0.3 + float(i) * width * 0.3
+				if face == 1 and f == 0 and absf(wx) < 0.25:
+					continue
+				var frame_pos := Vector3(wx, wy, face_f * front)
+				var glass_pos := Vector3(wx, wy, face_f * (front + 0.04))
+				frames.append(Transform3D(Basis.from_scale(Vector3(frame_w, frame_h, 0.06)), frame_pos))
+				glass.append(Transform3D(Basis.from_scale(Vector3(window_w, window_h, 0.08)), glass_pos))
+		for side in [-1, 1]:
+			var side_f := float(side)
+			for i in range(side_columns):
+				var wz := 0.0
+				if side_columns == 2:
+					wz = -depth * 0.22 + float(i) * depth * 0.44
+				var frame_pos := Vector3(side_f * (width / 2.0 + 0.02), wy, wz)
+				var glass_pos := Vector3(side_f * (width / 2.0 + 0.06), wy, wz)
+				frames.append(Transform3D(Basis.from_scale(Vector3(0.06, frame_h, frame_w)), frame_pos))
+				glass.append(Transform3D(Basis.from_scale(Vector3(0.08, window_h, window_w)), glass_pos))
+	root.add_child(_facade_multi_mesh(frames, Color(0.95, 0.95, 0.95)))
+	root.add_child(_facade_multi_mesh(glass, Color(0.3, 0.5, 0.7)))
 
 
 func _window(pos: Vector3) -> Node3D:
@@ -1687,29 +1857,15 @@ func _door(pos: Vector3, color: Color = Color(0.35, 0.25, 0.15)) -> Node3D:
 	return root
 
 
-func _detail_building(root: Node3D, kind: String) -> void:
+func _detail_building(root: Node3D, kind: String, building_level: int = 1) -> void:
 	var def: Dictionary = DEFS[kind]
 	var cat: String = def["cat"]
+	if cat == "habitation":
+		_detail_housing(root, def["hcat"], building_level)
+		return
 	var w := 1.4
 	var h := 1.2
-	if cat == "habitation":
-		match def["hcat"]:
-			"petite_maison":
-				w = 1.0
-				h = 0.8
-			"grande_maison":
-				w = 1.5
-				h = 1.2
-			"appart_banlieue":
-				w = 1.5
-				h = 1.8
-			"grand_appart":
-				w = 1.6
-				h = 2.6
-			"gratte_ciel":
-				w = 1.3
-				h = 4.0
-	elif cat == "proximite":
+	if cat == "proximite":
 		w = 1.2
 		h = 1.0
 	elif def.get("big", false):
@@ -1780,8 +1936,14 @@ func _add_housing_defs() -> void:
 			CATEGORIES["habitation"].append(key)
 
 
-func make_housing(hcat: String, style: String) -> Node3D:
+func make_housing(hcat: String, style: String, building_level: int = 1) -> Node3D:
 	var root := Node3D.new()
+	var lvl := _housing_level(building_level)
+	var dims := housing_dimensions(hcat, lvl)
+	var width: float = dims["width"]
+	var depth: float = dims["depth"]
+	var height: float = dims["height"]
+	root.set_meta("housing_dims", dims)
 	var body: Color
 	var roof: Color
 	match style:
@@ -1794,29 +1956,19 @@ func make_housing(hcat: String, style: String) -> Node3D:
 		_:
 			body = Color(0.85, 0.75, 0.6)
 			roof = Color(0.8, 0.3, 0.25)
-	match hcat:
-		"petite_maison":
-			root.add_child(_box(Vector3(1.0, 0.8, 1.0), Vector3(0, 0.4, 0), body))
-			if style == "classique":
-				root.add_child(_cylinder(Vector3(0, 1.1, 0), 0.8, 0.6, roof, Vector3(0, 45, 0), 0.0))
-			else:
-				root.add_child(_box(Vector3(1.2, 0.15, 1.2), Vector3(0, 0.9, 0), roof))
-		"grande_maison":
-			root.add_child(_box(Vector3(1.5, 1.2, 1.5), Vector3(0, 0.6, 0), body))
-			if style == "classique":
-				root.add_child(_cylinder(Vector3(0, 1.6, 0), 1.1, 0.8, roof, Vector3(0, 45, 0), 0.0))
-			else:
-				root.add_child(_box(Vector3(1.7, 0.15, 1.7), Vector3(0, 1.3, 0), roof))
-		"appart_banlieue":
-			root.add_child(_box(Vector3(1.5, 1.8, 1.5), Vector3(0, 0.9, 0), body))
-			root.add_child(_box(Vector3(1.7, 0.15, 1.7), Vector3(0, 1.9, 0), roof))
-		"grand_appart":
-			root.add_child(_box(Vector3(1.6, 2.6, 1.6), Vector3(0, 1.3, 0), body))
-			root.add_child(_box(Vector3(1.8, 0.15, 1.8), Vector3(0, 2.7, 0), roof))
-		"gratte_ciel":
-			root.add_child(_box(Vector3(1.3, 4.0, 1.3), Vector3(0, 2.0, 0), body))
-			root.add_child(_box(Vector3(1.5, 0.15, 1.5), Vector3(0, 4.1, 0), roof))
-			root.add_child(_cylinder(Vector3(0, 4.7, 0), 0.06, 1.0, roof))
+	root.add_child(_box(Vector3(width, height, depth), Vector3(0, height / 2.0, 0), body))
+	var classical_house := style == "classique" and lvl <= 3 and (hcat == "petite_maison" or hcat == "grande_maison")
+	if classical_house:
+		var roof_height := 0.6
+		if hcat == "grande_maison":
+			roof_height = 0.8
+		root.add_child(_cylinder(Vector3(0, height + roof_height / 2.0, 0), maxf(width, depth) * 0.75, roof_height, roof, Vector3(0, 45, 0), 0.0))
+	else:
+		root.add_child(_box(Vector3(width + 0.16, 0.12, depth + 0.16), Vector3(0, height + 0.06, 0), roof))
+	if hcat == "gratte_ciel" or lvl >= 6:
+		root.add_child(_box(Vector3(width * 0.45, 0.25, depth * 0.45), Vector3(0, height + 0.25, 0), roof))
+	if hcat == "gratte_ciel":
+		root.add_child(_cylinder(Vector3(0, height + 0.85, 0), 0.05, 0.8, roof))
 	return root
 
 
@@ -1837,6 +1989,17 @@ func _upgrade_at_screen(screen_pos: Vector2) -> Variant:
 	return result
 
 
+func _rebuild_housing(b: Dictionary) -> void:
+	var old_node: Node3D = b["node"]
+	var new_node := make_building(b["type"], int(b["level"]))
+	new_node.position = old_node.position
+	if old_node.get_parent() == self:
+		remove_child(old_node)
+	old_node.queue_free()
+	add_child(new_node)
+	b["node"] = new_node
+
+
 func _upgrade_building(cell: Vector2i) -> void:
 	var b: Dictionary = buildings[cell]
 	var def: Dictionary = DEFS[b["type"]]
@@ -1849,12 +2012,15 @@ func _upgrade_building(cell: Vector2i) -> void:
 		return
 	argent -= cost
 	b["level"] += 1
-	var s: float = 1.0 + (b["level"] - 1) * 0.08
-	b["node"].scale = Vector3(s, s, s)
-	if b["coin"] != null:
-		b["coin"].position = b["node"].position + Vector3(0, _coin_height(b["type"]) * s, 0)
 	if def["cat"] == "habitation":
-		_message("%s passe au niveau %d ! Plus d'habitants et plus d'impots." % [def["name"], b["level"]])
+		_rebuild_housing(b)
+	else:
+		var s: float = 1.0 + (b["level"] - 1) * 0.08
+		b["node"].scale = Vector3(s, s, s)
+	if b["coin"] != null:
+		b["coin"].position = b["node"].position + Vector3(0, _coin_height(b["type"], int(b["level"])) * b["node"].scale.x, 0)
+	if def["cat"] == "habitation":
+		_message("%s niveau %d : %s ! Plus d'habitants et plus d'impots." % [def["name"], b["level"], housing_level_name(def["hcat"], int(b["level"]))])
 	else:
 		_message("%s passe au niveau %d ! Revenus augmentes." % [def["name"], b["level"]])
 
