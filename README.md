@@ -91,14 +91,14 @@ La typographie utilise **Noto Sans**, police integree a Godot. Les boutons du me
 - **Double-tap sur une route** : transforme tout le reseau routier connecte en **fantomes**. Touche les segments pour les **selectionner** (ils s'illuminent en jaune), puis utilise le **X rouge** pour les vendre ou la **fleche circulaire** pour les tourner. Touche le vide pour quitter.
 - **Curseur main** : une **main** remplace le curseur de souris. En la laissant immobile **0,25 seconde** pres d'un batiment (sauf les routes), une **grande bulle** affiche son nom.
 - **Maintien sur le vide** : deplace la camera en glissant le doigt ou la souris.
-- **Deplacement en fantome** : quand la **bulle de nom** est visible, maintiens le doigt/souris sur le batiment (**0,8 seconde**) pour le transformer en **fantome**. Glisse pour le deplacer, puis **double-clic** pour le poser. Le **X rouge** vend l'objet, la **fleche circulaire** le tourne. **Les routes et decorations ne se transformed pas en fantome** : les maintenir deplace la camera.
+- **Deplacement en fantome** : quand la **bulle de nom** est visible (ou meme en la gardant affichee), maintiens le doigt/souris sur le batiment (**0,8 seconde**) pour le transformer en **fantome**. Glisse pour le deplacer, puis **double-clic** pour le poser. Le **X rouge** vend l'objet, la **fleche circulaire** le tourne. **Les routes et decorations ne se transformed pas en fantome** : les maintenir deplace la camera.
 - **Pose prioritaire** : en mode construction, toucher une case place l'objet sans ouvrir la fiche du bâtiment voisin.
 - **Rotation** : bouton **Rotation** ou touche **R**, par pas de **90°** jusqu'à **360°**. La fiche d'un bâtiment déjà placé propose aussi **Tourner 90°**.
 - **Aperçu transparent** : l'objet fantôme suit le doigt ou la souris pour aider à le positionner.
 - **Pose continue** : apres chaque placement, le jeu **reste en mode pose** avec le fantome de l'objet. Tu peux poser plusieurs objets de suite. En bas a gauche : le **X rouge** annule le mode pose, et a sa **droite** la **fleche circulaire** change la rotation.
 - **Notifications** : un message jaune en haut de l'ecran t'avertit quand des batiments ont de l'argent a recuperer (« Va leur dire bonjour ! »).
 - **Route** : gratuite, avec trottoirs et lignes blanches, sans passage piéton. Le **X rouge** arrête le mode pose ; le **bouton flèche circulaire** change sa rotation. Les routes voisines forment automatiquement des lignes droites, des **virages a 90° dans le meme style** (meme asphalte, trottoirs et lignes blanches) et des carrefours.
-- **Trafic** : des **personnages** (petits bonhommes) et des **voitures** circulent automatiquement sur les routes de ta ville. Ils apparaissent regulierement et suivent le reseau routier.
+- **Trafic** : des **personnages** (petits bonhommes) marchent librement sur toute la terre (pas dans l'eau), et des **voitures** circulent sur les routes de ta ville. Ils apparaissent regulierement.
 
 ## Collecte des revenus
 

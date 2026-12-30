@@ -534,7 +534,13 @@ func _update_hand_cursor(screen_pos: Vector2) -> void:
 func _update_hover(delta: float) -> void:
 	if hover_panel == null:
 		return
-	if hover_cell.x >= 0 and not mouse_down and touches.is_empty() and not long_press_done and mode == "explorer":
+	if hover_cell.x >= 0 and mode == "explorer":
+		if mouse_down or not touches.is_empty() or long_press_done:
+			if hover_cell == press_target_cell and hover_panel.visible:
+				return
+			hover_timer = 0.0
+			hover_panel.visible = false
+			return
 		hover_timer += delta
 		if hover_timer >= 0.25:
 			if not buildings.has(hover_cell):
@@ -1014,7 +1020,7 @@ func _process(delta: float) -> void:
 				_clear_ghost()
 				selected_label.text = "Deplacement de la vue"
 		var hold_threshold := 3.0
-		if hover_panel != null and hover_panel.visible and hover_cell == press_target_cell:
+		if hover_cell == press_target_cell and press_target_cell.x >= 0:
 			hold_threshold = 0.8
 		if press_target_cell.x >= 0 and press_elapsed >= hold_threshold:
 			long_press_done = true
@@ -1533,13 +1539,21 @@ func _find_connected_roads(start_cell: Vector2i) -> Dictionary:
 
 
 func _spawn_traffic_agent() -> void:
+	if traffic_agents.size() >= 20:
+		return
+	var is_car := rng.randf() < 0.4
+	if is_car:
+		_spawn_car()
+	else:
+		_spawn_pedestrian()
+
+
+func _spawn_car() -> void:
 	var road_cells: Array = []
 	for cell in buildings:
 		if buildings[cell]["type"] == "route":
 			road_cells.append(cell)
 	if road_cells.is_empty():
-		return
-	if traffic_agents.size() >= 20:
 		return
 	var start_cell: Vector2i = road_cells[rng.randi_range(0, road_cells.size() - 1)]
 	var neighbors := _road_neighbors(start_cell)
@@ -1554,20 +1568,43 @@ func _spawn_traffic_agent() -> void:
 		"S": offset = Vector2i(0, 1)
 		"W": offset = Vector2i(-1, 0)
 	var next_cell := start_cell + offset
-	var is_car := rng.randf() < 0.4
 	var agent := {
 		"from": start_cell,
 		"to": next_cell,
 		"progress": 0.0,
-		"speed": rng.randf_range(0.8, 1.5) if is_car else rng.randf_range(0.4, 0.8),
-		"is_car": is_car,
+		"speed": rng.randf_range(0.8, 1.5),
+		"is_car": true,
+		"free_roam": false,
 		"node": null
 	}
-	var node := _make_traffic_node(is_car)
+	var node := _make_traffic_node(true)
 	node.position = _traffic_position(start_cell, next_cell, 0.0)
 	add_child(node)
 	agent["node"] = node
 	traffic_agents.append(agent)
+
+
+func _spawn_pedestrian() -> void:
+	for attempt in range(10):
+		var x := rng.randf_range(-48.0, 48.0)
+		var z := rng.randf_range(-48.0, 48.0)
+		var h: float = island.terrain_height_at(x, z)
+		if h >= 1.0:
+			var angle := rng.randf_range(0.0, TAU)
+			var agent := {
+				"pos": Vector3(x, h + 0.05, z),
+				"dir": Vector3(cos(angle), 0, sin(angle)),
+				"speed": rng.randf_range(0.4, 0.8),
+				"is_car": false,
+				"free_roam": true,
+				"node": null
+			}
+			var node := _make_traffic_node(false)
+			node.position = agent["pos"]
+			add_child(node)
+			agent["node"] = node
+			traffic_agents.append(agent)
+			return
 
 
 func _make_traffic_node(is_car: bool) -> Node3D:
@@ -1627,37 +1664,59 @@ func _update_traffic(delta: float) -> void:
 	var to_remove: Array = []
 	for i in range(traffic_agents.size()):
 		var agent: Dictionary = traffic_agents[i]
-		agent["progress"] += delta * agent["speed"]
-		if agent["progress"] >= 1.0:
-			var next_from: Vector2i = agent["to"]
-			var neighbors := _road_neighbors(next_from)
-			neighbors.erase(_direction_between(next_from, agent["from"]))
-			if neighbors.is_empty():
-				to_remove.append(i)
-				continue
-			var dirs := neighbors.keys()
-			var dir: String = dirs[rng.randi_range(0, dirs.size() - 1)]
-			var offset := Vector2i.ZERO
-			match dir:
-				"N": offset = Vector2i(0, -1)
-				"E": offset = Vector2i(1, 0)
-				"S": offset = Vector2i(0, 1)
-				"W": offset = Vector2i(-1, 0)
-			agent["from"] = next_from
-			agent["to"] = next_from + offset
-			agent["progress"] = 0.0
+		if agent.get("free_roam", false):
+			_update_pedestrian(agent, delta)
+		else:
+			_update_car(agent, delta, i, to_remove)
 		var node: Node3D = agent["node"]
-		if node != null:
-			node.position = _traffic_position(agent["from"], agent["to"], agent["progress"])
-			var dir_vec := build_cell_center(agent["to"]) - build_cell_center(agent["from"])
-			if dir_vec.length() > 0.01:
-				node.rotation.y = atan2(dir_vec.x, dir_vec.z)
+		if node != null and is_instance_valid(node):
+			if agent.get("free_roam", false):
+				node.position = agent["pos"]
+				node.rotation.y = atan2(agent["dir"].x, agent["dir"].z)
+			else:
+				node.position = _traffic_position(agent["from"], agent["to"], agent["progress"])
+				var dir_vec := build_cell_center(agent["to"]) - build_cell_center(agent["from"])
+				if dir_vec.length() > 0.01:
+					node.rotation.y = atan2(dir_vec.x, dir_vec.z)
 	for i in range(to_remove.size() - 1, -1, -1):
 		var idx: int = to_remove[i]
 		var agent: Dictionary = traffic_agents[idx]
 		if agent["node"] != null:
 			agent["node"].queue_free()
 		traffic_agents.remove_at(idx)
+
+
+func _update_car(agent: Dictionary, delta: float, index: int, to_remove: Array) -> void:
+	agent["progress"] += delta * agent["speed"]
+	if agent["progress"] >= 1.0:
+		var next_from: Vector2i = agent["to"]
+		var neighbors := _road_neighbors(next_from)
+		neighbors.erase(_direction_between(next_from, agent["from"]))
+		if neighbors.is_empty():
+			to_remove.append(index)
+			return
+		var dirs := neighbors.keys()
+		var dir: String = dirs[rng.randi_range(0, dirs.size() - 1)]
+		var offset := Vector2i.ZERO
+		match dir:
+			"N": offset = Vector2i(0, -1)
+			"E": offset = Vector2i(1, 0)
+			"S": offset = Vector2i(0, 1)
+			"W": offset = Vector2i(-1, 0)
+		agent["from"] = next_from
+		agent["to"] = next_from + offset
+		agent["progress"] = 0.0
+
+
+func _update_pedestrian(agent: Dictionary, delta: float) -> void:
+	var new_pos: Vector3 = agent["pos"] + agent["dir"] * agent["speed"] * delta
+	var h: float = island.terrain_height_at(new_pos.x, new_pos.z)
+	if h < 1.0 or absf(new_pos.x) > 49.0 or absf(new_pos.z) > 49.0:
+		var angle := rng.randf_range(0.0, TAU)
+		agent["dir"] = Vector3(cos(angle), 0, sin(angle))
+		return
+	var ground_h: float = island.terrain_height_at(new_pos.x, new_pos.z)
+	agent["pos"] = Vector3(new_pos.x, ground_h + 0.05, new_pos.z)
 
 
 func _direction_between(from_cell: Vector2i, to_cell: Vector2i) -> String:
