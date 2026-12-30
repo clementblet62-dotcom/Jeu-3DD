@@ -282,3 +282,55 @@ func try_remove_at_screen(screen_pos: Vector2, cam: Camera3D) -> String:
 		rocks[best_index]["alive"] = false
 		_hide_instance(rock_mm, best_index, rocks[best_index]["pos"])
 	return result
+
+
+func terrain_height_at(x: float, z: float) -> float:
+	var fi := clampf(x + GRID / 2.0, 0.0, GRID)
+	var fj := clampf(z + GRID / 2.0, 0.0, GRID)
+	var i0 := mini(floori(fi), GRID - 1)
+	var j0 := mini(floori(fj), GRID - 1)
+	var tx := fi - i0
+	var tz := fj - j0
+	var h00 := heights[_idx(i0, j0)]
+	var h10 := heights[_idx(i0 + 1, j0)]
+	var h01 := heights[_idx(i0, j0 + 1)]
+	var h11 := heights[_idx(i0 + 1, j0 + 1)]
+	var h0 := lerpf(h00, h10, tx)
+	var h1 := lerpf(h01, h11, tx)
+	return lerpf(h0, h1, tz)
+
+
+func screen_to_terrain(screen_pos: Vector2, cam: Camera3D) -> Variant:
+	var from := cam.project_ray_origin(screen_pos)
+	var dir := cam.project_ray_normal(screen_pos)
+	var prev := from
+	var t := 1.0
+	while t < 600.0:
+		var p := from + dir * t
+		if p.y < terrain_height_at(p.x, p.z):
+			var lo := prev
+			var hi := p
+			for _refine in 12:
+				var mid := (lo + hi) * 0.5
+				if mid.y < terrain_height_at(mid.x, mid.z):
+					hi = mid
+				else:
+					lo = mid
+			var hit: Vector3 = (lo + hi) * 0.5
+			if absf(hit.x) > GRID / 2.0 or absf(hit.z) > GRID / 2.0:
+				return null
+			hit.y = terrain_height_at(hit.x, hit.z)
+			return hit
+		prev = p
+		t += 1.0
+	return null
+
+
+func nature_near(point: Vector3, radius: float) -> bool:
+	for t in trees:
+		if t["alive"] and t["pos"].distance_to(point) < radius:
+			return true
+	for r in rocks:
+		if r["alive"] and r["pos"].distance_to(point) < radius:
+			return true
+	return false
