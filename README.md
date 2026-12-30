@@ -86,11 +86,12 @@ La typographie utilise **Noto Sans**, police integree a Godot. Les boutons du me
 - **Glisser du doigt** (ou glisser a la souris avec le bouton gauche) : tourner la vue a **360 degres**. **Quand le zoom est rapproche**, glisser **deplace** la vue a la place de la faire tourner.
 - **Deux doigts** (ou **clic droit maintenu**, ou **fleches du clavier**) : se **deplacer**
 - **Zoom** : **molette de la souris** ou **pincer/ecarteler deux doigts**
-- **Toucher brièvement** : collecter une piece doree, enlever un arbre/roche (mode Explorer) ou construire
+- **Toucher brièvement** : collecter une piece doree, toucher un batiment pour collecter ses revenus en attente, enlever un arbre/roche (mode Explorer) ou construire
 - **Double-tap sur un batiment** : touche deux fois rapidement le meme batiment pour ouvrir sa fiche (niveau, cout, revenus).
+- **Double-tap sur une route** : transforme tout le reseau routier connecte en **fantomes**. Touche les segments pour les **selectionner** (ils s'illuminent en jaune), puis utilise le **X rouge** pour les vendre ou la **fleche circulaire** pour les tourner. Touche le vide pour quitter.
 - **Curseur main** : une **main** remplace le curseur de souris. En la laissant immobile **0,25 seconde** pres d'un batiment (sauf les routes), une **grande bulle** affiche son nom.
 - **Maintien sur le vide** : deplace la camera en glissant le doigt ou la souris.
-- **Deplacement en fantome** : quand la **bulle de nom** est visible, maintiens le doigt/souris sur le batiment (**0,8 seconde**) pour le transformer en **fantome**. Glisse pour le deplacer, puis **double-clic** pour le poser. Le **X rouge** vend l'objet, la **fleche circulaire** le tourne.
+- **Deplacement en fantome** : quand la **bulle de nom** est visible, maintiens le doigt/souris sur le batiment (**0,8 seconde**) pour le transformer en **fantome**. Glisse pour le deplacer, puis **double-clic** pour le poser. Le **X rouge** vend l'objet, la **fleche circulaire** le tourne. **Les routes et decorations ne se transformed pas en fantome** : les maintenir deplace la camera.
 - **Pose prioritaire** : en mode construction, toucher une case place l'objet sans ouvrir la fiche du bâtiment voisin.
 - **Rotation** : bouton **Rotation** ou touche **R**, par pas de **90°** jusqu'à **360°**. La fiche d'un bâtiment déjà placé propose aussi **Tourner 90°**.
 - **Aperçu transparent** : l'objet fantôme suit le doigt ou la souris pour aider à le positionner.

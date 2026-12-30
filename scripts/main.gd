@@ -161,6 +161,9 @@ var last_tap_cell := Vector2i(-1, -1)
 var notification_timer := 0.0
 var ghost_tap_count := 0
 var ghost_last_tap_time := 0.0
+var road_edit_mode := false
+var road_edit_cells: Dictionary = {}
+var road_edit_selected: Dictionary = {}
 
 
 func _ready() -> void:
@@ -247,6 +250,7 @@ func _setup_ui() -> void:
 	info_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	info_label.offset_top = 100
 	info_label.offset_bottom = 128
+	info_label.visible = false
 	layer.add_child(info_label)
 
 	obj_label = _make_label(20)
@@ -850,6 +854,9 @@ func _clear_item_actions() -> void:
 
 
 func _sell_action_item() -> void:
+	if road_edit_mode:
+		_sell_selected_roads()
+		return
 	if action_cell.x < 0 or not buildings.has(action_cell):
 		return
 	if moving_ghost != null:
@@ -863,6 +870,9 @@ func _sell_action_item() -> void:
 
 
 func _rotate_action_item() -> void:
+	if road_edit_mode:
+		_rotate_selected_roads()
+		return
 	if action_cell.x < 0 or not buildings.has(action_cell):
 		return
 	var b: Dictionary = buildings[action_cell]
@@ -891,6 +901,16 @@ func _on_long_press(screen_pos: Vector2) -> void:
 	_clear_ghost()
 	var cell = _building_at_screen(screen_pos)
 	if cell != null:
+		var b: Dictionary = buildings[cell]
+		var def: Dictionary = DEFS[b["type"]]
+		var is_route: bool = b["type"] == "route"
+		var is_deco: bool = def["cat"] == "commodites"
+		if is_route or is_deco:
+			action_cell = Vector2i(-1, -1)
+			pan_after_press = true
+			selected_label.text = "Deplacement de la vue"
+			_update_item_action_controls()
+			return
 		action_cell = cell
 		_begin_item_move(cell)
 	else:
@@ -957,7 +977,12 @@ func _process(delta: float) -> void:
 			press_checked = true
 			var long_cell = _building_at_screen(press_start)
 			if long_cell != null:
-				press_target_cell = long_cell
+				var lb: Dictionary = buildings[long_cell]
+				var ldef: Dictionary = DEFS[lb["type"]]
+				if lb["type"] == "route" or ldef["cat"] == "commodites":
+					press_target_cell = Vector2i(-1, -1)
+				else:
+					press_target_cell = long_cell
 			else:
 				press_target_cell = Vector2i(-1, -1)
 			if press_target_cell.x < 0:
@@ -1275,6 +1300,17 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func handle_tap(screen_pos: Vector2) -> void:
+	if road_edit_mode:
+		var road_cell = _building_at_screen(screen_pos)
+		if road_cell != null and buildings[road_cell]["type"] == "route" and road_edit_cells.has(road_cell):
+			if road_edit_selected.has(road_cell):
+				road_edit_selected.erase(road_cell)
+			else:
+				road_edit_selected[road_cell] = true
+			_update_road_edit_visuals()
+		else:
+			_exit_road_edit_mode()
+		return
 	if moving_ghost != null:
 		var now := Time.get_ticks_msec() / 1000.0
 		if ghost_tap_count == 1 and now - ghost_last_tap_time < 0.6:
@@ -1304,6 +1340,22 @@ func handle_tap(screen_pos: Vector2) -> void:
 		return
 	var info_cell_tapped = _building_at_screen(screen_pos)
 	if info_cell_tapped != null:
+		var b: Dictionary = buildings[info_cell_tapped]
+		if b["type"] == "route":
+			var now_route := Time.get_ticks_msec() / 1000.0
+			if info_cell_tapped == last_tap_cell and now_route - last_tap_time < 0.5:
+				_enter_road_edit_mode(info_cell_tapped)
+				last_tap_cell = Vector2i(-1, -1)
+				last_tap_time = 0.0
+			else:
+				last_tap_cell = info_cell_tapped
+				last_tap_time = now_route
+				_message("Double-clic sur la route pour la modifier !")
+			return
+		if b["pending"] > 0 and b["coin"] != null and b["coin"].visible:
+			_collect_building(info_cell_tapped)
+			_update_stats()
+			return
 		var now := Time.get_ticks_msec() / 1000.0
 		if info_cell_tapped == last_tap_cell and now - last_tap_time < 0.5:
 			_open_building_info(info_cell_tapped)
@@ -1430,7 +1482,136 @@ func _refresh_road_network() -> void:
 		b["node"] = new_node
 
 
+func _find_connected_roads(start_cell: Vector2i) -> Dictionary:
+	var result := {}
+	var to_visit: Array = [start_cell]
+	while not to_visit.is_empty():
+		var cell: Vector2i = to_visit.pop_back()
+		if result.has(cell):
+			continue
+		if not buildings.has(cell) or buildings[cell]["type"] != "route":
+			continue
+		result[cell] = true
+		for dir in ["N", "E", "S", "W"]:
+			var offset := Vector2i.ZERO
+			match dir:
+				"N": offset = Vector2i(0, -1)
+				"E": offset = Vector2i(1, 0)
+				"S": offset = Vector2i(0, 1)
+				"W": offset = Vector2i(-1, 0)
+			var neighbor := cell + offset
+			if buildings.has(neighbor) and buildings[neighbor]["type"] == "route" and not result.has(neighbor):
+				to_visit.append(neighbor)
+	return result
+
+
+func _enter_road_edit_mode(start_cell: Vector2i) -> void:
+	road_edit_mode = true
+	road_edit_cells = _find_connected_roads(start_cell)
+	road_edit_selected.clear()
+	road_edit_selected[start_cell] = true
+	for cell in road_edit_cells:
+		var b: Dictionary = buildings[cell]
+		if b["node"] != null:
+			_set_ghost_material(b["node"])
+	sell_item_button.visible = true
+	rotate_item_button.visible = true
+	move_item_button.visible = false
+	if cancel_road_button != null:
+		cancel_road_button.visible = false
+	if rotation_button != null:
+		rotation_button.visible = false
+	selected_label.text = "Mode routes : touche pour selectionner, X pour vendre, fleche pour tourner"
+	_update_road_edit_visuals()
+
+
+func _exit_road_edit_mode() -> void:
+	road_edit_mode = false
+	for cell in road_edit_cells:
+		if buildings.has(cell):
+			var b: Dictionary = buildings[cell]
+			if b["node"] != null:
+				_restore_node_material(b["node"])
+	road_edit_cells.clear()
+	road_edit_selected.clear()
+	sell_item_button.visible = false
+	rotate_item_button.visible = false
+	if cancel_road_button != null:
+		cancel_road_button.visible = false
+	selected_label.text = "Mode Explorer"
+	_update_road_controls()
+
+
+func _restore_node_material(node: Node) -> void:
+	if node is GeometryInstance3D:
+		node.material_override = null
+	for child in node.get_children():
+		_restore_node_material(child)
+
+
+func _update_road_edit_visuals() -> void:
+	for cell in road_edit_cells:
+		if not buildings.has(cell):
+			continue
+		var b: Dictionary = buildings[cell]
+		if b["node"] == null:
+			continue
+		if road_edit_selected.has(cell):
+			_set_selected_material(b["node"])
+		else:
+			_set_ghost_material(b["node"])
+
+
+func _set_selected_material(node: Node) -> void:
+	if node is GeometryInstance3D:
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(1.0, 0.8, 0.2, 0.7)
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.emission_enabled = true
+		mat.emission = Color(1.0, 0.6, 0.1)
+		node.material_override = mat
+	for child in node.get_children():
+		_set_selected_material(child)
+
+
+func _sell_selected_roads() -> void:
+	if road_edit_selected.is_empty():
+		_message("Selectionne des routes d'abord !")
+		return
+	var count := 0
+	for cell in road_edit_selected.keys():
+		if buildings.has(cell) and buildings[cell]["type"] == "route":
+			_sell_building(cell)
+			road_edit_cells.erase(cell)
+			count += 1
+	road_edit_selected.clear()
+	_refresh_road_network()
+	_update_stats()
+	_message("%d route(s) vendee(s) !" % count)
+	if road_edit_cells.is_empty():
+		_exit_road_edit_mode()
+	else:
+		_update_road_edit_visuals()
+
+
+func _rotate_selected_roads() -> void:
+	if road_edit_selected.is_empty():
+		_message("Selectionne des routes d'abord !")
+		return
+	for cell in road_edit_selected.keys():
+		if buildings.has(cell) and buildings[cell]["type"] == "route":
+			var b: Dictionary = buildings[cell]
+			b["rotation"] = (int(b.get("rotation", 0)) + 90) % 360
+			b["auto_rotation"] = false
+	_refresh_road_network()
+	_message("Routes tournees de 90 degres !")
+	_update_road_edit_visuals()
+
+
 func _cancel_road_mode() -> void:
+	if road_edit_mode:
+		_exit_road_edit_mode()
+		return
 	_clear_ghost()
 	mode = "explorer"
 	build_rotation = 0
@@ -1440,6 +1621,8 @@ func _cancel_road_mode() -> void:
 
 
 func _update_road_controls() -> void:
+	if road_edit_mode:
+		return
 	var placing_mode := mode != "explorer" and mode != "demolish"
 	var menu_open := false
 	if menu_panel != null:
@@ -1552,7 +1735,6 @@ func _update_stats() -> void:
 		xp_value.text = "XP restants : %d" % (xp_needed() - xp)
 	else:
 		xp_value.text = "XP : MAX"
-	info_label.text = "Arbres : %d   Roches : %d" % [island.alive_trees(), island.alive_rocks()]
 
 
 func _message(text: String) -> void:
