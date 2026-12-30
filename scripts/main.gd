@@ -896,15 +896,15 @@ func housing_height(hcat: String, building_level: int) -> float:
 	var lvl := _housing_level(building_level)
 	match hcat:
 		"petite_maison":
-			return 0.8 + float(lvl - 1) * 0.45
+			return 0.8 + float(lvl - 1) * 0.55
 		"grande_maison":
-			return 1.2 + float(lvl - 1) * 0.5
+			return 1.2 + float(lvl - 1) * 0.65
 		"appart_banlieue":
-			return 1.8 + float(lvl - 1) * 0.55
+			return 1.8 + float(lvl - 1) * 0.75
 		"grand_appart":
-			return 2.6 + float(lvl - 1) * 0.6
+			return 2.6 + float(lvl - 1) * 0.85
 		"gratte_ciel":
-			return 4.0 + float(gratte_ciel_floors(lvl) - 10) * 0.12
+			return 6.0 + float(gratte_ciel_floors(lvl) - 10) * 0.35
 		_:
 			return 0.8
 
@@ -972,6 +972,10 @@ func _make_building_base(kind: String, building_level: int = 1) -> Node3D:
 	match kind:
 		"route":
 			root.add_child(_box(Vector3(BUILD_CELL, 0.1, BUILD_CELL), Vector3(0, 0.05, 0), Color(0.25, 0.25, 0.28)))
+			root.add_child(_box(Vector3(BUILD_CELL, 0.04, 0.16), Vector3(0, 0.12, -0.92), Color(0.65, 0.65, 0.62)))
+			root.add_child(_box(Vector3(BUILD_CELL, 0.04, 0.16), Vector3(0, 0.12, 0.92), Color(0.65, 0.65, 0.62)))
+			for x in [-0.6, 0.0, 0.6]:
+				root.add_child(_box(Vector3(0.28, 0.025, 0.08), Vector3(x, 0.125, 0), Color(0.95, 0.85, 0.35)))
 		"maison":
 			root.add_child(_box(Vector3(1.2, 1.0, 1.2), Vector3(0, 0.5, 0), Color(0.85, 0.75, 0.6)))
 			var roof := MeshInstance3D.new()
@@ -1841,6 +1845,16 @@ func _detail_housing(root: Node3D, hcat: String, building_level: int) -> void:
 				glass.append(Transform3D(Basis.from_scale(Vector3(0.08, window_h, window_w)), glass_pos))
 	root.add_child(_facade_multi_mesh(frames, Color(0.95, 0.95, 0.95)))
 	root.add_child(_facade_multi_mesh(glass, Color(0.3, 0.5, 0.7)))
+	if hcat == "gratte_ciel" or floors >= 8:
+		var trim := Color(0.72, 0.78, 0.84)
+		for side in [-1, 1]:
+			var side_f := float(side)
+			root.add_child(_box(Vector3(0.07, height, 0.07), Vector3(side_f * (width / 2.0 + 0.03), height / 2.0, depth / 2.0 + 0.03), trim))
+			root.add_child(_box(Vector3(0.07, height, 0.07), Vector3(side_f * (width / 2.0 + 0.03), height / 2.0, -depth / 2.0 - 0.03), trim))
+		var bands := maxi(1, int(floors / 5))
+		for band in range(1, bands):
+			var band_y := height * float(band) / float(bands)
+			root.add_child(_box(Vector3(width + 0.08, 0.045, depth + 0.08), Vector3(0, band_y, 0), trim))
 
 
 func _window(pos: Vector3) -> Node3D:
@@ -1860,6 +1874,8 @@ func _door(pos: Vector3, color: Color = Color(0.35, 0.25, 0.15)) -> Node3D:
 func _detail_building(root: Node3D, kind: String, building_level: int = 1) -> void:
 	var def: Dictionary = DEFS[kind]
 	var cat: String = def["cat"]
+	if kind == "route" or kind == "parc":
+		return
 	if cat == "habitation":
 		_detail_housing(root, def["hcat"], building_level)
 		return
@@ -1967,8 +1983,13 @@ func make_housing(hcat: String, style: String, building_level: int = 1) -> Node3
 		root.add_child(_box(Vector3(width + 0.16, 0.12, depth + 0.16), Vector3(0, height + 0.06, 0), roof))
 	if hcat == "gratte_ciel" or lvl >= 6:
 		root.add_child(_box(Vector3(width * 0.45, 0.25, depth * 0.45), Vector3(0, height + 0.25, 0), roof))
-	if hcat == "gratte_ciel":
-		root.add_child(_cylinder(Vector3(0, height + 0.85, 0), 0.05, 0.8, roof))
+		root.add_child(_box(Vector3(width * 0.22, 0.18, depth * 0.22), Vector3(width * 0.22, height + 0.44, -depth * 0.22), roof))
+	if hcat == "gratte_ciel" or lvl >= 8:
+		var antenna_height := 1.2
+		if style == "luxe":
+			antenna_height = 1.8
+		root.add_child(_cylinder(Vector3(0, height + 0.35 + antenna_height / 2.0, 0), 0.05, antenna_height, roof))
+		root.add_child(_sphere(Vector3(0, height + 0.35 + antenna_height, 0), 0.08, Vector3.ONE, Color(0.9, 0.2, 0.15)))
 	return root
 
 

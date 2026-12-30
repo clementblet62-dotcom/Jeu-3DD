@@ -55,7 +55,7 @@ La catégorie **Commodités** du menu contient **30 éléments de décoration** 
 
 ## Designs détaillés des bâtiments
 
-Tous les bâtiments (hors décorations) ont maintenant des **fenêtres avec cadres blancs**, une **porte avec poignée**, et des **objets liés à leur fonction** : croix d'hôpital, grue de chantier BTP, fumée d'usine, baguettes de boulangerie, poisson de poissonnerie, etc. Les habitations ont des façades denses de style **SimCity**, avec des rangées de fenêtres qui augmentent avec leur niveau.
+Tous les bâtiments (hors décorations) ont maintenant des **fenêtres avec cadres blancs**, une **porte avec poignée**, et des **objets liés à leur fonction** : croix d'hôpital, grue de chantier BTP, fumée d'usine, baguettes de boulangerie, poisson de poissonnerie, etc. Les habitations ont des façades denses de style **SimCity**, avec des rangées de fenêtres qui augmentent avec leur niveau. Les gratte-ciele gagnent aussi des poteaux de façade, des bandes d'étages, des toits techniques et des antennes. Les routes ont des **trottoirs et des marquages**.
 
 ## Interface
 
@@ -108,7 +108,7 @@ Chaque commerce de proximité a son **design 3D unique** selon sa spécialité.
 | 8-9 | Gratte-ciel |
 | 10 | Ville |
 
-- **Gratte-ciele** : le nom indique les étages, de **10 étages au niveau 1** à **50 étages au niveau 10**. La hauteur et le nombre de rangées de fenêtres augmentent avec le niveau.
+- **Gratte-ciele** : le nom indique les étages, de **10 étages au niveau 1** à **50 étages au niveau 10**. Leur hauteur augmente fortement avec le niveau, avec des façades plus détaillées, des toits techniques et des antennes.
 - Les façades style **SimCity** ont des vitres sur plusieurs côtés et plusieurs rangées ; les modèles sont regroupés en **MultiMesh** pour rester légers sur Chromebook.
 - **Impôt des habitants** : toutes les **30 minutes**, chaque habitant rapporte un petit impôt, **collecté à la mairie** (piece doree au-dessus de la mairie, comme pour les commerces).
 
