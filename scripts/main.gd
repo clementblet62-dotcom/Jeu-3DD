@@ -184,6 +184,7 @@ func _ready() -> void:
 	_add_housing_defs()
 	_add_commodite_defs()
 	_setup_sizes()
+	_filter_defs()
 	_setup_environment()
 	_setup_light()
 	_setup_camera()
@@ -469,7 +470,7 @@ func _setup_ui() -> void:
 	var sell_button := _make_tool_button("Vendre", 16)
 	sell_button.pressed.connect(_select_tool.bind("demolish"))
 	cat_grid.add_child(sell_button)
-	for cat in ["service", "services_publics", "habitation", "commodites", "proximite", "commercial", "entreprise", "usine", "gouvernement"]:
+	for cat in CATEGORIES.keys():
 		var button := _make_tool_button(CAT_NAMES[cat], 16)
 		if cat == "services_publics" or cat == "commodites":
 			button.icon = _icon_for(cat)
@@ -605,6 +606,8 @@ func _update_hover(delta: float) -> void:
 
 
 func _select_category(cat: String) -> void:
+	if cat != "explorer" and not CATEGORIES.has(cat):
+		return
 	current_category = cat
 	for child in building_grid.get_children():
 		building_grid.remove_child(child)
@@ -638,7 +641,7 @@ func _select_category(cat: String) -> void:
 
 
 func _refresh_unlocks() -> void:
-	if current_category != "explorer":
+	if current_category != "explorer" and CATEGORIES.has(current_category):
 		_select_category(current_category)
 
 
@@ -861,10 +864,8 @@ func _update_moving_ghost(screen_pos: Vector2) -> void:
 	var b: Dictionary = buildings[moving_from_cell]
 	var def: Dictionary = DEFS[b["type"]]
 	var size: int = def.get("size", 1)
-	var center := build_cell_center(cell)
-	center += Vector3(BUILD_CELL * (size - 1) / 2.0, 0, BUILD_CELL * (size - 1) / 2.0)
-	var h: float = island.terrain_height_at(center.x, center.z)
-	moving_ghost.position = Vector3(center.x, h + 0.04, center.z)
+	var h: float = island.terrain_height_at(hit.x, hit.z)
+	moving_ghost.position = Vector3(hit.x, h + 0.04, hit.z)
 	moving_ghost.rotation.y = deg_to_rad(int(b.get("rotation", 0)))
 	moving_ghost.visible = true
 	moving_to_cell = cell
@@ -2604,6 +2605,8 @@ func load_game() -> void:
 	for entry in parsed.get("buildings", []):
 		var cell := Vector2i(int(entry["x"]), int(entry["y"]))
 		var kind: String = entry["type"]
+		if not DEFS.has(kind):
+			continue
 		var def: Dictionary = DEFS[kind]
 		var lvl := int(entry.get("level", 1))
 		var rotation := int(entry.get("rotation", 0))
@@ -2933,6 +2936,21 @@ func _service_coverage(kind: String) -> float:
 	if req <= 0:
 		return 1.0
 	return minf(1.0, float(_service_built(kind)) / float(req))
+
+
+func _filter_defs() -> void:
+	var keep := ["petite_maison_classique", "commerce", "route", "chemin"]
+	var new_defs := {}
+	for kind in keep:
+		if DEFS.has(kind):
+			new_defs[kind] = DEFS[kind]
+	DEFS.clear()
+	for k in new_defs:
+		DEFS[k] = new_defs[k]
+	CATEGORIES.clear()
+	CATEGORIES["service"] = ["route", "chemin"]
+	CATEGORIES["habitation"] = ["petite_maison_classique"]
+	CATEGORIES["proximite"] = ["commerce"]
 
 
 func _is_road_type(type: String) -> bool:

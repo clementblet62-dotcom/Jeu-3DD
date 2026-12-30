@@ -110,6 +110,14 @@ Chaque batiment productif fabrique de l'argent selon sa periode. Quand un revenu
 
 Quand plusieurs batiments ont de l'argent en attente, un **message jaune** s'affiche en haut de l'ecran pour te rappeler de les collecter.
 
+## Batiments (version simplifiee)
+
+Actuellement, il n'y a que **2 batiments** disponibles pour les reconstruire un par un :
+- **Petite maison classique** (habitation)
+- **Commerce** (proximite)
+
+Les routes et chemins sont toujours disponibles dans la categorie **Services**.
+
 ## Les categories de batiments
 
 | Catégorie | Contenu |
