@@ -1,6 +1,6 @@
 extends Node3D
 
-const CAM_DIST := 184.0
+var cam_dist := 184.0
 const PAN_SPEED := 40.0
 const TAP_MAX_MOVE := 12.0
 const BUILD_CELL := 2.0
@@ -36,6 +36,7 @@ var right_down := false
 var tap_candidate := false
 var moved := 0.0
 var touches: Dictionary = {}
+var pinch_dist := 0.0
 
 
 func _ready() -> void:
@@ -76,7 +77,7 @@ func _setup_camera() -> void:
 
 func _update_camera() -> void:
 	pivot.rotation.y = azimuth
-	camera.position = Vector3(0, CAM_DIST * sin(elevation), CAM_DIST * cos(elevation))
+	camera.position = Vector3(0, cam_dist * sin(elevation), cam_dist * cos(elevation))
 	camera.rotation_degrees = Vector3(-rad_to_deg(elevation), 0, 0)
 
 
@@ -190,7 +191,7 @@ func _ground_forward() -> Vector3:
 func _pan(delta_screen: Vector2) -> void:
 	var fwd := _ground_forward()
 	var right := fwd.cross(Vector3.UP).normalized()
-	var k := 0.15
+	var k := 0.15 * cam_dist / 184.0
 	pivot.position -= right * delta_screen.x * k
 	pivot.position += fwd * delta_screen.y * k
 	_clamp_pivot()
@@ -207,6 +208,11 @@ func _rotate_view(delta: Vector2) -> void:
 	_update_camera()
 
 
+func _zoom(factor: float) -> void:
+	cam_dist = clampf(cam_dist * factor, 40.0, 320.0)
+	_update_camera()
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
@@ -220,6 +226,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			tap_candidate = false
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
 		right_down = event.pressed
+	elif event is InputEventMouseButton and event.pressed and (event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_zoom(0.9)
+		else:
+			_zoom(1.1)
 	elif event is InputEventMouseMotion:
 		if right_down:
 			_pan(event.relative)
@@ -234,18 +245,36 @@ func _unhandled_input(event: InputEvent) -> void:
 			if touches.size() == 1:
 				tap_candidate = true
 				moved = 0.0
+				pinch_dist = 0.0
 			else:
 				tap_candidate = false
+				if touches.size() == 2:
+					var ids := touches.keys()
+					var p1: Vector2 = touches[ids[0]]
+					var p2: Vector2 = touches[ids[1]]
+					pinch_dist = p1.distance_to(p2)
 		else:
 			if touches.size() == 1 and tap_candidate and moved <= TAP_MAX_MOVE:
 				handle_tap(event.position)
 			touches.erase(event.index)
 			tap_candidate = false
+			if touches.size() < 2:
+				pinch_dist = 0.0
 	elif event is InputEventScreenDrag:
 		var delta: Vector2 = event.position - touches.get(event.index, event.position)
 		touches[event.index] = event.position
 		if touches.size() >= 2:
-			_pan(delta * 0.5)
+			var ids := touches.keys()
+			var p1: Vector2 = touches[ids[0]]
+			var p2: Vector2 = touches[ids[1]]
+			var d := p1.distance_to(p2)
+			if pinch_dist <= 0.0:
+				pinch_dist = d
+			elif absf(d - pinch_dist) > 4.0:
+				_zoom(clampf(pinch_dist / d, 0.9, 1.1))
+				pinch_dist = d
+			else:
+				_pan(delta * 0.5)
 		else:
 			moved += delta.length()
 			if moved > TAP_MAX_MOVE:

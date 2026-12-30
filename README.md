@@ -8,6 +8,7 @@ Explore une **ile de 100 x 100 cases** entouree de mer, construis ta ville dessu
 
 - **Glisser du doigt** (ou glisser a la souris avec le bouton gauche) : tourner la vue a **360 degres** autour de l'ile, verticalement pour incliner
 - **Deux doigts** (ou **clic droit maintenu**, ou **fleches du clavier**) : se **deplacer** sur l'ile
+- **Zoom** : **molette de la souris** ou **pincer/ecarteler deux doigts** sur ecran tactile (la vue se rapproche ou s'eloigne)
 - **Toucher brièvement** : agir a l'endroit touche
 
 ## Mode Explorer
