@@ -8,6 +8,10 @@ Explore une **ile de 100 x 100 cases**, construis ta ville, fais produire tes ba
 
 Un **bouton livre en bas a droite de l'ecran** ouvre une **fenetre** avec tous les menus : Services, Habitations, Commerces de proximite, Commercial, Entreprises, Usine et Gouvernement. Choisis une categorie, puis un batiment : la fenetre se referme pour que tu puisses placer immediatement. **Chaque batiment a sa propre icone** dans le menu, qui represente sa fonction (maison, baguette, poisson, croix de pharmacie, etc.). Le bouton **Fermer** ferme la fenetre sans changer de mode.
 
+## Interface
+
+En haut de l'écran, des **cadres** affichent en permanence : **Habitants** (population / capacité), **Argent** (avec les revenus en attente), **Bonheur** (en %) et **Niveau** (avec l'XP).
+
 ## Commandes
 
 - **Glisser du doigt** (ou glisser a la souris avec le bouton gauche) : tourner la vue a **360 degres**

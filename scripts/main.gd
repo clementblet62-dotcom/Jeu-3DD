@@ -55,7 +55,12 @@ var DEFS := {
 var island
 var pivot: Node3D
 var camera: Camera3D
-var stats_label: Label
+var habitants_value: Label
+var argent_value: Label
+var pending_value: Label
+var bonheur_value: Label
+var niveau_value: Label
+var xp_value: Label
 var info_label: Label
 var message_label: Label
 var selected_label: Label
@@ -138,16 +143,37 @@ func _setup_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 
-	stats_label = _make_label(24)
-	stats_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	stats_label.offset_top = 8
-	stats_label.offset_bottom = 72
-	layer.add_child(stats_label)
+	var top_bar := HBoxContainer.new()
+	top_bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	top_bar.offset_top = 8
+	top_bar.offset_bottom = 96
+	top_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	top_bar.add_theme_constant_override("separation", 8)
+	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(top_bar)
+
+	var cadre_hab := _make_cadre("Habitants", false)
+	top_bar.add_child(cadre_hab["panel"])
+	habitants_value = cadre_hab["value"]
+
+	var cadre_argent := _make_cadre("Argent", true)
+	top_bar.add_child(cadre_argent["panel"])
+	argent_value = cadre_argent["value"]
+	pending_value = cadre_argent["small"]
+
+	var cadre_bonheur := _make_cadre("Bonheur", false)
+	top_bar.add_child(cadre_bonheur["panel"])
+	bonheur_value = cadre_bonheur["value"]
+
+	var cadre_niveau := _make_cadre("Niveau", true)
+	top_bar.add_child(cadre_niveau["panel"])
+	niveau_value = cadre_niveau["value"]
+	xp_value = cadre_niveau["small"]
 
 	info_label = _make_label(22)
 	info_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	info_label.offset_top = 76
-	info_label.offset_bottom = 104
+	info_label.offset_top = 100
+	info_label.offset_bottom = 128
 	layer.add_child(info_label)
 
 	message_label = _make_label(22)
@@ -221,6 +247,24 @@ func _setup_ui() -> void:
 	book_button.pressed.connect(_toggle_menu.bind(true))
 	layer.add_child(book_button)
 	_select_category("service")
+
+
+func _make_cadre(title: String, with_small: bool) -> Dictionary:
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 2)
+	panel.add_child(vbox)
+	var title_label := _make_label(18)
+	title_label.text = title
+	vbox.add_child(title_label)
+	var value_label := _make_label(26)
+	vbox.add_child(value_label)
+	var small_label: Label = null
+	if with_small:
+		small_label = _make_label(16)
+		vbox.add_child(small_label)
+	return {"panel": panel, "value": value_label, "small": small_label}
 
 
 func _make_tool_button(text: String, font_size: int) -> Button:
@@ -647,9 +691,12 @@ func _update_stats() -> void:
 	var total_pending := 0
 	for cell in buildings:
 		total_pending += buildings[cell]["pending"]
-	stats_label.text = "Niveau %d/%d  XP : %s  Argent : %d  En attente : %d\nPopulation : %d (max %d)  Bonheur : %d %%" % [
-		level, MAX_LEVEL, xp_text, argent, total_pending, population, _capacity(), bonheur
-	]
+	habitants_value.text = "%d / %d" % [population, _capacity()]
+	argent_value.text = "%d" % argent
+	pending_value.text = "En attente : %d" % total_pending
+	bonheur_value.text = "%d %%" % bonheur
+	niveau_value.text = "%d / %d" % [level, MAX_LEVEL]
+	xp_value.text = "XP : %s" % xp_text
 	info_label.text = "Arbres : %d   Roches : %d" % [island.alive_trees(), island.alive_rocks()]
 
 
