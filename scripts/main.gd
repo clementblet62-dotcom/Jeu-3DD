@@ -85,6 +85,10 @@ var info_label: Label
 var message_label: Label
 var notification_label: Label
 var selected_label: Label
+var message_timer := 0.0
+var selected_timer := 0.0
+var notification_shown_count := -1
+var notification_hide_timer := 0.0
 var building_grid: GridContainer
 var menu_panel: PanelContainer
 var book_button: Button
@@ -623,7 +627,7 @@ func _select_category(cat: String) -> void:
 			button.text = "%s niv.%d" % [def["name"], def["unlock"]]
 		button.pressed.connect(_select_tool.bind(kind))
 		building_grid.add_child(button)
-	selected_label.text = "Catégorie : %s - choisis un bâtiment" % CAT_NAMES[cat]
+	_set_selected("Catégorie : %s - choisis un bâtiment" % CAT_NAMES[cat])
 
 
 func _refresh_unlocks() -> void:
@@ -637,12 +641,12 @@ func _select_tool(kind: String) -> void:
 	build_rotation_manual = false
 	if kind == "explorer":
 		mode = "explorer"
-		selected_label.text = "Mode : Explorer - touche un arbre ou une roche"
+		_set_selected("Mode : Explorer - touche un arbre ou une roche")
 		_update_road_controls()
 		return
 	if kind == "demolish":
 		mode = "demolish"
-		selected_label.text = "Mode : Vendre - touche un batiment (50% rembourse)"
+		_set_selected("Mode : Vendre - touche un batiment (50% rembourse)")
 		_toggle_menu(false)
 		_update_road_controls()
 		return
@@ -654,7 +658,7 @@ func _select_tool(kind: String) -> void:
 	var cost_text := "gratuit"
 	if int(DEFS[kind]["cost"]) > 0:
 		cost_text = str(DEFS[kind]["cost"])
-	selected_label.text = "Construction : %s (%s)" % [DEFS[kind]["name"], cost_text]
+	_set_selected("Construction : %s (%s)" % [DEFS[kind]["name"], cost_text])
 	if rotation_button != null:
 		rotation_button.text = "Rotation : 0°"
 	_toggle_menu(false)
@@ -812,7 +816,7 @@ func _begin_item_move(cell: Vector2i) -> void:
 	_set_ghost_material(moving_ghost)
 	add_child(moving_ghost)
 	original.visible = false
-	selected_label.text = "Glisse pour deplacer - relache pour poser"
+	_set_selected("Glisse pour deplacer - relache pour poser")
 	_update_item_action_controls()
 
 
@@ -910,7 +914,7 @@ func _cancel_item_move() -> void:
 	moving_from_cell = Vector2i(-1, -1)
 	moving_to_cell = Vector2i(-1, -1)
 	moving_valid = false
-	selected_label.text = "Objet selectionne"
+	_set_selected("Objet selectionne")
 	_update_item_action_controls()
 
 
@@ -960,7 +964,7 @@ func _return_to_base() -> void:
 		info_panel.visible = false
 	if menu_panel != null:
 		menu_panel.visible = false
-	selected_label.text = "Mode Explorer"
+	_set_selected("Mode Explorer")
 	_update_road_controls()
 	_update_stats()
 
@@ -1004,7 +1008,7 @@ func _on_long_press(screen_pos: Vector2) -> void:
 		if is_route or is_deco:
 			action_cell = Vector2i(-1, -1)
 			pan_after_press = true
-			selected_label.text = "Deplacement de la vue"
+			_set_selected("Deplacement de la vue")
 			_update_item_action_controls()
 			return
 		action_cell = cell
@@ -1012,14 +1016,14 @@ func _on_long_press(screen_pos: Vector2) -> void:
 	else:
 		action_cell = Vector2i(-1, -1)
 		pan_after_press = true
-		selected_label.text = "Deplacement de la vue"
+		_set_selected("Deplacement de la vue")
 		_update_item_action_controls()
 
 
 func _release_long_press(screen_pos: Vector2) -> void:
 	if moving_ghost != null:
 		_update_moving_ghost(screen_pos)
-		selected_label.text = "Double-clic pour poser - X pour annuler"
+		_set_selected("Double-clic pour poser - X pour annuler")
 	pan_after_press = false
 	long_press_done = false
 	press_active = false
@@ -1031,7 +1035,7 @@ func _finish_placement() -> void:
 	build_rotation_manual = false
 	if rotation_button != null:
 		rotation_button.text = "Rotation : 0°"
-	selected_label.text = "%s sélectionnée - touche pour en poser une autre" % DEFS[mode]["name"]
+	_set_selected("%s sélectionnée - touche pour en poser une autre" % DEFS[mode]["name"])
 	_update_road_controls()
 
 
@@ -1085,7 +1089,7 @@ func _process(delta: float) -> void:
 				long_press_done = true
 				pan_after_press = true
 				_clear_ghost()
-				selected_label.text = "Deplacement de la vue"
+				_set_selected("Deplacement de la vue")
 		var hold_threshold := 3.0
 		if hover_cell == press_target_cell and press_target_cell.x >= 0:
 			hold_threshold = 0.8
@@ -1094,6 +1098,15 @@ func _process(delta: float) -> void:
 			_on_long_press(press_start)
 	_update_hover(delta)
 	_update_traffic(delta)
+	message_timer += delta
+	if message_timer >= 4.0 and message_label != null and message_label.visible:
+		message_label.visible = false
+	selected_timer += delta
+	if selected_timer >= 6.0 and selected_label != null and selected_label.visible:
+		selected_label.visible = false
+	notification_hide_timer += delta
+	if notification_hide_timer >= 5.0 and notification_label != null and notification_label.visible:
+		notification_label.visible = false
 	objective_timer += delta
 	if objective_timer >= 1.0:
 		objective_timer = 0.0
@@ -1656,9 +1669,17 @@ func _spawn_car() -> void:
 
 
 func _spawn_pedestrian() -> void:
+	var has_housing := false
+	for cell in buildings:
+		if DEFS[buildings[cell]["type"]]["cat"] == "habitation":
+			has_housing = true
+			break
+	if not has_housing:
+		return
+	var half := MAP_CELLS * BUILD_CELL / 2.0 - 10.0
 	for attempt in range(10):
-		var x := rng.randf_range(-48.0, 48.0)
-		var z := rng.randf_range(-48.0, 48.0)
+		var x := rng.randf_range(-half, half)
+		var z := rng.randf_range(-half, half)
 		var h: float = island.terrain_height_at(x, z)
 		if h >= 1.0:
 			var angle := rng.randf_range(0.0, TAU)
@@ -1782,7 +1803,8 @@ func _update_car(agent: Dictionary, delta: float, index: int, to_remove: Array) 
 func _update_pedestrian(agent: Dictionary, delta: float) -> void:
 	var new_pos: Vector3 = agent["pos"] + agent["dir"] * agent["speed"] * delta
 	var h: float = island.terrain_height_at(new_pos.x, new_pos.z)
-	if h < 1.0 or absf(new_pos.x) > 49.0 or absf(new_pos.z) > 49.0:
+	var half := MAP_CELLS * BUILD_CELL / 2.0 - 5.0
+	if h < 1.0 or absf(new_pos.x) > half or absf(new_pos.z) > half:
 		var angle := rng.randf_range(0.0, TAU)
 		agent["dir"] = Vector3(cos(angle), 0, sin(angle))
 		return
@@ -1821,7 +1843,7 @@ func _enter_road_edit_mode(start_cell: Vector2i) -> void:
 		cancel_road_button.visible = false
 	if rotation_button != null:
 		rotation_button.visible = false
-	selected_label.text = "Mode routes : touche pour selectionner, X pour vendre, fleche pour tourner"
+	_set_selected("Mode routes : touche pour selectionner, X pour vendre, fleche pour tourner")
 	_update_road_edit_visuals()
 
 
@@ -1838,7 +1860,7 @@ func _exit_road_edit_mode() -> void:
 	rotate_item_button.visible = false
 	if cancel_road_button != null:
 		cancel_road_button.visible = false
-	selected_label.text = "Mode Explorer"
+	_set_selected("Mode Explorer")
 	_update_road_controls()
 
 
@@ -1916,7 +1938,7 @@ func _cancel_road_mode() -> void:
 	mode = "explorer"
 	build_rotation = 0
 	build_rotation_manual = false
-	selected_label.text = "Mode Explorer - pose annulee"
+	_set_selected("Mode Explorer - pose annulee")
 	_update_road_controls()
 
 
@@ -2033,6 +2055,14 @@ func _update_stats() -> void:
 
 func _message(text: String) -> void:
 	message_label.text = text
+	message_label.visible = true
+	message_timer = 0.0
+
+
+func _set_selected(text: String) -> void:
+	selected_label.text = text
+	selected_label.visible = true
+	selected_timer = 0.0
 
 
 func _update_notification() -> void:
@@ -2046,9 +2076,13 @@ func _update_notification() -> void:
 			pending_count += 1
 			pending_total += b["pending"]
 	if pending_count > 0:
-		notification_label.text = "%d batiment(s) avec %d $ a recoverer ! Va leur dire bonjour !" % [pending_count, pending_total]
-		notification_label.visible = true
+		if pending_count != notification_shown_count:
+			notification_shown_count = pending_count
+			notification_label.text = "%d batiment(s) avec %d $ a recoverer ! Va leur dire bonjour !" % [pending_count, pending_total]
+			notification_label.visible = true
+			notification_hide_timer = 0.0
 	else:
+		notification_shown_count = -1
 		notification_label.visible = false
 
 
@@ -2853,7 +2887,7 @@ func _setup_sizes() -> void:
 	for kind in DEFS:
 		var def: Dictionary = DEFS[kind]
 		if kind == "route":
-			def["size"] = 2
+			def["size"] = 1
 		elif kind == "chemin":
 			def["size"] = 1
 		elif def["cat"] == "commodites":

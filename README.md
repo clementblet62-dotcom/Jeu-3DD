@@ -163,6 +163,17 @@ Chaque commerce de proximité a son **design 3D unique** selon sa spécialité.
 - **Pas d'empilement** : tu ne peux pas poser un objet sur une case deja occupee. Le fantome devient **rouge** quand la position est invalide.
 - **Après une vente** : le jeu retourne automatiquement à l'**écran de base** (mode Explorer, panneaux fermés).
 
+## Messages et notifications
+
+- Les **messages** en bas de l'écran disparaissent automatiquement après **4 secondes**.
+- La **notification jaune** (revenus à collecter) disparaît après **5 secondes** et ne réapparaît que quand le nombre de bâtiments en attente change.
+- Le **texte du mode** (Explorer, Construction...) disparaît après **6 secondes**.
+
+## Trafic
+
+- Les **personnages** (piétons) n'apparaissent que si tu as au moins **une habitation** construite.
+- Les **voitures** circulent sur les routes et chemins.
+
 ## Paramètres
 
 - Le bouton **Paramètres** est en bas du menu (livre en bas a droite).

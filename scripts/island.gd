@@ -1,6 +1,6 @@
 extends Node3D
 
-const GRID := 100
+const GRID := 500
 const CELL := 1.0
 const SEA_LEVEL := 0.2
 const TREE_TARGET := 12
