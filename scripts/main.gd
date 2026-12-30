@@ -33,7 +33,7 @@ const COMMODITE_GROUPS := {
 	"parc": {"label": "Parc", "size": 2, "cost": 50, "happy": 15, "xp": 5, "keys": ["fleuri", "zen", "japonais", "aventure", "aquatique", "romantique", "sportif", "ecologique", "medieval", "futuriste"], "names": ["Fleuri", "Zen", "Japonais", "Aventure", "Aquatique", "Romantique", "Sportif", "Écologique", "Médiéval", "Futuriste"]}
 }
 var CATEGORIES := {
-	"service": ["route", "parc"],
+	"service": ["route", "chemin", "parc"],
 	"services_publics": ["ecole", "college", "universite", "commissariat", "pompiers", "hopital", "eau", "electricite", "assainissement"],
 	"proximite": ["commerce", "epicerie", "boulangerie", "poissonnerie", "boucherie", "bar", "restaurant", "pharmacie"],
 	"commercial": ["centre_commercial"],
@@ -43,6 +43,7 @@ var CATEGORIES := {
 }
 var DEFS := {
 	"route": {"name": "Route", "cat": "service", "cost": 0, "xp": 5, "unlock": 1, "time": 0.0, "income": 0, "random": false},
+	"chemin": {"name": "Chemin", "cat": "service", "cost": 0, "xp": 3, "unlock": 1, "time": 0.0, "income": 0, "random": false},
 	"parc": {"name": "Parc", "cat": "service", "cost": 30, "xp": 10, "unlock": 2, "time": 0.0, "income": 0, "random": false},
 	"ecole": {"name": "École", "cat": "services_publics", "cost": 120, "xp": 25, "unlock": 5, "time": 0.0, "income": 0, "random": false},
 	"hopital": {"name": "Hôpital", "cat": "services_publics", "cost": 200, "xp": 30, "unlock": 10, "time": 0.0, "income": 0, "random": false},
@@ -551,7 +552,7 @@ func _update_hover(delta: float) -> void:
 				hover_panel.visible = false
 				return
 			var b: Dictionary = buildings[hover_cell]
-			if b["type"] == "route":
+			if _is_road_type(b["type"]):
 				hover_panel.visible = false
 				return
 			hover_label.text = building_display_name(b["type"], int(b["level"]))
@@ -673,20 +674,20 @@ func _update_ghost(screen_pos: Vector2) -> void:
 	var cell := world_to_build_cell(hit)
 	var ghost_shape := ""
 	var ghost_rotation := build_rotation
-	if mode == "route":
+	if _is_road_type(mode):
 		ghost_shape = _road_shape_for_cell(cell)
 		if build_rotation_manual:
 			ghost_rotation = build_rotation
 		else:
 			ghost_rotation = _road_rotation_for_shape(cell, ghost_shape, build_rotation)
-	if ghost_node == null or str(ghost_node.get_meta("kind", "")) != mode or (mode == "route" and (str(ghost_node.get_meta("road_shape", "")) != ghost_shape or int(ghost_node.get_meta("rotation", -999)) != ghost_rotation)):
+	if ghost_node == null or str(ghost_node.get_meta("kind", "")) != mode or ( _is_road_type(mode) and (str(ghost_node.get_meta("road_shape", "")) != ghost_shape or int(ghost_node.get_meta("rotation", -999)) != ghost_rotation)):
 		_clear_ghost()
-		if mode == "route":
-			ghost_node = city_graphics.make_route_shape(ghost_shape)
+		if _is_road_type(mode):
+			ghost_node = city_graphics.make_route_shape(ghost_shape, mode)
 		else:
 			ghost_node = make_building(mode)
 		ghost_node.set_meta("kind", mode)
-		if mode == "route":
+		if _is_road_type(mode):
 			ghost_node.set_meta("road_shape", ghost_shape)
 			ghost_node.set_meta("rotation", ghost_rotation)
 		_set_ghost_material(ghost_node)
@@ -705,7 +706,7 @@ func _update_ghost(screen_pos: Vector2) -> void:
 		var h: float = island.terrain_height_at(center.x, center.z)
 		if h < 1.0:
 			valid = false
-	if gsize > 1 and mode != "route":
+	if gsize > 1 and not _is_road_type(mode):
 		ghost_node.scale = Vector3.ONE * _size_scale(gsize)
 	if valid != ghost_node.get_meta("valid", true):
 		ghost_node.set_meta("valid", valid)
@@ -863,7 +864,7 @@ func _commit_item_move() -> void:
 	moving_to_cell = Vector2i(-1, -1)
 	moving_valid = false
 	action_cell = new_cell
-	if b["type"] == "route":
+	if _is_road_type(b["type"]):
 		_refresh_road_network()
 	_clear_item_actions()
 	_update_stats()
@@ -946,7 +947,7 @@ func _rotate_action_item() -> void:
 	b["node"].rotation.y = deg_to_rad(rotation)
 	if moving_ghost != null:
 		moving_ghost.rotation.y = deg_to_rad(rotation)
-	if b["type"] == "route":
+	if _is_road_type(b["type"]):
 		b["auto_rotation"] = false
 		if moving_ghost == null:
 			_refresh_road_network()
@@ -968,7 +969,7 @@ func _on_long_press(screen_pos: Vector2) -> void:
 	if cell != null:
 		var b: Dictionary = buildings[cell]
 		var def: Dictionary = DEFS[b["type"]]
-		var is_route: bool = b["type"] == "route"
+		var is_route: bool = _is_road_type(b["type"])
 		var is_deco: bool = def["cat"] == "commodites"
 		if is_route or is_deco:
 			action_cell = Vector2i(-1, -1)
@@ -1044,7 +1045,7 @@ func _process(delta: float) -> void:
 			if long_cell != null:
 				var lb: Dictionary = buildings[long_cell]
 				var ldef: Dictionary = DEFS[lb["type"]]
-				if lb["type"] == "route" or ldef["cat"] == "commodites":
+				if _is_road_type(lb["type"]) or ldef["cat"] == "commodites":
 					press_target_cell = Vector2i(-1, -1)
 				else:
 					press_target_cell = long_cell
@@ -1371,7 +1372,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func handle_tap(screen_pos: Vector2) -> void:
 	if road_edit_mode:
 		var road_cell = _building_at_screen(screen_pos)
-		if road_cell != null and buildings[road_cell]["type"] == "route" and road_edit_cells.has(road_cell):
+		if road_cell != null and _is_road_type(buildings[road_cell]["type"]) and road_edit_cells.has(road_cell):
 			if road_edit_selected.has(road_cell):
 				road_edit_selected.erase(road_cell)
 			else:
@@ -1410,7 +1411,7 @@ func handle_tap(screen_pos: Vector2) -> void:
 	var info_cell_tapped = _building_at_screen(screen_pos)
 	if info_cell_tapped != null:
 		var b: Dictionary = buildings[info_cell_tapped]
-		if b["type"] == "route":
+		if _is_road_type(b["type"]):
 			var now_route := Time.get_ticks_msec() / 1000.0
 			if info_cell_tapped == last_tap_cell and now_route - last_tap_time < 0.5:
 				_enter_road_edit_mode(info_cell_tapped)
@@ -1461,7 +1462,7 @@ func _road_neighbors(cell: Vector2i) -> Dictionary:
 	for direction in directions:
 		var offset: Vector2i = directions[direction]
 		var neighbor := cell + offset
-		if buildings.has(neighbor) and buildings[neighbor]["type"] == "route":
+		if buildings.has(neighbor) and _is_road_type(buildings[neighbor]["type"]):
 			result[direction] = true
 	return result
 
@@ -1529,7 +1530,7 @@ func _road_rotation_for_shape(cell: Vector2i, shape: String, current: int) -> in
 
 func _refresh_road_network() -> void:
 	for cell in buildings.keys():
-		if buildings[cell]["type"] != "route":
+		if not _is_road_type(buildings[cell]["type"]):
 			continue
 		var b: Dictionary = buildings[cell]
 		var shape := _road_shape_for_cell(cell)
@@ -1539,7 +1540,7 @@ func _refresh_road_network() -> void:
 			b["rotation"] = rotation
 		b["shape"] = shape
 		var old_node: Node3D = b["node"]
-		var new_node := city_graphics.make_route_shape(shape)
+		var new_node := city_graphics.make_route_shape(shape, buildings[cell]["type"])
 		new_node.position = old_node.position
 		new_node.rotation.y = deg_to_rad(rotation)
 		new_node.scale = old_node.scale
@@ -1558,7 +1559,7 @@ func _find_connected_roads(start_cell: Vector2i) -> Dictionary:
 		var cell: Vector2i = to_visit.pop_back()
 		if result.has(cell):
 			continue
-		if not buildings.has(cell) or buildings[cell]["type"] != "route":
+		if not buildings.has(cell) or not _is_road_type(buildings[cell]["type"]):
 			continue
 		result[cell] = true
 		for dir in ["N", "E", "S", "W"]:
@@ -1569,7 +1570,7 @@ func _find_connected_roads(start_cell: Vector2i) -> Dictionary:
 				"S": offset = Vector2i(0, 1)
 				"W": offset = Vector2i(-1, 0)
 			var neighbor := cell + offset
-			if buildings.has(neighbor) and buildings[neighbor]["type"] == "route" and not result.has(neighbor):
+			if buildings.has(neighbor) and _is_road_type(buildings[neighbor]["type"]) and not result.has(neighbor):
 				to_visit.append(neighbor)
 	return result
 
@@ -1587,7 +1588,7 @@ func _spawn_traffic_agent() -> void:
 func _spawn_car() -> void:
 	var road_cells: Array = []
 	for cell in buildings:
-		if buildings[cell]["type"] == "route":
+		if _is_road_type(buildings[cell]["type"]):
 			road_cells.append(cell)
 	if road_cells.is_empty():
 		return
@@ -1845,7 +1846,7 @@ func _sell_selected_roads() -> void:
 		return
 	var count := 0
 	for cell in road_edit_selected.keys():
-		if buildings.has(cell) and buildings[cell]["type"] == "route":
+		if buildings.has(cell) and _is_road_type(buildings[cell]["type"]):
 			_sell_building(cell)
 			road_edit_cells.erase(cell)
 			count += 1
@@ -1864,7 +1865,7 @@ func _rotate_selected_roads() -> void:
 		_message("Selectionne des routes d'abord !")
 		return
 	for cell in road_edit_selected.keys():
-		if buildings.has(cell) and buildings[cell]["type"] == "route":
+		if buildings.has(cell) and _is_road_type(buildings[cell]["type"]):
 			var b: Dictionary = buildings[cell]
 			b["rotation"] = (int(b.get("rotation", 0)) + 90) % 360
 			b["auto_rotation"] = false
@@ -1936,14 +1937,14 @@ func _place_building(screen_pos: Vector2) -> void:
 	var node := make_building(mode)
 	node.position = Vector3(center.x, h, center.z)
 	node.rotation.y = deg_to_rad(build_rotation)
-	if size > 1 and mode != "route":
+	if size > 1 and not _is_road_type(mode):
 		var scale_factor := _size_scale(size)
 		node.scale = Vector3.ONE * scale_factor
 	add_child(node)
 	for c in cells:
 		occupied[c] = true
 	buildings[cell] = {"type": mode, "node": node, "progress": 0.0, "pending": 0, "coin": null, "level": 1, "rotation": build_rotation}
-	if mode == "route":
+	if _is_road_type(mode):
 		buildings[cell]["auto_rotation"] = not build_rotation_manual
 		buildings[cell]["shape"] = "straight"
 		_refresh_road_network()
@@ -2293,6 +2294,9 @@ func _icon_for(kind: String) -> ImageTexture:
 				_icon_rect(img, 8, 24, 6, 2, Color(0.95, 0.95, 0.95))
 				_icon_rect(img, 20, 24, 6, 2, Color(0.95, 0.95, 0.95))
 				_icon_rect(img, 32, 24, 6, 2, Color(0.95, 0.95, 0.95))
+			"chemin":
+				_icon_rect(img, 4, 20, 40, 10, Color(0.55, 0.42, 0.28))
+				_icon_rect(img, 8, 22, 32, 6, Color(0.62, 0.48, 0.32))
 			"parc":
 				_icon_rect(img, 22, 26, 4, 14, Color(0.45, 0.3, 0.15))
 				_icon_circle(img, 24, 18, 12, Color(0.2, 0.55, 0.2))
@@ -2455,7 +2459,7 @@ func load_game() -> void:
 		node.position = Vector3(center.x, h, center.z)
 		node.rotation.y = deg_to_rad(rotation)
 		var scale_factor := 1.0
-		if size > 1 and kind != "route":
+		if size > 1 and not _is_road_type(kind):
 			scale_factor = _size_scale(size)
 		if lvl > 1 and def["cat"] != "habitation":
 			scale_factor *= 1.0 + (lvl - 1) * 0.08
@@ -2625,7 +2629,7 @@ func _open_building_info(cell: Vector2i) -> void:
 		_open_public_services_info()
 		return
 	info_rotate_button.visible = true
-	info_move_button.visible = b["type"] != "route"
+	info_move_button.visible = not _is_road_type(b["type"])
 	info_title.text = building_display_name(b["type"], int(b["level"]))
 	info_level.visible = true
 	info_cost.visible = true
@@ -2702,7 +2706,7 @@ func _on_info_rotate_pressed() -> void:
 	var b: Dictionary = buildings[info_cell]
 	var rotation := (int(b.get("rotation", 0)) + 90) % 360
 	b["rotation"] = rotation
-	if b["type"] == "route":
+	if _is_road_type(b["type"]):
 		b["auto_rotation"] = false
 		_refresh_road_network()
 	else:
@@ -2750,11 +2754,17 @@ func _service_coverage(kind: String) -> float:
 	return minf(1.0, float(_service_built(kind)) / float(req))
 
 
+func _is_road_type(type: String) -> bool:
+	return type == "route" or type == "chemin"
+
+
 func _setup_sizes() -> void:
 	for kind in DEFS:
 		var def: Dictionary = DEFS[kind]
 		if kind == "route":
 			def["size"] = 2
+		elif kind == "chemin":
+			def["size"] = 1
 		elif def["cat"] == "commodites":
 			var current: int = int(def.get("size", 1))
 			def["size"] = mini(current + 1, 4)

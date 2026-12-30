@@ -11,6 +11,8 @@ func make_building(kind: String, def: Dictionary, building_level: int = 1, dims:
 		return make_commodite(def)
 	if kind == "route":
 		return make_route()
+	if kind == "chemin":
+		return make_route_shape("straight", "chemin")
 	if kind == "parc":
 		return make_park_service()
 	if cat == "proximite":
@@ -468,7 +470,15 @@ func make_route() -> Node3D:
 	return make_route_shape("straight")
 
 
-func make_route_shape(shape: String) -> Node3D:
+func make_route_shape(shape: String, kind: String = "route") -> Node3D:
+	if kind == "chemin":
+		match shape:
+			"curve":
+				return _make_chemin_curve()
+			"intersection":
+				return _make_chemin_intersection()
+			_:
+				return _make_chemin_straight()
 	match shape:
 		"curve":
 			return _make_route_curve()
@@ -476,6 +486,33 @@ func make_route_shape(shape: String) -> Node3D:
 			return _make_route_intersection()
 		_:
 			return _make_route_straight()
+
+
+func _make_chemin_straight() -> Node3D:
+	var root := Node3D.new()
+	root.add_child(_box(Vector3(BUILD_CELL, 0.06, BUILD_CELL), Vector3(0, 0.03, 0), Color(0.55, 0.42, 0.28)))
+	root.add_child(_box(Vector3(BUILD_CELL * 0.7, 0.02, BUILD_CELL * 0.7), Vector3(0, 0.07, 0), Color(0.62, 0.48, 0.32)))
+	return root
+
+
+func _make_chemin_curve() -> Node3D:
+	var root := Node3D.new()
+	for i in range(12):
+		var a0 := deg_to_rad(-90.0 - float(i) * 7.5)
+		var a1 := deg_to_rad(-90.0 - float(i + 1) * 7.5)
+		var p0 := Vector3(1.0 + cos(a0), 0, 1.0 + sin(a0))
+		var p1 := Vector3(1.0 + cos(a1), 0, 1.0 + sin(a1))
+		_route_segment(root, p0, p1, 1.6, 0.06, 0.03, Color(0.55, 0.42, 0.28))
+		_route_segment(root, p0, p1, 1.2, 0.02, 0.07, Color(0.62, 0.48, 0.32))
+	root.add_child(_box(Vector3(1.6, 0.06, 1.6), Vector3(0.8, 0.03, 0.8), Color(0.55, 0.42, 0.28)))
+	return root
+
+
+func _make_chemin_intersection() -> Node3D:
+	var root := Node3D.new()
+	root.add_child(_box(Vector3(BUILD_CELL, 0.06, BUILD_CELL), Vector3(0, 0.03, 0), Color(0.55, 0.42, 0.28)))
+	root.add_child(_box(Vector3(BUILD_CELL * 0.7, 0.02, BUILD_CELL * 0.7), Vector3(0, 0.07, 0), Color(0.62, 0.48, 0.32)))
+	return root
 
 
 func _make_route_straight() -> Node3D:
