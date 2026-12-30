@@ -28,8 +28,8 @@ Selon le **nombre d'habitants**, la ville a besoin d'un certain nombre de chaque
 
 | Service | Habitants desservis par bâtiment |
 |---|---|
-| Pompiers | 40 |
-| Police (commissariat) | 50 |
+| Pompiers | 100 |
+| Police (commissariat) | 150 |
 | Eau (station d'eau) | 50 |
 | Électricité (centrale) | 60 |
 | Assainissement | 50 |
