@@ -705,7 +705,7 @@ func _update_ghost(screen_pos: Vector2) -> void:
 		var h: float = island.terrain_height_at(center.x, center.z)
 		if h < 1.0:
 			valid = false
-	if gsize > 1 and mode != "route" and def["cat"] != "commodites":
+	if gsize > 1 and mode != "route":
 		ghost_node.scale = Vector3.ONE * _size_scale(gsize)
 	if valid != ghost_node.get_meta("valid", true):
 		ghost_node.set_meta("valid", valid)
@@ -742,13 +742,7 @@ func _building_cells(cell: Vector2i, def: Dictionary) -> Array:
 
 
 func _size_scale(size: int) -> float:
-	if size <= 1:
-		return 1.0
-	if size == 2:
-		return 2.0
-	if size == 3:
-		return 3.0
-	return 2.0
+	return float(size)
 
 
 func _update_item_action_controls() -> void:
@@ -1942,7 +1936,7 @@ func _place_building(screen_pos: Vector2) -> void:
 	var node := make_building(mode)
 	node.position = Vector3(center.x, h, center.z)
 	node.rotation.y = deg_to_rad(build_rotation)
-	if size > 1 and mode != "route" and def["cat"] != "commodites":
+	if size > 1 and mode != "route":
 		var scale_factor := _size_scale(size)
 		node.scale = Vector3.ONE * scale_factor
 	add_child(node)
@@ -2461,7 +2455,7 @@ func load_game() -> void:
 		node.position = Vector3(center.x, h, center.z)
 		node.rotation.y = deg_to_rad(rotation)
 		var scale_factor := 1.0
-		if size > 1 and kind != "route" and def["cat"] != "commodites":
+		if size > 1 and kind != "route":
 			scale_factor = _size_scale(size)
 		if lvl > 1 and def["cat"] != "habitation":
 			scale_factor *= 1.0 + (lvl - 1) * 0.08
@@ -2760,16 +2754,16 @@ func _setup_sizes() -> void:
 	for kind in DEFS:
 		var def: Dictionary = DEFS[kind]
 		if kind == "route":
-			def["size"] = 1
-		elif def["cat"] == "commodites":
-			if not def.has("size"):
-				def["size"] = 1
-		elif kind == "parc":
 			def["size"] = 2
+		elif def["cat"] == "commodites":
+			var current: int = int(def.get("size", 1))
+			def["size"] = mini(current + 1, 4)
+		elif kind == "parc":
+			def["size"] = 3
 		elif kind == "centre_commercial":
 			def["size"] = 4
 		else:
-			def["size"] = 3
+			def["size"] = 4
 
 
 func _add_commodite_defs() -> void:

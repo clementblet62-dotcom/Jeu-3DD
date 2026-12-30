@@ -157,7 +157,7 @@ Chaque commerce de proximité a son **design 3D unique** selon sa spécialité.
 - Choisis une **catégorie**, puis un **batiment**, puis touche une case d'**herbe libre**.
 - Tu commences avec **500** d'argent.
 - Les habitants **arrivent** si le bonheur est d'au moins 50 ; s'il passe sous 40, des habitants **partent**.
-- **Taille des batiments** : les batiments occupent **3x3 cases** (le centre commercial **4x4**). Les decorations (arbres, rochers, fontaines, parcs) et les routes gardent leur taille d'origine.
+- **Taille des objets** : les **routes** occupent **2x2 cases**, les **decorations** (arbres, rochers, fontaines) **2x2**, les **parcs** **3x3**, et les **batiments** **4x4** (le centre commercial aussi **4x4**).
 - **Pas d'empilement** : tu ne peux pas poser un objet sur une case deja occupee. Le fantome devient **rouge** quand la position est invalide.
 - **Après une vente** : le jeu retourne automatiquement à l'**écran de base** (mode Explorer, panneaux fermés).
 
