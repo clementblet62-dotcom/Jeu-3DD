@@ -3,8 +3,8 @@ extends Node3D
 const GRID := 100
 const CELL := 1.0
 const SEA_LEVEL := 0.2
-const TREE_TARGET := 150
-const ROCK_TARGET := 80
+const TREE_TARGET := 12
+const ROCK_TARGET := 0
 
 var heights: PackedFloat32Array = PackedFloat32Array()
 var terrain: MeshInstance3D
@@ -46,10 +46,10 @@ func _height_at(i: int, j: int) -> float:
 	var x := i - GRID / 2.0
 	var z := j - GRID / 2.0
 	var dist := Vector2(x, z).length() / (GRID / 2.0)
-	var falloff := clampf(1.0 - dist, 0.0, 1.0)
-	var n := noise.get_noise_2d(x, z)
-	var d := detail.get_noise_2d(x, z)
-	return falloff * 10.0 - 3.0 + (n * 3.0 + d * 1.0) * falloff
+	var coast := noise.get_noise_2d(x, z) * 0.08 + detail.get_noise_2d(x, z) * 0.02
+	var d := dist + coast
+	var land := clampf((1.0 - d) / 0.18, 0.0, 1.0)
+	return land * 1.8 - 0.3
 
 
 func _normal_at(i: int, j: int) -> Vector3:
@@ -138,7 +138,7 @@ func _place_nature() -> void:
 		var i := rng.randi_range(2, GRID - 2)
 		var j := rng.randi_range(2, GRID - 2)
 		var h := heights[_idx(i, j)]
-		if h < 1.2 or h > 6.0:
+		if h < 1.4 or h > 1.6:
 			continue
 		trees.append({
 			"pos": Vector3(i - GRID / 2.0, h, j - GRID / 2.0),
@@ -208,21 +208,22 @@ func _build_nature_meshes() -> void:
 	_add_multimesh_node(trunk_mm)
 	_add_multimesh_node(foliage_mm)
 
-	var rock_mesh := CylinderMesh.new()
-	rock_mesh.top_radius = 0.65
-	rock_mesh.bottom_radius = 1.0
-	rock_mesh.height = 1.4
-	rock_mesh.radial_segments = 5
-	var rock_mat := StandardMaterial3D.new()
-	rock_mat.albedo_color = Color(0.5, 0.5, 0.52)
-	rock_mesh.material = rock_mat
-	rock_mm = _make_multimesh(rock_mesh, rocks.size())
-	for k in rocks.size():
-		var r: Dictionary = rocks[k]
-		var s: float = r["scale"]
-		var basis := Basis().rotated(Vector3.UP, r["rot"]).scaled(Vector3(s, s * 0.8, s))
-		rock_mm.set_instance_transform(k, Transform3D(basis, r["pos"] + Vector3(0, 0.4 * s, 0)))
-	_add_multimesh_node(rock_mm)
+	if not rocks.is_empty():
+		var rock_mesh := CylinderMesh.new()
+		rock_mesh.top_radius = 0.65
+		rock_mesh.bottom_radius = 1.0
+		rock_mesh.height = 1.4
+		rock_mesh.radial_segments = 5
+		var rock_mat := StandardMaterial3D.new()
+		rock_mat.albedo_color = Color(0.5, 0.5, 0.52)
+		rock_mesh.material = rock_mat
+		rock_mm = _make_multimesh(rock_mesh, rocks.size())
+		for k in rocks.size():
+			var r: Dictionary = rocks[k]
+			var s: float = r["scale"]
+			var basis := Basis().rotated(Vector3.UP, r["rot"]).scaled(Vector3(s, s * 0.8, s))
+			rock_mm.set_instance_transform(k, Transform3D(basis, r["pos"] + Vector3(0, 0.4 * s, 0)))
+		_add_multimesh_node(rock_mm)
 
 
 func alive_trees() -> int:

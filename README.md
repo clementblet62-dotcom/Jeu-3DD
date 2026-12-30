@@ -2,7 +2,17 @@
 
 Jeu 3D de **paysage, construction, gestion économique et progression** pour Android et ordinateur, realise avec le moteur libre **Godot 4**.
 
-Explore une **ile de 100 x 100 cases**, construis ta ville, fais produire tes batiments, **collecte leurs revenues** en touchant les **pieces dorees**, gagne de **l'XP** et **deblocque de nouveaux batiments** sur **100 niveaux** !
+Explore une **ile plate de 100 x 100 cases**, avec des **cotes irregulieres**, seulement **12 arbres** et aucune roche. Construis ta ville, fais produire tes batiments, **collecte leurs revenues** en touchant les **pieces dorees**, gagne de **l'XP** et **deblocque de nouveaux batiments** sur **100 niveaux** !
+
+## Reinitialiser la ville
+
+Pour supprimer l'ancienne sauvegarde sur Linux/Chromebook, ferme Godot puis execute :
+
+```bash
+rm -f "$HOME/.local/share/godot/app_userdata/Ma Ville/sauvegarde.json"
+```
+
+La prochaine ouverture creera une nouvelle ile plate et presque vide.
 
 ## Menu de construction
 
