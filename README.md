@@ -87,7 +87,7 @@ La typographie utilise **Noto Sans**, police integree a Godot. Les boutons du me
 - **Deux doigts** (ou **clic droit maintenu**, ou **fleches du clavier**) : se **deplacer**
 - **Zoom** : **molette de la souris** ou **pincer/ecarteler deux doigts**
 - **Toucher brièvement** : collecter une piece doree, toucher un batiment pour collecter ses revenus en attente, enlever un arbre/roche (mode Explorer) ou construire
-- **Double-tap sur un batiment ou decoration** : touche deux fois rapidement pour ouvrir sa fiche. Pour les **batiments** : niveau, cout, revenus. Pour les **decorations** (arbres, parcs, fontaines...) et la **mairie** : informations appropriees. **Tous les objets** (batiments, decorations, mairie, parcs) ont un bouton **Déplacer** dans leur fiche pour les transformer en **fantome**, puis **double-clic** pour les poser.
+- **Double-tap sur un batiment ou decoration** : touche deux fois rapidement pour ouvrir sa fiche. Les **statistiques** sont en haut, les boutons **Tourner** et **Déplacer** en bas, et **Fermer** en dernier. **Tous les objets** (batiments, decorations, mairie, parcs) ont un bouton **Déplacer** dans leur fiche pour les transformer en **fantome**, puis **double-clic** pour les poser.
 - **Double-tap sur une route** : active le **mode edition routiere**. Touche les segments pour les **selectionner** (ils s'illuminent en jaune), puis utilise le **X rouge** pour les vendre ou la **fleche circulaire** pour les tourner. Les routes non selectionnees gardent leur apparence normale. Touche le vide pour quitter.
 - **Curseur main** : une **main** remplace le curseur de souris. En la laissant immobile **0,25 seconde** pres d'un batiment (sauf les routes), une **grande bulle** affiche son nom.
 - **Maintien sur le vide** : deplace la camera en glissant le doigt ou la souris.
@@ -157,7 +157,8 @@ Chaque commerce de proximité a son **design 3D unique** selon sa spécialité.
 - Choisis une **catégorie**, puis un **batiment**, puis touche une case d'**herbe libre**.
 - Tu commences avec **500** d'argent.
 - Les habitants **arrivent** si le bonheur est d'au moins 50 ; s'il passe sous 40, des habitants **partent**.
-- **Taille des batiments** : les batiments occupent **2x2 cases** (le centre commercial **3x3**). Les decorations (arbres, rochers, fontaines, parcs) et les routes gardent leur taille d'origine.
+- **Taille des batiments** : les batiments occupent **3x3 cases** (le centre commercial **4x4**). Les decorations (arbres, rochers, fontaines, parcs) et les routes gardent leur taille d'origine.
+- **Pas d'empilement** : tu ne peux pas poser un objet sur une case deja occupee. Le fantome devient **rouge** quand la position est invalide.
 - **Après une vente** : le jeu retourne automatiquement à l'**écran de base** (mode Explorer, panneaux fermés).
 
 ## Technologies

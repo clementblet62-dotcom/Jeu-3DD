@@ -286,15 +286,15 @@ func _setup_ui() -> void:
 	upgrade_button = _make_tool_button("Améliorer", 18)
 	upgrade_button.pressed.connect(_on_upgrade_pressed)
 	info_vbox.add_child(upgrade_button)
+	services_box = VBoxContainer.new()
+	services_box.visible = false
+	info_vbox.add_child(services_box)
 	info_rotate_button = _make_tool_button("Tourner 90°", 18)
 	info_rotate_button.pressed.connect(_on_info_rotate_pressed)
 	info_vbox.add_child(info_rotate_button)
 	info_move_button = _make_tool_button("Déplacer", 18)
 	info_move_button.pressed.connect(_on_info_move_pressed)
 	info_vbox.add_child(info_move_button)
-	services_box = VBoxContainer.new()
-	services_box.visible = false
-	info_vbox.add_child(services_box)
 	var info_close := _make_tool_button("Fermer", 18)
 	info_close.pressed.connect(_close_info)
 	info_vbox.add_child(info_close)
@@ -693,15 +693,43 @@ func _update_ghost(screen_pos: Vector2) -> void:
 		add_child(ghost_node)
 	var def: Dictionary = DEFS[mode]
 	var gsize: int = def.get("size", 1)
+	var cells := _building_cells(cell, def)
+	var valid := true
+	for c in cells:
+		if c.x < 0 or c.x >= 50 or c.y < 0 or c.y >= 50 or occupied.has(c):
+			valid = false
+			break
+	if valid:
+		var center := build_cell_center(cell)
+		center += Vector3(BUILD_CELL * (gsize - 1) / 2.0, 0, BUILD_CELL * (gsize - 1) / 2.0)
+		var h: float = island.terrain_height_at(center.x, center.z)
+		if h < 1.0:
+			valid = false
+	if gsize > 1 and mode != "route" and def["cat"] != "commodites":
+		ghost_node.scale = Vector3.ONE * _size_scale(gsize)
+	if valid != ghost_node.get_meta("valid", true):
+		ghost_node.set_meta("valid", valid)
+		_set_ghost_material_color(ghost_node, valid)
 	var center := build_cell_center(cell)
 	center += Vector3(BUILD_CELL * (gsize - 1) / 2.0, 0, BUILD_CELL * (gsize - 1) / 2.0)
 	var h: float = island.terrain_height_at(center.x, center.z)
-	if gsize > 1 and mode != "route" and def["cat"] != "commodites":
-		ghost_node.scale = Vector3.ONE * (2.0 if gsize == 2 else 1.5)
 	ghost_node.position = Vector3(center.x, h + 0.04, center.z)
 	ghost_node.rotation.y = deg_to_rad(ghost_rotation)
 	ghost_node.visible = true
 	ghost_cell = cell
+
+
+func _set_ghost_material_color(node: Node, valid: bool) -> void:
+	var color := Color(0.35, 0.8, 1.0, 0.35) if valid else Color(1.0, 0.2, 0.2, 0.5)
+	if node is GeometryInstance3D:
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = color
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.roughness = 1.0
+		node.material_override = mat
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for child in node.get_children():
+		_set_ghost_material_color(child, valid)
 
 
 func _building_cells(cell: Vector2i, def: Dictionary) -> Array:
@@ -711,6 +739,16 @@ func _building_cells(cell: Vector2i, def: Dictionary) -> Array:
 		for dy in range(size):
 			cells.append(cell + Vector2i(dx, dy))
 	return cells
+
+
+func _size_scale(size: int) -> float:
+	if size <= 1:
+		return 1.0
+	if size == 2:
+		return 2.0
+	if size == 3:
+		return 3.0
+	return 2.0
 
 
 func _update_item_action_controls() -> void:
@@ -1905,7 +1943,7 @@ func _place_building(screen_pos: Vector2) -> void:
 	node.position = Vector3(center.x, h, center.z)
 	node.rotation.y = deg_to_rad(build_rotation)
 	if size > 1 and mode != "route" and def["cat"] != "commodites":
-		var scale_factor := 2.0 if size == 2 else 1.5
+		var scale_factor := _size_scale(size)
 		node.scale = Vector3.ONE * scale_factor
 	add_child(node)
 	for c in cells:
@@ -2424,7 +2462,7 @@ func load_game() -> void:
 		node.rotation.y = deg_to_rad(rotation)
 		var scale_factor := 1.0
 		if size > 1 and kind != "route" and def["cat"] != "commodites":
-			scale_factor = 2.0 if size == 2 else 1.5
+			scale_factor = _size_scale(size)
 		if lvl > 1 and def["cat"] != "habitation":
 			scale_factor *= 1.0 + (lvl - 1) * 0.08
 		if scale_factor != 1.0:
@@ -2729,9 +2767,9 @@ func _setup_sizes() -> void:
 		elif kind == "parc":
 			def["size"] = 2
 		elif kind == "centre_commercial":
-			def["size"] = 3
+			def["size"] = 4
 		else:
-			def["size"] = 2
+			def["size"] = 3
 
 
 func _add_commodite_defs() -> void:
