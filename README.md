@@ -1,39 +1,44 @@
 # Ma Ville
 
-Jeu 3D de **paysage, construction et gestion de ville** pour Android et ordinateur, realise avec le moteur libre **Godot 4**.
+Jeu 3D de **paysage, construction, gestion et progression** pour Android et ordinateur, realise avec le moteur libre **Godot 4**.
 
-Explore une **ile de 100 x 100 cases** entouree de mer, construis ta ville dessus et gere son argent, sa population et son bonheur !
+Explore une **ile de 100 x 100 cases**, construis ta ville, gagne de **l'XP** et **deblocque de nouveaux batiments** sur **100 niveaux** !
 
 ## Commandes
 
-- **Glisser du doigt** (ou glisser a la souris avec le bouton gauche) : tourner la vue a **360 degres** autour de l'ile, verticalement pour incliner
-- **Deux doigts** (ou **clic droit maintenu**, ou **fleches du clavier**) : se **deplacer** sur l'ile
-- **Zoom** : **molette de la souris** ou **pincer/ecarteler deux doigts** sur ecran tactile (la vue se rapproche ou s'eloigne)
-- **Toucher brièvement** : agir a l'endroit touche
+- **Glisser du doigt** (ou glisser a la souris avec le bouton gauche) : tourner la vue a **360 degres**
+- **Deux doigts** (ou **clic droit maintenu**, ou **fleches du clavier**) : se **deplacer**
+- **Zoom** : **molette de la souris** ou **pincer/ecarteler deux doigts**
+- **Toucher brièvement** : agir a l endroit touche
+
+## XP et niveaux
+
+- Tu commences **niveau 1**, avec un objectif de **100 niveaux**.
+- L'**XP se gagne** en **construisant des batiments** et en **collectant des impots** (automatiques toutes les 3 secondes).
+- Chaque niveau demande un peu plus d'XP que le precedent.
+- En montant de niveau, de **nouveaux batiments sont debloques** (leurs boutons sont grises tant qu'ils sont bloques, avec le niveau requis).
+
+| Bâtiment | Débloqué au niveau | Coût | XP gagnée | Effet |
+|---|---|---|---|---|
+| Route | 1 | 10 | 5 | Relie les quartiers |
+| Maison | 1 | 50 | 15 | +4 de population max, -5 de bonheur |
+| Parc | 2 | 30 | 10 | +10 de bonheur |
+| Commerce | 3 | 80 | 20 | +5 d'impôts par collecte |
+| École | 5 | 120 | 25 | +2 de population max, +5 de bonheur |
+| Hôpital | 10 | 200 | 30 | +10 de bonheur |
+| Usine | 15 | 250 | 35 | +10 d'impôts par collecte, -3 de bonheur |
+
+Chaque **collecte d'impôts** rapporte aussi **2 XP**.
 
 ## Mode Explorer
 
-Sélectionne le bouton **Explorer**, puis touche un **arbre** ou une **roche** pour l'**enlever**. Le compteur en haut indique ce qui reste.
+Sélectionne le bouton **Explorer**, puis touche un **arbre** ou une **roche** pour l'**enlever**.
 
-## Construction
+## Construction et gestion
 
-Choisis un élément dans les boutons du bas, puis touche une case d'**herbe libre** pour le construire (impossible dans la mer, sur le sable, sur une case occupee ou pres d'un arbre/rocher) :
-
-| Élément | Coût | Effet |
-|---|---|---|
-| Route | 10 | Relie les quartiers |
-| Maison | 50 | Accueille jusqu'a 4 habitants, fait baisser le bonheur de 5 |
-| Commerce | 80 | Rapporte davantage d'impots |
-| Parc | 30 | Augmente le bonheur de 10 (maximum 100) |
-
-Les batiments se placent a la **hauteur du sol**, sur le relief de l'ile.
-
-## Gestion
-
+- Choisis un élément débloqué, puis touche une case d'**herbe libre** pour le construire.
 - Tu commences avec **500** d'argent.
-- Les **impots rentrent automatiquement** toutes les 3 secondes : 2 par maison et 5 par commerce.
-- Les habitants **arrivent** dans les maisons toutes les 2 secondes si le bonheur est d'au moins 50.
-- Si le **bonheur passe sous 40**, des habitants **partent**.
+- Les habitants **arrivent** dans ta ville si le bonheur est d'au moins 50 ; s'il passe sous 40, des habitants **partent**.
 
 ## Technologies
 
@@ -57,6 +62,6 @@ Ou directement depuis un terminal Linux :
 
 - `project.godot` : configuration du projet Godot
 - `scenes/main.tscn` : scene principale
-- `scripts/main.gd` : camera 360, interface, construction, gestion et entrees tactiles/souris
+- `scripts/main.gd` : camera 360 et zoom, interface, construction, gestion, XP et niveaux
 - `scripts/island.gd` : generation du terrain, de la mer, des arbres et des roches
 - `icon.svg` : icone du projet

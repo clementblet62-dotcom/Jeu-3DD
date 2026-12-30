@@ -1,13 +1,16 @@
 extends Node3D
 
-var cam_dist := 184.0
 const PAN_SPEED := 40.0
 const TAP_MAX_MOVE := 12.0
 const BUILD_CELL := 2.0
-const COSTS := {"route": 10, "maison": 50, "commerce": 80, "parc": 30}
-const NAMES := {"route": "Route", "maison": "Maison", "commerce": "Commerce", "parc": "Parc"}
-const TOOLS := ["route", "maison", "commerce", "parc"]
+const MAX_LEVEL := 100
 const HOUSE_CAPACITY := 4
+const TAX_XP := 2
+const NAMES := {"route": "Route", "maison": "Maison", "parc": "Parc", "commerce": "Commerce", "ecole": "École", "hopital": "Hôpital", "usine": "Usine"}
+const COSTS := {"route": 10, "maison": 50, "parc": 30, "commerce": 80, "ecole": 120, "hopital": 200, "usine": 250}
+const UNLOCKS := {"route": 1, "maison": 1, "parc": 2, "commerce": 3, "ecole": 5, "hopital": 10, "usine": 15}
+const BUILD_XP := {"route": 5, "maison": 15, "parc": 10, "commerce": 20, "ecole": 25, "hopital": 30, "usine": 35}
+const TOOLS := ["route", "maison", "parc", "commerce", "ecole", "hopital", "usine"]
 
 var island
 var pivot: Node3D
@@ -17,18 +20,25 @@ var info_label: Label
 var message_label: Label
 var selected_label: Label
 var buildings: Dictionary = {}
+var build_buttons: Dictionary = {}
 
 var mode := "explorer"
 var argent := 500
 var population := 0
 var bonheur := 100
+var level := 1
+var xp := 0
 var houses := 0
 var shops := 0
 var parks := 0
 var roads := 0
+var schools := 0
+var hospitals := 0
+var factories := 0
 var income_timer := 0.0
 var growth_timer := 0.0
 
+var cam_dist := 184.0
 var azimuth := 0.0
 var elevation := deg_to_rad(45.0)
 var mouse_down := false
@@ -46,6 +56,8 @@ func _ready() -> void:
 	island = preload("res://scripts/island.gd").new()
 	add_child(island)
 	_setup_ui()
+	_refresh_unlocks()
+	_select_tool("explorer")
 	_update_stats()
 	_update_camera()
 
@@ -85,50 +97,51 @@ func _setup_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 
-	stats_label = _make_label(28)
+	stats_label = _make_label(26)
 	stats_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	stats_label.offset_top = 12
-	stats_label.offset_bottom = 48
+	stats_label.offset_top = 8
+	stats_label.offset_bottom = 72
 	layer.add_child(stats_label)
 
-	info_label = _make_label(24)
+	info_label = _make_label(22)
 	info_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	info_label.offset_top = 50
-	info_label.offset_bottom = 82
+	info_label.offset_top = 76
+	info_label.offset_bottom = 104
 	layer.add_child(info_label)
 
-	message_label = _make_label(24)
+	message_label = _make_label(22)
 	message_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	message_label.offset_top = -184
-	message_label.offset_bottom = -142
+	message_label.offset_top = -248
+	message_label.offset_bottom = -208
 	layer.add_child(message_label)
-	message_label.text = "Glisse pour tourner a 360 degres. Choisis Explorer pour enlever, ou un batiment pour construire !"
+	message_label.text = "Gagne de l'XP en construisant et en collectant des impots pour debloquer de nouveaux batiments !"
 
-	selected_label = _make_label(26)
+	selected_label = _make_label(24)
 	selected_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	selected_label.offset_top = -138
-	selected_label.offset_bottom = -96
+	selected_label.offset_top = -204
+	selected_label.offset_bottom = -166
 	layer.add_child(selected_label)
 
-	var bar := HBoxContainer.new()
-	bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	bar.offset_top = -92
-	bar.offset_bottom = -20
-	bar.alignment = BoxContainer.ALIGNMENT_CENTER
-	bar.add_theme_constant_override("separation", 8)
-	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(bar)
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	grid.offset_top = -160
+	grid.offset_bottom = -20
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(grid)
 
 	var group := ButtonGroup.new()
 	var explorer_button := _make_tool_button("Explorer", group)
 	explorer_button.button_pressed = true
 	explorer_button.pressed.connect(_select_tool.bind("explorer"))
-	bar.add_child(explorer_button)
+	grid.add_child(explorer_button)
 	for kind in TOOLS:
-		var button := _make_tool_button("%s (%d)" % [NAMES[kind], COSTS[kind]], group)
+		var button := _make_tool_button("", group)
 		button.pressed.connect(_select_tool.bind(kind))
-		bar.add_child(button)
-	_select_tool("explorer")
+		build_buttons[kind] = button
+		grid.add_child(button)
 
 
 func _make_tool_button(text: String, group: ButtonGroup) -> Button:
@@ -148,12 +161,54 @@ func _make_label(font_size: int) -> Label:
 	return label
 
 
+func _refresh_unlocks() -> void:
+	for kind in TOOLS:
+		var button: Button = build_buttons[kind]
+		var unlocked: bool = level >= UNLOCKS[kind]
+		button.disabled = not unlocked
+		if unlocked:
+			button.text = "%s (%d)" % [NAMES[kind], COSTS[kind]]
+		else:
+			button.text = "%s niv.%d" % [NAMES[kind], UNLOCKS[kind]]
+
+
 func _select_tool(kind: String) -> void:
+	if kind != "explorer" and level < UNLOCKS[kind]:
+		return
 	mode = kind
 	if kind == "explorer":
 		selected_label.text = "Mode : Explorer - touche un arbre ou une roche"
 	else:
 		selected_label.text = "Construction : %s (%d)" % [NAMES[kind], COSTS[kind]]
+
+
+func xp_needed() -> int:
+	return 20 + 2 * level
+
+
+func add_xp(amount: int) -> void:
+	if level >= MAX_LEVEL:
+		return
+	xp += amount
+	while level < MAX_LEVEL and xp >= xp_needed():
+		xp -= xp_needed()
+		level += 1
+		_on_level_up()
+	_update_stats()
+
+
+func _on_level_up() -> void:
+	_refresh_unlocks()
+	var unlocked_name := ""
+	for kind in TOOLS:
+		if UNLOCKS[kind] == level:
+			unlocked_name = NAMES[kind]
+	if level >= MAX_LEVEL:
+		_message("Niveau maximum de 100 atteint ! Bravo !")
+	elif unlocked_name != "":
+		_message("Niveau %d ! Nouveau batiment debloque : %s !" % [level, unlocked_name])
+	else:
+		_message("Niveau %d atteint !" % level)
 
 
 func _process(delta: float) -> void:
@@ -337,26 +392,42 @@ func _place_building(screen_pos: Vector2) -> void:
 	match mode:
 		"maison":
 			houses += 1
-			bonheur = maxi(0, bonheur - 5)
+			bonheur -= 5
 		"commerce":
 			shops += 1
 		"parc":
 			parks += 1
-			bonheur = mini(100, bonheur + 10)
+			bonheur += 10
 		"route":
 			roads += 1
+		"ecole":
+			schools += 1
+			bonheur += 5
+		"hopital":
+			hospitals += 1
+			bonheur += 10
+		"usine":
+			factories += 1
+			bonheur -= 3
+	bonheur = clampi(bonheur, 0, 100)
 	_message("%s construite !" % NAMES[mode])
+	add_xp(BUILD_XP[mode])
+
+
+func _capacity() -> int:
+	return houses * HOUSE_CAPACITY + schools * 2
 
 
 func _collect_taxes() -> void:
-	var income := houses * 2 + shops * 5
+	var income := houses * 2 + shops * 5 + factories * 10
 	if income > 0:
 		argent += income
 		_message("Impots recus : +%d" % income)
+		add_xp(TAX_XP)
 
 
 func _update_population() -> void:
-	var capacity := houses * HOUSE_CAPACITY
+	var capacity := _capacity()
 	if population < capacity and bonheur >= 50:
 		population += 1
 	elif bonheur < 40 and population > 0:
@@ -365,8 +436,11 @@ func _update_population() -> void:
 
 
 func _update_stats() -> void:
-	stats_label.text = "Argent : %d   Population : %d (max %d)   Bonheur : %d %%" % [
-		argent, population, houses * HOUSE_CAPACITY, bonheur
+	var xp_text := "MAX"
+	if level < MAX_LEVEL:
+		xp_text = "%d/%d" % [xp, xp_needed()]
+	stats_label.text = "Niveau %d/%d   XP : %s   Argent : %d\nPopulation : %d (max %d)   Bonheur : %d %%" % [
+		level, MAX_LEVEL, xp_text, argent, population, _capacity(), bonheur
 	]
 	info_label.text = "Arbres : %d   Roches : %d" % [island.alive_trees(), island.alive_rocks()]
 
@@ -392,8 +466,6 @@ func make_building(kind: String) -> Node3D:
 			roof.position = Vector3(0, 1.4, 0)
 			roof.rotation_degrees = Vector3(0, 45, 0)
 			root.add_child(_with_material(roof, Color(0.8, 0.3, 0.25)))
-		"commerce":
-			root.add_child(_box(Vector3(1.4, 1.4, 1.4), Vector3(0, 0.7, 0), Color(0.3, 0.5, 0.9)))
 		"parc":
 			root.add_child(_box(Vector3(BUILD_CELL, 0.1, BUILD_CELL), Vector3(0, 0.05, 0), Color(0.2, 0.6, 0.25)))
 			var foliage := MeshInstance3D.new()
@@ -403,6 +475,24 @@ func make_building(kind: String) -> Node3D:
 			foliage.mesh = sphere
 			foliage.position = Vector3(0, 1.0, 0)
 			root.add_child(_with_material(foliage, Color(0.15, 0.5, 0.2)))
+		"commerce":
+			root.add_child(_box(Vector3(1.4, 1.4, 1.4), Vector3(0, 0.7, 0), Color(0.3, 0.5, 0.9)))
+		"ecole":
+			root.add_child(_box(Vector3(1.6, 1.2, 1.6), Vector3(0, 0.6, 0), Color(0.95, 0.75, 0.3)))
+			root.add_child(_box(Vector3(1.8, 0.2, 1.8), Vector3(0, 1.3, 0), Color(0.7, 0.45, 0.2)))
+		"hopital":
+			root.add_child(_box(Vector3(1.6, 1.4, 1.6), Vector3(0, 0.7, 0), Color(0.95, 0.95, 0.95)))
+			root.add_child(_box(Vector3(1.8, 0.2, 1.8), Vector3(0, 1.5, 0), Color(0.85, 0.2, 0.2)))
+		"usine":
+			root.add_child(_box(Vector3(1.6, 1.2, 1.6), Vector3(0, 0.6, 0), Color(0.5, 0.5, 0.55)))
+			var chimney := MeshInstance3D.new()
+			var chimney_mesh := CylinderMesh.new()
+			chimney_mesh.top_radius = 0.22
+			chimney_mesh.bottom_radius = 0.25
+			chimney_mesh.height = 1.6
+			chimney.mesh = chimney_mesh
+			chimney.position = Vector3(0.5, 1.8, 0.5)
+			root.add_child(_with_material(chimney, Color(0.3, 0.3, 0.32)))
 	return root
 
 
