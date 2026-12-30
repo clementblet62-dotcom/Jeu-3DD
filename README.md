@@ -8,6 +8,20 @@ Explore une **ile de 100 x 100 cases**, construis ta ville, fais produire tes ba
 
 Un **bouton livre en bas a droite de l'ecran** ouvre une **fenetre** avec tous les menus : Services, Habitations, Commerces de proximite, Commercial, Entreprises, Usine et Gouvernement. Choisis une categorie, puis un batiment : la fenetre se referme pour que tu puisses placer immediatement. **Chaque batiment a sa propre icone** dans le menu, qui represente sa fonction (maison, baguette, poisson, croix de pharmacie, etc.). Le bouton **Fermer** ferme la fenetre sans changer de mode.
 
+## Sauvegarde, vente et objectifs
+
+- **Sauvegarde automatique** : ta ville est sauvegardée toutes les 30 secondes et à la fermeture. À la réouverture, tout est restauré (argent, bâtiments, niveaux, revenus en attente, arbres/roches enlevés, caméra, objectifs).
+- **Vendre un bâtiment** : dans le menu, choisis **Vendre**, puis touche un bâtiment pour le vendre et récupérer **50 %** de l'investissement.
+- **Améliorer tous les bâtiments productifs** (habitations, commerces, entreprises, usine, mairie) : touche le bâtiment pour le faire monter jusqu'au **niveau 10**. Coût d'une amélioration : **50 × le niveau actuel** (50, 100, 150... 450), pour que ce soit rapide et accessible.
+- **Objectifs** : des quêtes guident le jeu en haut de l'écran (première habitation, 10 habitants, 3 commerces, niveau 5, 500 d'argent collecté), avec des récompenses en argent et en XP.
+
+## Barème économique
+
+- Commerces de proximité et habitations : revenu ≈ **20 % du prix par cycle**.
+- Entreprises et centre commercial : ≈ **30 % du prix par cycle** (profit aléatoire pour les entreprises).
+- Usine : ≈ **65 % du prix par cycle**, mais cycle long (1 h 30).
+- Impôt des habitants : **1 par habitant toutes les 30 minutes**, collecté à la mairie.
+
 ## Interface
 
 En haut de l'écran, des **cadres** affichent en permanence : **Habitants** (population / capacité), **Argent** (avec les revenus en attente), **Bonheur** (en %) et **Niveau** (avec le nombre d'XP restant avant le prochain niveau).

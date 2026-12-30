@@ -334,3 +334,27 @@ func nature_near(point: Vector3, radius: float) -> bool:
 		if r["alive"] and r["pos"].distance_to(point) < radius:
 			return true
 	return false
+
+
+func get_nature_state() -> Dictionary:
+	var tree_states: Array = []
+	for t in trees:
+		tree_states.append(t["alive"])
+	var rock_states: Array = []
+	for r in rocks:
+		rock_states.append(r["alive"])
+	return {"trees": tree_states, "rocks": rock_states}
+
+
+func apply_nature_state(state: Dictionary) -> void:
+	var tree_states: Array = state.get("trees", [])
+	for k in trees.size():
+		if k < tree_states.size() and not bool(tree_states[k]):
+			trees[k]["alive"] = false
+			_hide_instance(trunk_mm, k, trees[k]["pos"])
+			_hide_instance(foliage_mm, k, trees[k]["pos"])
+	var rock_states: Array = state.get("rocks", [])
+	for k in rocks.size():
+		if k < rock_states.size() and not bool(rock_states[k]):
+			rocks[k]["alive"] = false
+			_hide_instance(rock_mm, k, rocks[k]["pos"])

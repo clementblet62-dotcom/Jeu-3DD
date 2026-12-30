@@ -4,13 +4,14 @@ const PAN_SPEED := 40.0
 const TAP_MAX_MOVE := 12.0
 const BUILD_CELL := 2.0
 const MAX_LEVEL := 100
+const SAVE_PATH := "user://sauvegarde.json"
 const POP_TAX_PER_HABITANT := 1
 const CAT_NAMES := {"service": "Services", "services_publics": "Services publics", "habitation": "Habitations", "proximite": "Proximité", "commercial": "Commercial", "entreprise": "Entreprise", "usine": "Usine", "gouvernement": "Gouvernement"}
 const HOUSING_CATS := {
 	"petite_maison": {"name": "Petite maison", "cost": 50, "time": 300.0, "income": 10, "capacity": 2, "unlock": 1, "xp": 15, "coin_h": 2.2},
 	"grande_maison": {"name": "Grande maison", "cost": 120, "time": 600.0, "income": 25, "capacity": 5, "unlock": 3, "xp": 25, "coin_h": 2.8},
 	"appart_banlieue": {"name": "Appartement de banlieue", "cost": 250, "time": 900.0, "income": 50, "capacity": 12, "unlock": 6, "xp": 35, "coin_h": 3.2},
-	"grand_appart": {"name": "Grand appartement", "cost": 500, "time": 1200.0, "income": 90, "capacity": 25, "unlock": 10, "xp": 45, "coin_h": 4.2},
+	"grand_appart": {"name": "Grand appartement", "cost": 500, "time": 1200.0, "income": 100, "capacity": 25, "unlock": 10, "xp": 45, "coin_h": 4.2},
 	"gratte_ciel": {"name": "Gratte-ciel", "cost": 1000, "time": 1800.0, "income": 200, "capacity": 60, "unlock": 15, "xp": 60, "coin_h": 6.0}
 }
 const STYLES := {
@@ -36,18 +37,18 @@ var DEFS := {
 	"universite": {"name": "Université", "cat": "services_publics", "cost": 400, "xp": 50, "unlock": 12, "time": 0.0, "income": 0, "random": false},
 	"commissariat": {"name": "Commissariat", "cat": "services_publics", "cost": 250, "xp": 30, "unlock": 6, "time": 0.0, "income": 0, "random": false},
 	"pompiers": {"name": "Caserne de pompiers", "cat": "services_publics", "cost": 300, "xp": 35, "unlock": 9, "time": 0.0, "income": 0, "random": false},
-	"commerce": {"name": "Commerce", "cat": "proximite", "cost": 80, "xp": 20, "unlock": 1, "time": 120.0, "income": 15, "random": false},
+	"commerce": {"name": "Commerce", "cat": "proximite", "cost": 80, "xp": 20, "unlock": 1, "time": 120.0, "income": 16, "random": false},
 	"epicerie": {"name": "Épicerie", "cat": "proximite", "cost": 60, "xp": 12, "unlock": 1, "time": 100.0, "income": 12, "random": false},
 	"boulangerie": {"name": "Boulangerie", "cat": "proximite", "cost": 70, "xp": 14, "unlock": 2, "time": 120.0, "income": 14, "random": false},
 	"poissonnerie": {"name": "Poissonnerie", "cat": "proximite", "cost": 90, "xp": 16, "unlock": 2, "time": 150.0, "income": 18, "random": false},
 	"boucherie": {"name": "Boucherie", "cat": "proximite", "cost": 100, "xp": 18, "unlock": 2, "time": 180.0, "income": 20, "random": false},
 	"bar": {"name": "Bar", "cat": "proximite", "cost": 110, "xp": 20, "unlock": 3, "time": 180.0, "income": 22, "random": false},
 	"restaurant": {"name": "Restaurant", "cat": "proximite", "cost": 150, "xp": 24, "unlock": 4, "time": 270.0, "income": 30, "random": false},
-	"pharmacie": {"name": "Pharmacie", "cat": "proximite", "cost": 130, "xp": 22, "unlock": 6, "time": 240.0, "income": 25, "random": false},
+	"pharmacie": {"name": "Pharmacie", "cat": "proximite", "cost": 130, "xp": 22, "unlock": 6, "time": 240.0, "income": 26, "random": false},
 	"centre_commercial": {"name": "Centre commercial", "cat": "commercial", "cost": 400, "xp": 40, "unlock": 8, "time": 720.0, "income": 120, "random": false, "big": true},
 	"bureau": {"name": "Bureau", "cat": "entreprise", "cost": 200, "xp": 30, "unlock": 5, "time": 600.0, "income": 60, "random": true},
 	"btp": {"name": "Entreprise BTP", "cat": "entreprise", "cost": 300, "xp": 36, "unlock": 12, "time": 900.0, "income": 90, "random": true},
-	"tech": {"name": "Entreprise Tech", "cat": "entreprise", "cost": 450, "xp": 45, "unlock": 18, "time": 1200.0, "income": 140, "random": true},
+	"tech": {"name": "Entreprise Tech", "cat": "entreprise", "cost": 450, "xp": 45, "unlock": 18, "time": 1200.0, "income": 135, "random": true},
 	"usine": {"name": "Usine", "cat": "usine", "cost": 600, "xp": 50, "unlock": 15, "time": 5400.0, "income": 400, "random": false},
 	"mairie": {"name": "Mairie", "cat": "gouvernement", "cost": 300, "xp": 30, "unlock": 2, "time": 1800.0, "income": 0, "random": false, "population_tax": true, "coin_h": 4.0}
 }
@@ -82,6 +83,11 @@ var xp := 0
 var schools := 0
 var enterprises := 0
 var growth_timer := 0.0
+var objective_timer := 0.0
+var autosave_timer := 0.0
+var total_collected := 0
+var objectives: Array = []
+var obj_label: Label
 
 var cam_dist := 184.0
 var azimuth := 0.0
@@ -104,8 +110,11 @@ func _ready() -> void:
 	add_child(island)
 	_setup_ui()
 	_select_tool("explorer")
+	_setup_objectives()
 	_update_stats()
 	_update_camera()
+	load_game()
+	_update_objective_label()
 
 
 func _setup_environment() -> void:
@@ -176,6 +185,12 @@ func _setup_ui() -> void:
 	info_label.offset_bottom = 128
 	layer.add_child(info_label)
 
+	obj_label = _make_label(20)
+	obj_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	obj_label.offset_top = 132
+	obj_label.offset_bottom = 160
+	layer.add_child(obj_label)
+
 	message_label = _make_label(22)
 	message_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	message_label.offset_top = -288
@@ -217,6 +232,9 @@ func _setup_ui() -> void:
 	explorer_button.icon = _icon_for("explorer")
 	explorer_button.pressed.connect(_select_category.bind("explorer"))
 	cat_grid.add_child(explorer_button)
+	var sell_button := _make_tool_button("Vendre", 16)
+	sell_button.pressed.connect(_select_tool.bind("demolish"))
+	cat_grid.add_child(sell_button)
 	for cat in ["service", "services_publics", "habitation", "proximite", "commercial", "entreprise", "usine", "gouvernement"]:
 		var button := _make_tool_button(CAT_NAMES[cat], 16)
 		if cat == "services_publics":
@@ -316,6 +334,11 @@ func _select_tool(kind: String) -> void:
 		mode = "explorer"
 		selected_label.text = "Mode : Explorer - touche un arbre ou une roche"
 		return
+	if kind == "demolish":
+		mode = "demolish"
+		selected_label.text = "Mode : Vendre - touche un batiment (50% rembourse)"
+		_toggle_menu(false)
+		return
 	if level < DEFS[kind]["unlock"]:
 		return
 	mode = kind
@@ -355,6 +378,14 @@ func _on_level_up() -> void:
 
 
 func _process(delta: float) -> void:
+	objective_timer += delta
+	if objective_timer >= 1.0:
+		objective_timer = 0.0
+		_check_objectives()
+	autosave_timer += delta
+	if autosave_timer >= 30.0:
+		autosave_timer = 0.0
+		save_game()
 	growth_timer += delta
 	if growth_timer >= 2.0:
 		growth_timer = 0.0
@@ -456,6 +487,7 @@ func _collect_building(cell: Vector2i) -> void:
 	if gain <= 0:
 		return
 	argent += gain
+	total_collected += gain
 	var xp_gain := 2 + int(gain / 25)
 	b["pending"] = 0
 	b["coin"].visible = false
@@ -569,9 +601,13 @@ func handle_tap(screen_pos: Vector2) -> void:
 		_collect_building(coin_cell)
 		_update_stats()
 		return
-	var housing_cell = _housing_at_screen(screen_pos)
-	if housing_cell != null:
-		_upgrade_building(housing_cell)
+	if mode == "demolish":
+		_sell_at_screen(screen_pos)
+		_update_stats()
+		return
+	var upgrade_cell = _upgrade_at_screen(screen_pos)
+	if upgrade_cell != null:
+		_upgrade_building(upgrade_cell)
 		_update_stats()
 		return
 	if mode == "explorer":
@@ -1091,6 +1127,222 @@ func _icon_for(kind: String) -> ImageTexture:
 	return tex
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		save_game()
+
+
+func save_game() -> void:
+	var data := {
+		"argent": argent,
+		"population": population,
+		"bonheur": bonheur,
+		"level": level,
+		"xp": xp,
+		"total_collected": total_collected,
+		"azimuth": azimuth,
+		"elevation": elevation,
+		"cam_dist": cam_dist,
+		"pivot_x": pivot.position.x,
+		"pivot_z": pivot.position.z,
+		"buildings": [],
+		"nature": island.get_nature_state(),
+		"objectives_done": _objectives_done_states()
+	}
+	for cell in buildings:
+		var b: Dictionary = buildings[cell]
+		data["buildings"].append({
+			"x": cell.x,
+			"y": cell.y,
+			"type": b["type"],
+			"level": b["level"],
+			"progress": b["progress"],
+			"pending": b["pending"]
+		})
+	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if file != null:
+		file.store_string(JSON.stringify(data))
+		file.close()
+
+
+func load_game() -> void:
+	if not FileAccess.file_exists(SAVE_PATH):
+		return
+	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if file == null:
+		return
+	var text := file.get_as_text()
+	file.close()
+	var parsed = JSON.parse_string(text)
+	if parsed == null or not parsed is Dictionary:
+		return
+	argent = int(parsed.get("argent", 500))
+	population = int(parsed.get("population", 0))
+	bonheur = int(parsed.get("bonheur", 100))
+	level = int(parsed.get("level", 1))
+	xp = int(parsed.get("xp", 0))
+	total_collected = int(parsed.get("total_collected", 0))
+	azimuth = float(parsed.get("azimuth", 0.0))
+	elevation = float(parsed.get("elevation", deg_to_rad(45.0)))
+	cam_dist = float(parsed.get("cam_dist", 184.0))
+	pivot.position = Vector3(float(parsed.get("pivot_x", 0.0)), 0, float(parsed.get("pivot_z", 0.0)))
+	if parsed.has("nature"):
+		island.apply_nature_state(parsed["nature"])
+	buildings.clear()
+	occupied.clear()
+	schools = 0
+	enterprises = 0
+	for entry in parsed.get("buildings", []):
+		var cell := Vector2i(int(entry["x"]), int(entry["y"]))
+		var kind: String = entry["type"]
+		var def: Dictionary = DEFS[kind]
+		var node := make_building(kind)
+		var center := build_cell_center(cell)
+		var big: bool = def.get("big", false)
+		if big:
+			center += Vector3(BUILD_CELL / 2.0, 0, BUILD_CELL / 2.0)
+		var h: float = island.terrain_height_at(center.x, center.z)
+		node.position = Vector3(center.x, h, center.z)
+		var lvl := int(entry.get("level", 1))
+		if lvl > 1:
+			var s: float = 1.0 + (lvl - 1) * 0.08
+			node.scale = Vector3(s, s, s)
+		add_child(node)
+		var cells: Array = [cell]
+		if big:
+			cells = [cell, cell + Vector2i(1, 0), cell + Vector2i(0, 1), cell + Vector2i(1, 1)]
+		for c in cells:
+			occupied[c] = true
+		var b := {
+			"type": kind,
+			"node": node,
+			"progress": float(entry.get("progress", 0.0)),
+			"pending": int(entry.get("pending", 0)),
+			"coin": null,
+			"level": lvl
+		}
+		buildings[cell] = b
+		if int(entry.get("pending", 0)) > 0:
+			_ensure_coin(b)
+			b["coin"].visible = true
+		if def["cat"] == "entreprise":
+			enterprises += 1
+		if kind == "ecole":
+			schools += 1
+	var done: Dictionary = parsed.get("objectives_done", {})
+	for obj in objectives:
+		obj["done"] = bool(done.get(obj["id"], false))
+	_update_camera()
+	_refresh_unlocks()
+	_select_tool("explorer")
+	_update_stats()
+
+
+func _setup_objectives() -> void:
+	objectives = [
+		{"id": "first_home", "text": "Construis ta premiere habitation", "type": "housing_count", "target": 1, "reward_argent": 100, "reward_xp": 10, "done": false},
+		{"id": "pop10", "text": "Accueille 10 habitants", "type": "population", "target": 10, "reward_argent": 200, "reward_xp": 20, "done": false},
+		{"id": "shops3", "text": "Construis 3 commerces de proximite", "type": "proximite_count", "target": 3, "reward_argent": 150, "reward_xp": 15, "done": false},
+		{"id": "level5", "text": "Atteins le niveau 5", "type": "level", "target": 5, "reward_argent": 300, "reward_xp": 25, "done": false},
+		{"id": "collect500", "text": "Collecte 500 d'argent au total", "type": "total_collected", "target": 500, "reward_argent": 250, "reward_xp": 20, "done": false}
+	]
+
+
+func _objectives_done_states() -> Dictionary:
+	var done := {}
+	for obj in objectives:
+		done[obj["id"]] = obj["done"]
+	return done
+
+
+func _objective_progress(obj: Dictionary) -> int:
+	var n := 0
+	match obj["type"]:
+		"housing_count":
+			for cell in buildings:
+				if DEFS[buildings[cell]["type"]]["cat"] == "habitation":
+					n += 1
+		"proximite_count":
+			for cell in buildings:
+				if DEFS[buildings[cell]["type"]]["cat"] == "proximite":
+					n += 1
+		"population":
+			n = population
+		"level":
+			n = level
+		"total_collected":
+			n = total_collected
+	return n
+
+
+func _check_objectives() -> void:
+	for obj in objectives:
+		if obj["done"]:
+			continue
+		if _objective_progress(obj) >= int(obj["target"]):
+			obj["done"] = true
+			argent += int(obj["reward_argent"])
+			_message("Objectif termine : %s  (+%d argent, +%d XP)" % [obj["text"], obj["reward_argent"], obj["reward_xp"]])
+			add_xp(int(obj["reward_xp"]))
+	_update_objective_label()
+
+
+func _update_objective_label() -> void:
+	for obj in objectives:
+		if not obj["done"]:
+			obj_label.text = "Objectif : %s (%d/%d)" % [obj["text"], _objective_progress(obj), int(obj["target"])]
+			return
+	obj_label.text = "Tous les objectifs sont termines ! Bravo !"
+
+
+func _building_at_screen(screen_pos: Vector2) -> Variant:
+	var best := 50.0
+	var result = null
+	for cell in buildings:
+		var b: Dictionary = buildings[cell]
+		var center: Vector3 = b["node"].global_position + Vector3(0, 1.2 * b["node"].scale.x, 0)
+		if camera.is_position_behind(center):
+			continue
+		var d := camera.unproject_position(center).distance_to(screen_pos)
+		if d < best:
+			best = d
+			result = cell
+	return result
+
+
+func _sell_at_screen(screen_pos: Vector2) -> void:
+	var cell = _building_at_screen(screen_pos)
+	if cell == null:
+		_message("Touche un batiment a vendre !")
+		return
+	_sell_building(cell)
+
+
+func _sell_building(cell: Vector2i) -> void:
+	var b: Dictionary = buildings[cell]
+	var def: Dictionary = DEFS[b["type"]]
+	var invested := int(def["cost"])
+	for l in range(1, int(b["level"])):
+		invested += 50 * l
+	var refund := int(invested * 0.5)
+	argent += refund
+	var kind: String = b["type"]
+	if b["coin"] != null:
+		b["coin"].queue_free()
+	b["node"].queue_free()
+	var cells: Array = [cell]
+	if def.get("big", false):
+		cells = [cell, cell + Vector2i(1, 0), cell + Vector2i(0, 1), cell + Vector2i(1, 1)]
+	for c in cells:
+		occupied.erase(c)
+	buildings.erase(cell)
+	if def["cat"] == "entreprise":
+		enterprises -= 1
+	if kind == "ecole":
+		schools -= 1
+	_message("%s vendue : +%d d'argent" % [def["name"], refund])
+
+
 func _add_housing_defs() -> void:
 	CATEGORIES["habitation"] = []
 	for hcat in HOUSING_CATS:
@@ -1155,12 +1407,12 @@ func make_housing(hcat: String, style: String) -> Node3D:
 	return root
 
 
-func _housing_at_screen(screen_pos: Vector2) -> Variant:
+func _upgrade_at_screen(screen_pos: Vector2) -> Variant:
 	var best := 50.0
 	var result = null
 	for cell in buildings:
 		var b: Dictionary = buildings[cell]
-		if DEFS[b["type"]]["cat"] != "habitation":
+		if DEFS[b["type"]]["time"] <= 0.0:
 			continue
 		var center: Vector3 = b["node"].global_position + Vector3(0, 1.2 * b["node"].scale.x, 0)
 		if camera.is_position_behind(center):
@@ -1178,7 +1430,7 @@ func _upgrade_building(cell: Vector2i) -> void:
 	if b["level"] >= 10:
 		_message("Ce batiment est deja au niveau maximum (10) !")
 		return
-	var cost := int(def["cost"] * 0.8 * b["level"])
+	var cost := 50 * int(b["level"])
 	if argent < cost:
 		_message("Amelioration niveau %d : %d d'argent requis !" % [b["level"] + 1, cost])
 		return
@@ -1188,7 +1440,10 @@ func _upgrade_building(cell: Vector2i) -> void:
 	b["node"].scale = Vector3(s, s, s)
 	if b["coin"] != null:
 		b["coin"].position = b["node"].position + Vector3(0, _coin_height(b["type"]) * s, 0)
-	_message("%s passe au niveau %d ! Plus d'habitants et plus d'impots." % [def["name"], b["level"]])
+	if def["cat"] == "habitation":
+		_message("%s passe au niveau %d ! Plus d'habitants et plus d'impots." % [def["name"], b["level"]])
+	else:
+		_message("%s passe au niveau %d ! Revenus augmentes." % [def["name"], b["level"]])
 
 
 
