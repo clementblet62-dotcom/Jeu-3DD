@@ -134,7 +134,7 @@ func _fallback_dimensions(hcat: String, building_level: int) -> Dictionary:
 			depth = 1.5
 		"gratte_ciel":
 			floors = roundi(10.0 + float(lvl - 1) * 40.0 / 9.0)
-			height = 6.0 + float(floors - 10) * 0.35
+			height = 8.0 + float(floors - 10) * 0.55
 			width = 1.3
 			depth = 1.3
 	return {"floors": floors, "height": height, "floor_height": height / float(floors), "width": width, "depth": depth}
@@ -157,7 +157,18 @@ func make_housing(def: Dictionary, building_level: int, dims: Dictionary) -> Nod
 	var sections: Array = []
 	var roof_width := width
 	var roof_depth := depth
-	if floors >= 8:
+	if floors >= 20:
+		var base_height := height * 0.55
+		var middle_height := height * 0.30
+		var base_floors := maxi(1, roundi(float(floors) * 0.55))
+		var middle_floors := maxi(1, roundi(float(floors) * 0.30))
+		var top_floors := maxi(1, floors - base_floors - middle_floors)
+		sections.append({"width": width, "depth": depth, "y": 0.0, "height": base_height, "floors": base_floors})
+		sections.append({"width": width * 0.85, "depth": depth * 0.88, "y": base_height, "height": middle_height, "floors": middle_floors})
+		sections.append({"width": width * 0.68, "depth": depth * 0.74, "y": base_height + middle_height, "height": height - base_height - middle_height, "floors": top_floors})
+		roof_width = width * 0.68
+		roof_depth = depth * 0.74
+	elif floors >= 8:
 		var lower_height := height * 0.72
 		var lower_floors := maxi(1, roundi(float(floors) * 0.72))
 		var upper_floors := maxi(1, floors - lower_floors)
@@ -210,29 +221,31 @@ func _add_section(root: Node3D, section: Dictionary, palette: Dictionary, add_do
 	var floor_height := section_height / float(floors)
 	var frames: Array = []
 	var glass: Array = []
-	var columns := 3 if width >= 1.45 else 2
-	var side_columns := 2 if depth >= 1.4 else 1
+	var columns := 2
+	if width >= 1.1:
+		columns = 3
+	if width >= 1.5:
+		columns = 4
+	var side_columns := 1
+	if depth >= 1.2:
+		side_columns = 2
+	if depth >= 1.6:
+		side_columns = 3
 	var window_h := minf(0.42, floor_height * 0.55)
-	var window_w := minf(0.32, width * 0.2)
+	var window_w := minf(0.30, width / float(columns + 1) * 0.72)
 	for f in range(floors):
 		var wy := y0 + (float(f) + 0.5) * floor_height
 		for face in [-1, 1]:
 			var face_f := float(face)
 			for i in range(columns):
-				var wx := 0.0
-				if columns == 2:
-					wx = -width * 0.24 + float(i) * width * 0.48
-				else:
-					wx = -width * 0.3 + float(i) * width * 0.3
+				var wx := (float(i) - float(columns - 1) * 0.5) * (width / float(columns + 1))
 				if add_door and f == 0 and face == 1 and absf(wx) < 0.25:
 					continue
 				_append_window(frames, glass, Vector3(wx, wy, face_f * (depth / 2.0 + 0.03)), Vector2(window_w, window_h), "z", face_f)
 		for side in [-1, 1]:
 			var side_f := float(side)
 			for i in range(side_columns):
-				var wz := 0.0
-				if side_columns == 2:
-					wz = -depth * 0.22 + float(i) * depth * 0.44
+				var wz := (float(i) - float(side_columns - 1) * 0.5) * (depth / float(side_columns + 1))
 				_append_window(frames, glass, Vector3(side_f * (width / 2.0 + 0.03), wy, wz), Vector2(window_w, window_h), "x", side_f)
 	root.add_child(_multi_mesh(frames, palette["frame"]))
 	root.add_child(_multi_mesh(glass, palette["glass"]))
@@ -259,10 +272,10 @@ func make_structure(kind: String, _def: Dictionary) -> Node3D:
 		"eau": [1.5, 1.5, 1.4, Color(0.55, 0.6, 0.65), Color(0.2, 0.45, 0.75)],
 		"electricite": [1.7, 1.5, 1.4, Color(0.4, 0.42, 0.46), Color(0.85, 0.7, 0.2)],
 		"assainissement": [1.7, 1.5, 1.1, Color(0.35, 0.48, 0.43), Color(0.2, 0.5, 0.5)],
-		"centre_commercial": [3.6, 3.6, 2.6, Color(0.48, 0.38, 0.62), Color(0.28, 0.2, 0.42)],
-		"bureau": [1.5, 1.5, 2.8, Color(0.35, 0.42, 0.5), Color(0.2, 0.27, 0.34)],
+		"centre_commercial": [3.6, 3.6, 3.4, Color(0.48, 0.38, 0.62), Color(0.28, 0.2, 0.42)],
+		"bureau": [1.5, 1.5, 4.0, Color(0.35, 0.42, 0.5), Color(0.2, 0.27, 0.34)],
 		"btp": [1.6, 1.5, 1.5, Color(0.85, 0.65, 0.18), Color(0.55, 0.4, 0.1)],
-		"tech": [1.5, 1.5, 2.2, Color(0.2, 0.3, 0.55), Color(0.1, 0.18, 0.35)],
+		"tech": [1.5, 1.5, 3.4, Color(0.2, 0.3, 0.55), Color(0.1, 0.18, 0.35)],
 		"usine": [1.8, 1.6, 1.5, Color(0.42, 0.44, 0.46), Color(0.25, 0.27, 0.3)],
 		"mairie": [1.9, 1.8, 1.8, Color(0.85, 0.8, 0.68), Color(0.55, 0.25, 0.25)]
 	}
@@ -458,6 +471,9 @@ func make_route() -> Node3D:
 	root.add_child(_box(Vector3(BUILD_CELL, 0.04, 0.16), Vector3(0, 0.12, 0.92), Color(0.65, 0.67, 0.65)))
 	for x in [-0.6, 0.0, 0.6]:
 		root.add_child(_box(Vector3(0.28, 0.025, 0.08), Vector3(x, 0.125, 0), Color(0.95, 0.85, 0.35)))
+	for z in [-0.35, 0.35]:
+		for x in [-0.6, 0.0, 0.6]:
+			root.add_child(_box(Vector3(0.22, 0.02, 0.05), Vector3(x, 0.125, z), Color(0.85, 0.85, 0.8)))
 	for x in [-0.7, -0.35, 0.0, 0.35, 0.7]:
 		root.add_child(_box(Vector3(0.12, 0.025, 0.35), Vector3(x, 0.125, 0.65), Color(0.9, 0.9, 0.85)))
 	return root

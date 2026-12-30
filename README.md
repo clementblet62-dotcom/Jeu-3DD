@@ -58,9 +58,9 @@ La catégorie **Commodités** du menu contient **30 éléments de décoration** 
 Les anciens modèles 3D ont été remplacés par un **nouveau module graphique** (`scripts/city_graphics.gd`), inspiré de la photo SimCity :
 
 - façades vitrées denses, fenêtres sur plusieurs côtés, balcons et toits techniques ;
-- gratte-ciele avec retraits, poteaux, bandes d'étages et antennes ;
+- gratte-ciele très hauts avec jusqu'à trois retraits, façades plus denses, poteaux, bandes d'étages et antennes ;
 - commerces avec enseignes et objets liés à leur fonction ;
-- routes avec trottoirs, marquages et passages piétons ;
+- routes larges avec trottoirs, plusieurs files de marquage et passages piétons ;
 - île, eau, arbres et rochers avec un nouveau style low-poly.
 
 **Le système de jeu, les niveaux, l'économie, les contrôles et les sauvegardes sont conservés.**

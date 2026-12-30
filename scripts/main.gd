@@ -826,7 +826,7 @@ func housing_height(hcat: String, building_level: int) -> float:
 		"grand_appart":
 			return 3.6 + float(lvl - 1) * 0.95
 		"gratte_ciel":
-			return 6.0 + float(gratte_ciel_floors(lvl) - 10) * 0.35
+			return 8.0 + float(gratte_ciel_floors(lvl) - 10) * 0.55
 		_:
 			return 0.8
 
