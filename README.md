@@ -9,25 +9,37 @@ Explore une **ile de 100 x 100 cases**, construis ta ville, fais produire tes ba
 - **Glisser du doigt** (ou glisser a la souris avec le bouton gauche) : tourner la vue a **360 degres**
 - **Deux doigts** (ou **clic droit maintenu**, ou **fleches du clavier**) : se **deplacer**
 - **Zoom** : **molette de la souris** ou **pincer/ecarteler deux doigts**
-- **Toucher brièvement** : collecter une piece doree, enlever un arbre/roche (mode Explorer) ou construire
+- **Toucher brièvement** : collecter une piece doree, ameliorer une habitation, enlever un arbre/roche (mode Explorer) ou construire
 
 ## Collecte des revenus
 
-Chaque batiment productif fabrique de l'argent toutes les petites, moyennes ou longues periodes. Quand un revenu est pret, une **piece doree apparition au-dessus du batiment**.
+Chaque batiment productif fabrique de l'argent selon sa periode. Quand un revenu est pret, une **piece doree apparition au-dessus du batiment**.
 
 **Touche la piece doree** pour recevoir **l'argent ET l'XP** correspondants. La piece disparait, et réapparaitra au prochain revenu.
 
-Le total des revenus en attente est affiche en haut de l'ecran (« En attente »).
-
 ## Les categories de batiments
 
-| Catégorie | Rendement | Temps de production | Types |
-|---|---|---|---|
-| Commerce de proximité | Faible | Court (moins de 5 min) | Commerce, Épicerie, Boulangerie, Poissonnerie, Boucherie, Bar, Restaurant, Pharmacie |
-| Centre commercial | Moyen | Moyen (moins de 20 min) | Centre commercial (grand batiment, 4 cases) |
-| Entreprise | Variable (profit aléatoire) | Moyen à long | Bureau, Entreprise BTP, Entreprise Tech |
-| Usine | Élevé | Long (1 h à 3 h) | Usine — nécessite d'avoir construit au moins une **entreprise** |
-| Services | — | — | Route, Maison, Parc, École, Hôpital |
+| Catégorie | Contenu |
+|---|---|
+| Services | Route, Parc, École, Hôpital |
+| Habitations | 5 categories x 3 styles (classique, moderne, luxe) = 15 types |
+| Commerce de proximité | Commerce, Épicerie, Boulangerie, Poissonnerie, Boucherie, Bar, Restaurant, Pharmacie —cycles courts |
+| Commercial | Centre commercial (grand batiment, 4 cases) —cycles moyens |
+| Entreprise | Bureau, Entreprise BTP, Entreprise Tech —profit aléatoire |
+| Usine | Usine —cycles longs (1 h à 3 h), nécessite une entreprise construite |
+| Gouvernement | **Mairie** —collecte l'impôt des habitants |
+
+Chaque commerce de proximité a son **design 3D unique** selon sa spécialité.
+
+## Habitations et améliorations
+
+- **5 categories** : Petite maison, Grande maison, Appartement de banlieue, Grand appartement, Gratte-ciel.
+- **3 styles** pour chacune : **classique**, **moderne**, **luxe** (couleurs, toits et couts différents).
+- Chaque habitation peut monter jusqu'au **niveau 10**, en **dépensant de l'argent** en la touchant :
+  - **plus d'habitants** (capacité augmentée),
+  - **plus d'impôts** (revenus augmentés),
+  - **le design grandit** (le batiment s'agrandit visuellement).
+- **Impôt des habitants** : toutes les **30 minutes**, chaque habitant rapporte un petit impôt, **collecté à la mairie** (piece doree au-dessus de la mairie, comme pour les commerces).
 
 ## XP et niveaux
 
@@ -63,6 +75,6 @@ Ou directement depuis un terminal Linux :
 
 - `project.godot` : configuration du projet Godot
 - `scenes/main.tscn` : scene principale
-- `scripts/main.gd` : camera 360 et zoom, interface par categories, production, collecte par pieces dorees, XP et niveaux
+- `scripts/main.gd` : camera 360 et zoom, interface par categories, habitations et improvements, production, collecte par pieces dorees, XP et niveaux
 - `scripts/island.gd` : generation du terrain, de la mer, des arbres et des roches
 - `icon.svg` : icone du projet

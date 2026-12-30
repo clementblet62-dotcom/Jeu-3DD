@@ -4,18 +4,30 @@ const PAN_SPEED := 40.0
 const TAP_MAX_MOVE := 12.0
 const BUILD_CELL := 2.0
 const MAX_LEVEL := 100
-const HOUSE_CAPACITY := 4
-const CAT_NAMES := {"service": "Services", "proximite": "Proximité", "commercial": "Commercial", "entreprise": "Entreprise", "usine": "Usine"}
-const CATEGORIES := {
-	"service": ["route", "maison", "parc", "ecole", "hopital"],
+const POP_TAX_PER_HABITANT := 1
+const CAT_NAMES := {"service": "Services", "habitation": "Habitations", "proximite": "Proximité", "commercial": "Commercial", "entreprise": "Entreprise", "usine": "Usine", "gouvernement": "Gouvernement"}
+const HOUSING_CATS := {
+	"petite_maison": {"name": "Petite maison", "cost": 50, "time": 300.0, "income": 10, "capacity": 2, "unlock": 1, "xp": 15, "coin_h": 2.2},
+	"grande_maison": {"name": "Grande maison", "cost": 120, "time": 600.0, "income": 25, "capacity": 5, "unlock": 3, "xp": 25, "coin_h": 2.8},
+	"appart_banlieue": {"name": "Appartement de banlieue", "cost": 250, "time": 900.0, "income": 50, "capacity": 12, "unlock": 6, "xp": 35, "coin_h": 3.2},
+	"grand_appart": {"name": "Grand appartement", "cost": 500, "time": 1200.0, "income": 90, "capacity": 25, "unlock": 10, "xp": 45, "coin_h": 4.2},
+	"gratte_ciel": {"name": "Gratte-ciel", "cost": 1000, "time": 1800.0, "income": 200, "capacity": 60, "unlock": 15, "xp": 60, "coin_h": 6.0}
+}
+const STYLES := {
+	"classique": {"name": "classique", "cost_mult": 1.0, "income_mult": 1.0},
+	"moderne": {"name": "moderne", "cost_mult": 1.3, "income_mult": 1.2},
+	"luxe": {"name": "luxe", "cost_mult": 1.8, "income_mult": 1.5}
+}
+var CATEGORIES := {
+	"service": ["route", "parc", "ecole", "hopital"],
 	"proximite": ["commerce", "epicerie", "boulangerie", "poissonnerie", "boucherie", "bar", "restaurant", "pharmacie"],
 	"commercial": ["centre_commercial"],
 	"entreprise": ["bureau", "btp", "tech"],
-	"usine": ["usine"]
+	"usine": ["usine"],
+	"gouvernement": ["mairie"]
 }
-const DEFS := {
+var DEFS := {
 	"route": {"name": "Route", "cat": "service", "cost": 10, "xp": 5, "unlock": 1, "time": 0.0, "income": 0, "random": false},
-	"maison": {"name": "Maison", "cat": "service", "cost": 50, "xp": 15, "unlock": 1, "time": 0.0, "income": 0, "random": false},
 	"parc": {"name": "Parc", "cat": "service", "cost": 30, "xp": 10, "unlock": 2, "time": 0.0, "income": 0, "random": false},
 	"ecole": {"name": "École", "cat": "service", "cost": 120, "xp": 25, "unlock": 5, "time": 0.0, "income": 0, "random": false},
 	"hopital": {"name": "Hôpital", "cat": "service", "cost": 200, "xp": 30, "unlock": 10, "time": 0.0, "income": 0, "random": false},
@@ -31,7 +43,8 @@ const DEFS := {
 	"bureau": {"name": "Bureau", "cat": "entreprise", "cost": 200, "xp": 30, "unlock": 5, "time": 600.0, "income": 60, "random": true},
 	"btp": {"name": "Entreprise BTP", "cat": "entreprise", "cost": 300, "xp": 36, "unlock": 12, "time": 900.0, "income": 90, "random": true},
 	"tech": {"name": "Entreprise Tech", "cat": "entreprise", "cost": 450, "xp": 45, "unlock": 18, "time": 1200.0, "income": 140, "random": true},
-	"usine": {"name": "Usine", "cat": "usine", "cost": 600, "xp": 50, "unlock": 15, "time": 5400.0, "income": 400, "random": false}
+	"usine": {"name": "Usine", "cat": "usine", "cost": 600, "xp": 50, "unlock": 15, "time": 5400.0, "income": 400, "random": false},
+	"mairie": {"name": "Mairie", "cat": "gouvernement", "cost": 300, "xp": 30, "unlock": 2, "time": 1800.0, "income": 0, "random": false, "population_tax": true, "coin_h": 4.0}
 }
 
 var island
@@ -53,7 +66,6 @@ var population := 0
 var bonheur := 100
 var level := 1
 var xp := 0
-var houses := 0
 var schools := 0
 var enterprises := 0
 var growth_timer := 0.0
@@ -71,6 +83,7 @@ var pinch_dist := 0.0
 
 func _ready() -> void:
 	rng.randomize()
+	_add_housing_defs()
 	_setup_environment()
 	_setup_light()
 	_setup_camera()
@@ -154,20 +167,22 @@ func _setup_ui() -> void:
 	var explorer_button := _make_tool_button("Explorer", 16)
 	explorer_button.pressed.connect(_select_category.bind("explorer"))
 	cat_row.add_child(explorer_button)
-	for cat in ["service", "proximite", "commercial", "entreprise", "usine"]:
+	for cat in ["service", "habitation", "proximite", "commercial", "entreprise", "usine", "gouvernement"]:
 		var button := _make_tool_button(CAT_NAMES[cat], 16)
 		button.pressed.connect(_select_category.bind(cat))
 		cat_row.add_child(button)
 
+	var scroll := ScrollContainer.new()
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	scroll.offset_top = -156
+	scroll.offset_bottom = -20
+	layer.add_child(scroll)
 	building_grid = GridContainer.new()
 	building_grid.columns = 4
-	building_grid.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	building_grid.offset_top = -156
-	building_grid.offset_bottom = -20
+	building_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	building_grid.add_theme_constant_override("h_separation", 8)
 	building_grid.add_theme_constant_override("v_separation", 8)
-	building_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(building_grid)
+	scroll.add_child(building_grid)
 	_select_category("service")
 
 
@@ -291,19 +306,25 @@ func _produce(delta: float) -> void:
 		b["progress"] += delta
 		while b["progress"] >= time:
 			b["progress"] -= time
-			var gain: int = int(def["income"])
+			var gain: int = int(def["income"]) * b["level"]
+			if def.get("population_tax", false):
+				gain = population * POP_TAX_PER_HABITANT
 			if def["random"]:
 				gain = int(gain * rng.randf_range(0.5, 1.5))
-			b["pending"] += gain
-			_ensure_coin(b)
-			b["coin"].visible = true
-			produced = true
+			if gain > 0:
+				b["pending"] += gain
+				_ensure_coin(b)
+				b["coin"].visible = true
+				produced = true
 	if produced:
 		_update_stats()
 
 
 func _coin_height(kind: String) -> float:
-	if DEFS[kind].get("big", false):
+	var def: Dictionary = DEFS[kind]
+	if def.has("coin_h"):
+		return def["coin_h"]
+	if def.get("big", false):
 		return 4.5
 	return 3.0
 
@@ -323,7 +344,7 @@ func _ensure_coin(b: Dictionary) -> void:
 	mat.metallic = 0.6
 	mat.roughness = 0.3
 	coin.material_override = mat
-	coin.position = b["node"].position + Vector3(0, _coin_height(b["type"]), 0)
+	coin.position = b["node"].position + Vector3(0, _coin_height(b["type"]) * b["node"].scale.x, 0)
 	coin.visible = false
 	add_child(coin)
 	b["coin"] = coin
@@ -464,6 +485,11 @@ func handle_tap(screen_pos: Vector2) -> void:
 		_collect_building(coin_cell)
 		_update_stats()
 		return
+	var housing_cell = _housing_at_screen(screen_pos)
+	if housing_cell != null:
+		_upgrade_building(housing_cell)
+		_update_stats()
+		return
 	if mode == "explorer":
 		var removed: String = island.try_remove_at_screen(screen_pos, camera)
 		if removed == "":
@@ -530,13 +556,10 @@ func _place_building(screen_pos: Vector2) -> void:
 	add_child(node)
 	for c in cells:
 		occupied[c] = true
-	buildings[cell] = {"type": mode, "node": node, "progress": 0.0, "pending": 0, "coin": null}
+	buildings[cell] = {"type": mode, "node": node, "progress": 0.0, "pending": 0, "coin": null, "level": 1}
 	if def["cat"] == "entreprise":
 		enterprises += 1
 	match mode:
-		"maison":
-			houses += 1
-			bonheur -= 5
 		"parc":
 			bonheur += 10
 		"ecole":
@@ -552,7 +575,12 @@ func _place_building(screen_pos: Vector2) -> void:
 
 
 func _capacity() -> int:
-	return houses * HOUSE_CAPACITY + schools * 2
+	var cap := schools * 2
+	for cell in buildings:
+		var b: Dictionary = buildings[cell]
+		if DEFS[b["type"]]["cat"] == "habitation":
+			cap += int(DEFS[b["type"]]["capacity"]) * int(b["level"])
+	return cap
 
 
 func _update_population() -> void:
@@ -663,6 +691,8 @@ func make_shop(kind: String) -> Node3D:
 func make_building(kind: String) -> Node3D:
 	if DEFS[kind]["cat"] == "proximite":
 		return make_shop(kind)
+	if DEFS[kind]["cat"] == "habitation":
+		return make_housing(DEFS[kind]["hcat"], DEFS[kind]["style"])
 	var root := Node3D.new()
 	match kind:
 		"route":
@@ -712,6 +742,11 @@ func make_building(kind: String) -> Node3D:
 			antenna.mesh = antenna_mesh
 			antenna.position = Vector3(0, 2.1, 0)
 			root.add_child(_with_material(antenna, Color(0.7, 0.7, 0.7)))
+		"mairie":
+			root.add_child(_box(Vector3(1.8, 1.4, 1.8), Vector3(0, 0.7, 0), Color(0.9, 0.85, 0.7)))
+			root.add_child(_sphere(Vector3(0, 1.7, 0), 0.7, Vector3(1, 0.6, 1), Color(0.7, 0.3, 0.3)))
+			root.add_child(_cylinder(Vector3(0, 2.4, 0), 0.05, 0.8, Color(0.6, 0.6, 0.6)))
+			root.add_child(_box(Vector3(0.3, 0.2, 0.05), Vector3(0.18, 2.7, 0), Color(0.85, 0.2, 0.2)))
 		"usine":
 			root.add_child(_box(Vector3(1.6, 1.2, 1.6), Vector3(0, 0.6, 0), Color(0.5, 0.5, 0.55)))
 			var chimney := MeshInstance3D.new()
@@ -743,3 +778,106 @@ func _material(color: Color) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
 	return mat
+
+
+func _add_housing_defs() -> void:
+	CATEGORIES["habitation"] = []
+	for hcat in HOUSING_CATS:
+		var base: Dictionary = HOUSING_CATS[hcat]
+		for style in STYLES:
+			var st: Dictionary = STYLES[style]
+			var key: String = hcat + "_" + style
+			DEFS[key] = {
+				"name": "%s %s" % [base["name"], st["name"]],
+				"cat": "habitation",
+				"cost": int(base["cost"] * st["cost_mult"]),
+				"xp": base["xp"],
+				"unlock": base["unlock"],
+				"time": base["time"],
+				"income": int(base["income"] * st["income_mult"]),
+				"random": false,
+				"capacity": base["capacity"],
+				"hcat": hcat,
+				"style": style,
+				"coin_h": base["coin_h"]
+			}
+			CATEGORIES["habitation"].append(key)
+
+
+func make_housing(hcat: String, style: String) -> Node3D:
+	var root := Node3D.new()
+	var body: Color
+	var roof: Color
+	match style:
+		"moderne":
+			body = Color(0.6, 0.65, 0.7)
+			roof = Color(0.3, 0.35, 0.45)
+		"luxe":
+			body = Color(0.95, 0.95, 0.98)
+			roof = Color(0.85, 0.7, 0.2)
+		_:
+			body = Color(0.85, 0.75, 0.6)
+			roof = Color(0.8, 0.3, 0.25)
+	match hcat:
+		"petite_maison":
+			root.add_child(_box(Vector3(1.0, 0.8, 1.0), Vector3(0, 0.4, 0), body))
+			if style == "classique":
+				root.add_child(_cylinder(Vector3(0, 1.1, 0), 0.8, 0.6, roof, Vector3(0, 45, 0), 0.0))
+			else:
+				root.add_child(_box(Vector3(1.2, 0.15, 1.2), Vector3(0, 0.9, 0), roof))
+		"grande_maison":
+			root.add_child(_box(Vector3(1.5, 1.2, 1.5), Vector3(0, 0.6, 0), body))
+			if style == "classique":
+				root.add_child(_cylinder(Vector3(0, 1.6, 0), 1.1, 0.8, roof, Vector3(0, 45, 0), 0.0))
+			else:
+				root.add_child(_box(Vector3(1.7, 0.15, 1.7), Vector3(0, 1.3, 0), roof))
+		"appart_banlieue":
+			root.add_child(_box(Vector3(1.5, 1.8, 1.5), Vector3(0, 0.9, 0), body))
+			root.add_child(_box(Vector3(1.7, 0.15, 1.7), Vector3(0, 1.9, 0), roof))
+		"grand_appart":
+			root.add_child(_box(Vector3(1.6, 2.6, 1.6), Vector3(0, 1.3, 0), body))
+			root.add_child(_box(Vector3(1.8, 0.15, 1.8), Vector3(0, 2.7, 0), roof))
+		"gratte_ciel":
+			root.add_child(_box(Vector3(1.3, 4.0, 1.3), Vector3(0, 2.0, 0), body))
+			root.add_child(_box(Vector3(1.5, 0.15, 1.5), Vector3(0, 4.1, 0), roof))
+			root.add_child(_cylinder(Vector3(0, 4.7, 0), 0.06, 1.0, roof))
+	return root
+
+
+func _housing_at_screen(screen_pos: Vector2) -> Variant:
+	var best := 50.0
+	var result = null
+	for cell in buildings:
+		var b: Dictionary = buildings[cell]
+		if DEFS[b["type"]]["cat"] != "habitation":
+			continue
+		var center: Vector3 = b["node"].global_position + Vector3(0, 1.2 * b["node"].scale.x, 0)
+		if camera.is_position_behind(center):
+			continue
+		var d := camera.unproject_position(center).distance_to(screen_pos)
+		if d < best:
+			best = d
+			result = cell
+	return result
+
+
+func _upgrade_building(cell: Vector2i) -> void:
+	var b: Dictionary = buildings[cell]
+	var def: Dictionary = DEFS[b["type"]]
+	if b["level"] >= 10:
+		_message("Ce batiment est deja au niveau maximum (10) !")
+		return
+	var cost := int(def["cost"] * 0.8 * b["level"])
+	if argent < cost:
+		_message("Amelioration niveau %d : %d d'argent requis !" % [b["level"] + 1, cost])
+		return
+	argent -= cost
+	b["level"] += 1
+	var s: float = 1.0 + (b["level"] - 1) * 0.08
+	b["node"].scale = Vector3(s, s, s)
+	if b["coin"] != null:
+		b["coin"].position = b["node"].position + Vector3(0, _coin_height(b["type"]) * s, 0)
+	_message("%s passe au niveau %d ! Plus d'habitants et plus d'impots." % [def["name"], b["level"]])
+
+
+
