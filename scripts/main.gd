@@ -5,12 +5,34 @@ const TAP_MAX_MOVE := 12.0
 const BUILD_CELL := 2.0
 const MAX_LEVEL := 100
 const HOUSE_CAPACITY := 4
-const TAX_XP := 2
-const NAMES := {"route": "Route", "maison": "Maison", "parc": "Parc", "commerce": "Commerce", "ecole": "École", "hopital": "Hôpital", "usine": "Usine"}
-const COSTS := {"route": 10, "maison": 50, "parc": 30, "commerce": 80, "ecole": 120, "hopital": 200, "usine": 250}
-const UNLOCKS := {"route": 1, "maison": 1, "parc": 2, "commerce": 3, "ecole": 5, "hopital": 10, "usine": 15}
-const BUILD_XP := {"route": 5, "maison": 15, "parc": 10, "commerce": 20, "ecole": 25, "hopital": 30, "usine": 35}
-const TOOLS := ["route", "maison", "parc", "commerce", "ecole", "hopital", "usine"]
+const CAT_NAMES := {"service": "Services", "proximite": "Proximité", "commercial": "Commercial", "entreprise": "Entreprise", "usine": "Usine"}
+const CATEGORIES := {
+	"service": ["route", "maison", "parc", "ecole", "hopital"],
+	"proximite": ["commerce", "epicerie", "boulangerie", "poissonnerie", "boucherie", "bar", "restaurant", "pharmacie"],
+	"commercial": ["centre_commercial"],
+	"entreprise": ["bureau", "btp", "tech"],
+	"usine": ["usine"]
+}
+const DEFS := {
+	"route": {"name": "Route", "cat": "service", "cost": 10, "xp": 5, "unlock": 1, "time": 0.0, "income": 0, "random": false},
+	"maison": {"name": "Maison", "cat": "service", "cost": 50, "xp": 15, "unlock": 1, "time": 0.0, "income": 0, "random": false},
+	"parc": {"name": "Parc", "cat": "service", "cost": 30, "xp": 10, "unlock": 2, "time": 0.0, "income": 0, "random": false},
+	"ecole": {"name": "École", "cat": "service", "cost": 120, "xp": 25, "unlock": 5, "time": 0.0, "income": 0, "random": false},
+	"hopital": {"name": "Hôpital", "cat": "service", "cost": 200, "xp": 30, "unlock": 10, "time": 0.0, "income": 0, "random": false},
+	"commerce": {"name": "Commerce", "cat": "proximite", "cost": 80, "xp": 20, "unlock": 1, "time": 120.0, "income": 15, "random": false},
+	"epicerie": {"name": "Épicerie", "cat": "proximite", "cost": 60, "xp": 12, "unlock": 1, "time": 100.0, "income": 12, "random": false},
+	"boulangerie": {"name": "Boulangerie", "cat": "proximite", "cost": 70, "xp": 14, "unlock": 2, "time": 120.0, "income": 14, "random": false},
+	"poissonnerie": {"name": "Poissonnerie", "cat": "proximite", "cost": 90, "xp": 16, "unlock": 2, "time": 150.0, "income": 18, "random": false},
+	"boucherie": {"name": "Boucherie", "cat": "proximite", "cost": 100, "xp": 18, "unlock": 2, "time": 180.0, "income": 20, "random": false},
+	"bar": {"name": "Bar", "cat": "proximite", "cost": 110, "xp": 20, "unlock": 3, "time": 180.0, "income": 22, "random": false},
+	"restaurant": {"name": "Restaurant", "cat": "proximite", "cost": 150, "xp": 24, "unlock": 4, "time": 270.0, "income": 30, "random": false},
+	"pharmacie": {"name": "Pharmacie", "cat": "proximite", "cost": 130, "xp": 22, "unlock": 6, "time": 240.0, "income": 25, "random": false},
+	"centre_commercial": {"name": "Centre commercial", "cat": "commercial", "cost": 400, "xp": 40, "unlock": 8, "time": 720.0, "income": 120, "random": false, "big": true},
+	"bureau": {"name": "Bureau", "cat": "entreprise", "cost": 200, "xp": 30, "unlock": 5, "time": 600.0, "income": 60, "random": true},
+	"btp": {"name": "Entreprise BTP", "cat": "entreprise", "cost": 300, "xp": 36, "unlock": 12, "time": 900.0, "income": 90, "random": true},
+	"tech": {"name": "Entreprise Tech", "cat": "entreprise", "cost": 450, "xp": 45, "unlock": 18, "time": 1200.0, "income": 140, "random": true},
+	"usine": {"name": "Usine", "cat": "usine", "cost": 600, "xp": 50, "unlock": 15, "time": 5400.0, "income": 400, "random": false}
+}
 
 var island
 var pivot: Node3D
@@ -19,23 +41,21 @@ var stats_label: Label
 var info_label: Label
 var message_label: Label
 var selected_label: Label
+var building_grid: GridContainer
 var buildings: Dictionary = {}
-var build_buttons: Dictionary = {}
+var occupied: Dictionary = {}
+var rng := RandomNumberGenerator.new()
 
 var mode := "explorer"
+var current_category := "service"
 var argent := 500
 var population := 0
 var bonheur := 100
 var level := 1
 var xp := 0
 var houses := 0
-var shops := 0
-var parks := 0
-var roads := 0
 var schools := 0
-var hospitals := 0
-var factories := 0
-var income_timer := 0.0
+var enterprises := 0
 var growth_timer := 0.0
 
 var cam_dist := 184.0
@@ -50,13 +70,13 @@ var pinch_dist := 0.0
 
 
 func _ready() -> void:
+	rng.randomize()
 	_setup_environment()
 	_setup_light()
 	_setup_camera()
 	island = preload("res://scripts/island.gd").new()
 	add_child(island)
 	_setup_ui()
-	_refresh_unlocks()
 	_select_tool("explorer")
 	_update_stats()
 	_update_camera()
@@ -97,7 +117,7 @@ func _setup_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 
-	stats_label = _make_label(26)
+	stats_label = _make_label(24)
 	stats_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	stats_label.offset_top = 8
 	stats_label.offset_bottom = 72
@@ -111,45 +131,50 @@ func _setup_ui() -> void:
 
 	message_label = _make_label(22)
 	message_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	message_label.offset_top = -248
-	message_label.offset_bottom = -208
+	message_label.offset_top = -288
+	message_label.offset_bottom = -252
 	layer.add_child(message_label)
-	message_label.text = "Gagne de l'XP en construisant et en collectant des impots pour debloquer de nouveaux batiments !"
+	message_label.text = "Les batiments produisent de l'argent : touche la piece doree au-dessus d'eux pour la collecter !"
 
 	selected_label = _make_label(24)
 	selected_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	selected_label.offset_top = -204
-	selected_label.offset_bottom = -166
+	selected_label.offset_top = -248
+	selected_label.offset_bottom = -210
 	layer.add_child(selected_label)
 
-	var grid := GridContainer.new()
-	grid.columns = 4
-	grid.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	grid.offset_top = -160
-	grid.offset_bottom = -20
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 8)
-	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(grid)
+	var cat_row := HBoxContainer.new()
+	cat_row.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	cat_row.offset_top = -204
+	cat_row.offset_bottom = -160
+	cat_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	cat_row.add_theme_constant_override("separation", 6)
+	cat_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(cat_row)
 
-	var group := ButtonGroup.new()
-	var explorer_button := _make_tool_button("Explorer", group)
-	explorer_button.button_pressed = true
-	explorer_button.pressed.connect(_select_tool.bind("explorer"))
-	grid.add_child(explorer_button)
-	for kind in TOOLS:
-		var button := _make_tool_button("", group)
-		button.pressed.connect(_select_tool.bind(kind))
-		build_buttons[kind] = button
-		grid.add_child(button)
+	var explorer_button := _make_tool_button("Explorer", 16)
+	explorer_button.pressed.connect(_select_category.bind("explorer"))
+	cat_row.add_child(explorer_button)
+	for cat in ["service", "proximite", "commercial", "entreprise", "usine"]:
+		var button := _make_tool_button(CAT_NAMES[cat], 16)
+		button.pressed.connect(_select_category.bind(cat))
+		cat_row.add_child(button)
+
+	building_grid = GridContainer.new()
+	building_grid.columns = 4
+	building_grid.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	building_grid.offset_top = -156
+	building_grid.offset_bottom = -20
+	building_grid.add_theme_constant_override("h_separation", 8)
+	building_grid.add_theme_constant_override("v_separation", 8)
+	building_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(building_grid)
+	_select_category("service")
 
 
-func _make_tool_button(text: String, group: ButtonGroup) -> Button:
+func _make_tool_button(text: String, font_size: int) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.toggle_mode = true
-	button.button_group = group
-	button.add_theme_font_size_override("font_size", 18)
+	button.add_theme_font_size_override("font_size", font_size)
 	return button
 
 
@@ -161,25 +186,42 @@ func _make_label(font_size: int) -> Label:
 	return label
 
 
-func _refresh_unlocks() -> void:
-	for kind in TOOLS:
-		var button: Button = build_buttons[kind]
-		var unlocked: bool = level >= UNLOCKS[kind]
+func _select_category(cat: String) -> void:
+	current_category = cat
+	for child in building_grid.get_children():
+		building_grid.remove_child(child)
+		child.queue_free()
+	if cat == "explorer":
+		_select_tool("explorer")
+		return
+	for kind in CATEGORIES[cat]:
+		var def: Dictionary = DEFS[kind]
+		var button := _make_tool_button("", 16)
+		var unlocked: bool = level >= def["unlock"]
 		button.disabled = not unlocked
 		if unlocked:
-			button.text = "%s (%d)" % [NAMES[kind], COSTS[kind]]
+			button.text = "%s (%d)" % [def["name"], def["cost"]]
 		else:
-			button.text = "%s niv.%d" % [NAMES[kind], UNLOCKS[kind]]
+			button.text = "%s niv.%d" % [def["name"], def["unlock"]]
+		button.pressed.connect(_select_tool.bind(kind))
+		building_grid.add_child(button)
+	selected_label.text = "Catégorie : %s - choisis un bâtiment" % CAT_NAMES[cat]
+
+
+func _refresh_unlocks() -> void:
+	if current_category != "explorer":
+		_select_category(current_category)
 
 
 func _select_tool(kind: String) -> void:
-	if kind != "explorer" and level < UNLOCKS[kind]:
+	if kind == "explorer":
+		mode = "explorer"
+		selected_label.text = "Mode : Explorer - touche un arbre ou une roche"
+		return
+	if level < DEFS[kind]["unlock"]:
 		return
 	mode = kind
-	if kind == "explorer":
-		selected_label.text = "Mode : Explorer - touche un arbre ou une roche"
-	else:
-		selected_label.text = "Construction : %s (%d)" % [NAMES[kind], COSTS[kind]]
+	selected_label.text = "Construction : %s (%d)" % [DEFS[kind]["name"], DEFS[kind]["cost"]]
 
 
 func xp_needed() -> int:
@@ -199,27 +241,26 @@ func add_xp(amount: int) -> void:
 
 func _on_level_up() -> void:
 	_refresh_unlocks()
-	var unlocked_name := ""
-	for kind in TOOLS:
-		if UNLOCKS[kind] == level:
-			unlocked_name = NAMES[kind]
+	var unlocked_names := ""
+	for kind in DEFS:
+		if DEFS[kind]["unlock"] == level:
+			if unlocked_names != "":
+				unlocked_names += ", "
+			unlocked_names += DEFS[kind]["name"]
 	if level >= MAX_LEVEL:
 		_message("Niveau maximum de 100 atteint ! Bravo !")
-	elif unlocked_name != "":
-		_message("Niveau %d ! Nouveau batiment debloque : %s !" % [level, unlocked_name])
+	elif unlocked_names != "":
+		_message("Niveau %d ! Debloqué : %s !" % [level, unlocked_names])
 	else:
 		_message("Niveau %d atteint !" % level)
 
 
 func _process(delta: float) -> void:
-	income_timer += delta
-	if income_timer >= 3.0:
-		income_timer = 0.0
-		_collect_taxes()
 	growth_timer += delta
 	if growth_timer >= 2.0:
 		growth_timer = 0.0
 		_update_population()
+	_produce(delta)
 
 	var fwd := _ground_forward()
 	var right := fwd.cross(Vector3.UP).normalized()
@@ -235,6 +276,86 @@ func _process(delta: float) -> void:
 	if move != Vector3.ZERO:
 		pivot.position += move.normalized() * PAN_SPEED * delta
 		_clamp_pivot()
+
+
+func _produce(delta: float) -> void:
+	var produced := false
+	for cell in buildings:
+		var b: Dictionary = buildings[cell]
+		var def: Dictionary = DEFS[b["type"]]
+		if b["coin"] != null and b["coin"].visible:
+			b["coin"].rotation.y += delta * 2.0
+		var time: float = def["time"]
+		if time <= 0.0:
+			continue
+		b["progress"] += delta
+		while b["progress"] >= time:
+			b["progress"] -= time
+			var gain: int = int(def["income"])
+			if def["random"]:
+				gain = int(gain * rng.randf_range(0.5, 1.5))
+			b["pending"] += gain
+			_ensure_coin(b)
+			b["coin"].visible = true
+			produced = true
+	if produced:
+		_update_stats()
+
+
+func _coin_height(kind: String) -> float:
+	if DEFS[kind].get("big", false):
+		return 4.5
+	return 3.0
+
+
+func _ensure_coin(b: Dictionary) -> void:
+	if b["coin"] != null:
+		return
+	var coin := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = 0.5
+	mesh.bottom_radius = 0.5
+	mesh.height = 0.12
+	mesh.radial_segments = 16
+	coin.mesh = mesh
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(1.0, 0.84, 0.2)
+	mat.metallic = 0.6
+	mat.roughness = 0.3
+	coin.material_override = mat
+	coin.position = b["node"].position + Vector3(0, _coin_height(b["type"]), 0)
+	coin.visible = false
+	add_child(coin)
+	b["coin"] = coin
+
+
+func _coin_at_screen(screen_pos: Vector2) -> Variant:
+	var best := 60.0
+	var result = null
+	for cell in buildings:
+		var b: Dictionary = buildings[cell]
+		if b["pending"] <= 0 or b["coin"] == null or not b["coin"].visible:
+			continue
+		if camera.is_position_behind(b["coin"].global_position):
+			continue
+		var d := camera.unproject_position(b["coin"].global_position).distance_to(screen_pos)
+		if d < best:
+			best = d
+			result = cell
+	return result
+
+
+func _collect_building(cell: Vector2i) -> void:
+	var b: Dictionary = buildings[cell]
+	var gain: int = b["pending"]
+	if gain <= 0:
+		return
+	argent += gain
+	var xp_gain := 2 + int(gain / 25)
+	b["pending"] = 0
+	b["coin"].visible = false
+	_message("Revenus collectes : +%d  (+%d XP)" % [gain, xp_gain])
+	add_xp(xp_gain)
 
 
 func _ground_forward() -> Vector3:
@@ -338,6 +459,11 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func handle_tap(screen_pos: Vector2) -> void:
+	var coin_cell = _coin_at_screen(screen_pos)
+	if coin_cell != null:
+		_collect_building(coin_cell)
+		_update_stats()
+		return
 	if mode == "explorer":
 		var removed: String = island.try_remove_at_screen(screen_pos, camera)
 		if removed == "":
@@ -367,20 +493,34 @@ func _place_building(screen_pos: Vector2) -> void:
 		_message("Touche le sol de l'ile !")
 		return
 	var cell := world_to_build_cell(hit)
-	if cell.x < 0 or cell.x >= 50 or cell.y < 0 or cell.y >= 50:
-		return
-	if buildings.has(cell):
-		_message("Case deja occupee !")
-		return
+	var def: Dictionary = DEFS[mode]
+	var big: bool = def.get("big", false)
+	var cells: Array = [cell]
+	if big:
+		cells = [cell, cell + Vector2i(1, 0), cell + Vector2i(0, 1), cell + Vector2i(1, 1)]
+	for c in cells:
+		if c.x < 0 or c.x >= 50 or c.y < 0 or c.y >= 50:
+			return
+		if occupied.has(c):
+			_message("Case deja occupee !")
+			return
 	var center := build_cell_center(cell)
+	if big:
+		center += Vector3(BUILD_CELL / 2.0, 0, BUILD_CELL / 2.0)
 	var h: float = island.terrain_height_at(center.x, center.z)
 	if h < 1.0:
 		_message("Construis sur l'herbe, pas dans l'eau ou sur le sable !")
 		return
-	if island.nature_near(center, 2.0):
+	var radius := 3.0
+	if not big:
+		radius = 2.0
+	if island.nature_near(center, radius):
 		_message("Il y a un arbre ou une roche ici !")
 		return
-	var cost: int = COSTS[mode]
+	if mode == "usine" and enterprises == 0:
+		_message("Construis d'abord une entreprise !")
+		return
+	var cost: int = def["cost"]
 	if argent < cost:
 		_message("Pas assez d'argent !")
 		return
@@ -388,42 +528,31 @@ func _place_building(screen_pos: Vector2) -> void:
 	var node := make_building(mode)
 	node.position = Vector3(center.x, h, center.z)
 	add_child(node)
-	buildings[cell] = node
+	for c in cells:
+		occupied[c] = true
+	buildings[cell] = {"type": mode, "node": node, "progress": 0.0, "pending": 0, "coin": null}
+	if def["cat"] == "entreprise":
+		enterprises += 1
 	match mode:
 		"maison":
 			houses += 1
 			bonheur -= 5
-		"commerce":
-			shops += 1
 		"parc":
-			parks += 1
 			bonheur += 10
-		"route":
-			roads += 1
 		"ecole":
 			schools += 1
 			bonheur += 5
 		"hopital":
-			hospitals += 1
 			bonheur += 10
-		"usine":
-			factories += 1
-			bonheur -= 3
+		_:
+			pass
 	bonheur = clampi(bonheur, 0, 100)
-	_message("%s construite !" % NAMES[mode])
-	add_xp(BUILD_XP[mode])
+	_message("%s construite !" % def["name"])
+	add_xp(def["xp"])
 
 
 func _capacity() -> int:
 	return houses * HOUSE_CAPACITY + schools * 2
-
-
-func _collect_taxes() -> void:
-	var income := houses * 2 + shops * 5 + factories * 10
-	if income > 0:
-		argent += income
-		_message("Impots recus : +%d" % income)
-		add_xp(TAX_XP)
 
 
 func _update_population() -> void:
@@ -439,8 +568,11 @@ func _update_stats() -> void:
 	var xp_text := "MAX"
 	if level < MAX_LEVEL:
 		xp_text = "%d/%d" % [xp, xp_needed()]
-	stats_label.text = "Niveau %d/%d   XP : %s   Argent : %d\nPopulation : %d (max %d)   Bonheur : %d %%" % [
-		level, MAX_LEVEL, xp_text, argent, population, _capacity(), bonheur
+	var total_pending := 0
+	for cell in buildings:
+		total_pending += buildings[cell]["pending"]
+	stats_label.text = "Niveau %d/%d  XP : %s  Argent : %d  En attente : %d\nPopulation : %d (max %d)  Bonheur : %d %%" % [
+		level, MAX_LEVEL, xp_text, argent, total_pending, population, _capacity(), bonheur
 	]
 	info_label.text = "Arbres : %d   Roches : %d" % [island.alive_trees(), island.alive_rocks()]
 
@@ -449,7 +581,36 @@ func _message(text: String) -> void:
 	message_label.text = text
 
 
+func _shop_color(kind: String) -> Color:
+	match kind:
+		"epicerie":
+			return Color(0.3, 0.65, 0.3)
+		"boulangerie":
+			return Color(0.9, 0.6, 0.25)
+		"poissonnerie":
+			return Color(0.4, 0.7, 0.85)
+		"boucherie":
+			return Color(0.8, 0.35, 0.35)
+		"bar":
+			return Color(0.55, 0.35, 0.7)
+		"restaurant":
+			return Color(0.9, 0.45, 0.25)
+		"pharmacie":
+			return Color(0.85, 0.9, 0.85)
+		_:
+			return Color(0.3, 0.5, 0.9)
+
+
+func _shop(body: Color) -> Node3D:
+	var root := Node3D.new()
+	root.add_child(_box(Vector3(1.2, 1.0, 1.2), Vector3(0, 0.5, 0), body))
+	root.add_child(_box(Vector3(1.4, 0.2, 1.4), Vector3(0, 1.1, 0), body.darkened(0.3)))
+	return root
+
+
 func make_building(kind: String) -> Node3D:
+	if DEFS[kind]["cat"] == "proximite":
+		return _shop(_shop_color(kind))
 	var root := Node3D.new()
 	match kind:
 		"route":
@@ -475,14 +636,30 @@ func make_building(kind: String) -> Node3D:
 			foliage.mesh = sphere
 			foliage.position = Vector3(0, 1.0, 0)
 			root.add_child(_with_material(foliage, Color(0.15, 0.5, 0.2)))
-		"commerce":
-			root.add_child(_box(Vector3(1.4, 1.4, 1.4), Vector3(0, 0.7, 0), Color(0.3, 0.5, 0.9)))
 		"ecole":
 			root.add_child(_box(Vector3(1.6, 1.2, 1.6), Vector3(0, 0.6, 0), Color(0.95, 0.75, 0.3)))
 			root.add_child(_box(Vector3(1.8, 0.2, 1.8), Vector3(0, 1.3, 0), Color(0.7, 0.45, 0.2)))
 		"hopital":
 			root.add_child(_box(Vector3(1.6, 1.4, 1.6), Vector3(0, 0.7, 0), Color(0.95, 0.95, 0.95)))
 			root.add_child(_box(Vector3(1.8, 0.2, 1.8), Vector3(0, 1.5, 0), Color(0.85, 0.2, 0.2)))
+		"centre_commercial":
+			root.add_child(_box(Vector3(3.6, 2.0, 3.6), Vector3(0, 1.0, 0), Color(0.55, 0.4, 0.75)))
+			root.add_child(_box(Vector3(3.8, 0.2, 3.8), Vector3(0, 2.1, 0), Color(0.4, 0.3, 0.6)))
+		"bureau":
+			root.add_child(_box(Vector3(1.4, 2.2, 1.4), Vector3(0, 1.1, 0), Color(0.4, 0.45, 0.55)))
+		"btp":
+			root.add_child(_box(Vector3(1.5, 1.2, 1.5), Vector3(0, 0.6, 0), Color(0.9, 0.7, 0.2)))
+			root.add_child(_box(Vector3(1.7, 0.2, 1.7), Vector3(0, 1.3, 0), Color(0.6, 0.45, 0.1)))
+		"tech":
+			root.add_child(_box(Vector3(1.4, 1.6, 1.4), Vector3(0, 0.8, 0), Color(0.2, 0.3, 0.6)))
+			var antenna := MeshInstance3D.new()
+			var antenna_mesh := CylinderMesh.new()
+			antenna_mesh.top_radius = 0.06
+			antenna_mesh.bottom_radius = 0.08
+			antenna_mesh.height = 1.0
+			antenna.mesh = antenna_mesh
+			antenna.position = Vector3(0, 2.1, 0)
+			root.add_child(_with_material(antenna, Color(0.7, 0.7, 0.7)))
 		"usine":
 			root.add_child(_box(Vector3(1.6, 1.2, 1.6), Vector3(0, 0.6, 0), Color(0.5, 0.5, 0.55)))
 			var chimney := MeshInstance3D.new()
