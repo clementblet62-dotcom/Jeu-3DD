@@ -120,6 +120,7 @@ var info_income: Label
 var info_next: Label
 var upgrade_button: Button
 var info_rotate_button: Button
+var info_move_button: Button
 var services_box: VBoxContainer
 var info_cell := Vector2i(-1, -1)
 
@@ -288,6 +289,9 @@ func _setup_ui() -> void:
 	info_rotate_button = _make_tool_button("Tourner 90°", 18)
 	info_rotate_button.pressed.connect(_on_info_rotate_pressed)
 	info_vbox.add_child(info_rotate_button)
+	info_move_button = _make_tool_button("Déplacer", 18)
+	info_move_button.pressed.connect(_on_info_move_pressed)
+	info_vbox.add_child(info_move_button)
 	services_box = VBoxContainer.new()
 	services_box.visible = false
 	info_vbox.add_child(services_box)
@@ -2593,6 +2597,7 @@ func _open_building_info(cell: Vector2i) -> void:
 		return
 	info_cell = cell
 	info_rotate_button.visible = true
+	info_move_button.visible = b["type"] != "route"
 	info_title.text = building_display_name(b["type"], int(b["level"]))
 	info_level.visible = true
 	info_cost.visible = true
@@ -2634,6 +2639,7 @@ func _open_public_services_info() -> void:
 	info_next.visible = false
 	upgrade_button.visible = false
 	info_rotate_button.visible = false
+	info_move_button.visible = false
 	services_box.visible = true
 	for child in services_box.get_children():
 		services_box.remove_child(child)
@@ -2669,6 +2675,15 @@ func _on_info_rotate_pressed() -> void:
 		b["node"].rotation.y = deg_to_rad(rotation)
 	_message("Rotation : %d°" % rotation)
 	_open_building_info(info_cell)
+
+
+func _on_info_move_pressed() -> void:
+	if info_cell.x < 0 or not buildings.has(info_cell):
+		return
+	var cell := info_cell
+	info_panel.visible = false
+	action_cell = cell
+	_begin_item_move(cell)
 
 
 func _on_upgrade_pressed() -> void:
