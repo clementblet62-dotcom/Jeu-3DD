@@ -53,6 +53,10 @@ La catégorie **Commodités** du menu contient **30 éléments de décoration** 
 - **1 habitant nécessite 1 point de bonheur** (non consommé) : un habitant arrive seulement si le bonheur est supérieur au nombre d'habitants actuel. Si le bonheur est inférieur à la population, des habitants partent.
 - Le cadre **Bonheur** en haut affiche les points de bonheur.
 
+## Designs détaillés des bâtiments
+
+Tous les bâtiments (hors décorations) ont maintenant des **fenêtres avec cadres blancs**, une **porte avec poignée**, et des **objets liés à leur fonction** : croix d'hôpital, grue de chantier BTP, fumée d'usine, baguettes de boulangerie, poisson de poissonnerie, etc. Les immeubles et gratte-ciele ont plusieurs étages de fenêtres.
+
 ## Interface
 
 En haut de l'écran, des **cadres** affichent en permanence : **Habitants** (population / capacité), **Argent** (avec les revenus en attente), **Bonheur** (en %) et **Niveau** (avec le nombre d'XP restant avant le prochain niveau).

@@ -860,7 +860,7 @@ func make_shop(kind: String) -> Node3D:
 	return root
 
 
-func make_building(kind: String) -> Node3D:
+func _make_building_base(kind: String) -> Node3D:
 	if DEFS[kind]["cat"] == "proximite":
 		return make_shop(kind)
 	if DEFS[kind]["cat"] == "habitation":
@@ -1664,6 +1664,96 @@ func _make_park(variant: int) -> Node3D:
 		_:
 			root.add_child(_sphere(Vector3(0, 0.3, 0), 0.6, Vector3(1, 0.5, 1), Color(0.4, 0.7, 0.9)))
 	return root
+
+
+func make_building(kind: String) -> Node3D:
+	var root := _make_building_base(kind)
+	if DEFS[kind]["cat"] != "commodites":
+		_detail_building(root, kind)
+	return root
+
+
+func _window(pos: Vector3) -> Node3D:
+	var root := Node3D.new()
+	root.add_child(_box(Vector3(0.32, 0.36, 0.06), pos, Color(0.95, 0.95, 0.95)))
+	root.add_child(_box(Vector3(0.22, 0.26, 0.08), pos + Vector3(0, 0, 0.01), Color(0.3, 0.5, 0.7)))
+	return root
+
+
+func _door(pos: Vector3, color: Color = Color(0.35, 0.25, 0.15)) -> Node3D:
+	var root := Node3D.new()
+	root.add_child(_box(Vector3(0.38, 0.62, 0.06), pos, color))
+	root.add_child(_sphere(pos + Vector3(0.12, 0, 0.05), 0.03, Vector3.ONE, Color(0.95, 0.85, 0.2)))
+	return root
+
+
+func _detail_building(root: Node3D, kind: String) -> void:
+	var def: Dictionary = DEFS[kind]
+	var cat: String = def["cat"]
+	var w := 1.4
+	var h := 1.2
+	if cat == "habitation":
+		match def["hcat"]:
+			"petite_maison":
+				w = 1.0
+				h = 0.8
+			"grande_maison":
+				w = 1.5
+				h = 1.2
+			"appart_banlieue":
+				w = 1.5
+				h = 1.8
+			"grand_appart":
+				w = 1.6
+				h = 2.6
+			"gratte_ciel":
+				w = 1.3
+				h = 4.0
+	elif cat == "proximite":
+		w = 1.2
+		h = 1.0
+	elif def.get("big", false):
+		w = 3.6
+		h = 2.0
+	elif kind == "mairie":
+		w = 1.8
+		h = 1.4
+	elif kind == "universite":
+		w = 2.0
+		h = 1.4
+	elif kind == "college":
+		w = 1.8
+		h = 1.6
+	var front := w / 2.0 + 0.02
+	var door_h := minf(0.6, h * 0.5)
+	root.add_child(_door(Vector3(0, door_h / 2.0, front)))
+	var floors := ceili(h)
+	for f in floors:
+		var wy := 0.55 + float(f)
+		if wy > h - 0.2:
+			continue
+		var count := 2
+		if w >= 1.5:
+			count = 3
+		for i in count:
+			var wx := 0.0
+			if count == 2:
+				wx = -0.35 + float(i) * 0.7
+			else:
+				wx = -0.5 + float(i) * 0.5
+			if f == 0 and absf(wx) < 0.25:
+				continue
+			root.add_child(_window(Vector3(wx, wy, front)))
+	match kind:
+		"hopital":
+			root.add_child(_box(Vector3(0.18, 0.12, 0.5), Vector3(0, 1.65, 0), Color(0.85, 0.2, 0.2)))
+			root.add_child(_box(Vector3(0.5, 0.12, 0.18), Vector3(0, 1.65, 0), Color(0.85, 0.2, 0.2)))
+		"btp":
+			root.add_child(_cylinder(Vector3(0.6, 1.2, 0), 0.06, 1.6, Color(0.6, 0.6, 0.6)))
+			root.add_child(_box(Vector3(0.9, 0.1, 0.1), Vector3(0.25, 1.9, 0), Color(0.6, 0.6, 0.6)))
+		"usine":
+			root.add_child(_sphere(Vector3(0.5, 2.8, 0.5), 0.25, Vector3.ONE, Color(0.75, 0.75, 0.75)))
+			root.add_child(_sphere(Vector3(0.7, 3.2, 0.5), 0.3, Vector3.ONE, Color(0.8, 0.8, 0.8)))
 
 
 func _add_housing_defs() -> void:
