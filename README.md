@@ -22,6 +22,24 @@ Un **bouton livre en bas a droite de l'ecran** ouvre une **fenetre** avec tous l
 - Usine : ≈ **65 % du prix par cycle**, mais cycle long (1 h 30).
 - Impôt des habitants : **1 par habitant toutes les 30 minutes**, collecté à la mairie.
 
+## Besoins en services publics
+
+Selon le **nombre d'habitants**, la ville a besoin d'un certain nombre de chaque service public. La **capacité** d'un bâtiment indique combien d'habitants il dessert :
+
+| Service | Habitants desservis par bâtiment |
+|---|---|
+| Pompiers | 40 |
+| Police (commissariat) | 50 |
+| Eau (station d'eau) | 50 |
+| Électricité (centrale) | 60 |
+| Assainissement | 50 |
+
+Le nombre nécessaire = population ÷ capacité (arrondi supérieur). **Clique sur la mairie** pour voir les **infos détaillées des services publics** : bâtiments construits / nécessaires et pourcentage de couverture pour chaque service, plus la couverture globale.
+
+## Fenêtre d informations d un bâtiment
+
+**Clique sur un bâtiment** pour ouvrir sa fenêtre : **niveau**, **coût du prochain niveau**, **recette actuelle** et **recette du niveau suivant**. Le bouton **Améliorer** permet de payer le niveau suivant directement depuis la fenêtre. Les services sans production n'ont pas d'amélioration.
+
 ## Interface
 
 En haut de l'écran, des **cadres** affichent en permanence : **Habitants** (population / capacité), **Argent** (avec les revenus en attente), **Bonheur** (en %) et **Niveau** (avec le nombre d'XP restant avant le prochain niveau).

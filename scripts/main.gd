@@ -6,6 +6,9 @@ const BUILD_CELL := 2.0
 const MAX_LEVEL := 100
 const SAVE_PATH := "user://sauvegarde.json"
 const POP_TAX_PER_HABITANT := 1
+const SERVICE_TYPES := ["pompiers", "commissariat", "eau", "electricite", "assainissement"]
+const SERVICE_CAPACITY := {"pompiers": 40, "commissariat": 50, "eau": 50, "electricite": 60, "assainissement": 50}
+const SERVICE_NAMES := {"pompiers": "Pompiers", "commissariat": "Police", "eau": "Eau", "electricite": "Électricité", "assainissement": "Assainissement"}
 const CAT_NAMES := {"service": "Services", "services_publics": "Services publics", "habitation": "Habitations", "proximite": "Proximité", "commercial": "Commercial", "entreprise": "Entreprise", "usine": "Usine", "gouvernement": "Gouvernement"}
 const HOUSING_CATS := {
 	"petite_maison": {"name": "Petite maison", "cost": 50, "time": 300.0, "income": 10, "capacity": 2, "unlock": 1, "xp": 15, "coin_h": 2.2},
@@ -21,7 +24,7 @@ const STYLES := {
 }
 var CATEGORIES := {
 	"service": ["route", "parc"],
-	"services_publics": ["ecole", "college", "universite", "commissariat", "pompiers", "hopital"],
+	"services_publics": ["ecole", "college", "universite", "commissariat", "pompiers", "hopital", "eau", "electricite", "assainissement"],
 	"proximite": ["commerce", "epicerie", "boulangerie", "poissonnerie", "boucherie", "bar", "restaurant", "pharmacie"],
 	"commercial": ["centre_commercial"],
 	"entreprise": ["bureau", "btp", "tech"],
@@ -37,6 +40,9 @@ var DEFS := {
 	"universite": {"name": "Université", "cat": "services_publics", "cost": 400, "xp": 50, "unlock": 12, "time": 0.0, "income": 0, "random": false},
 	"commissariat": {"name": "Commissariat", "cat": "services_publics", "cost": 250, "xp": 30, "unlock": 6, "time": 0.0, "income": 0, "random": false},
 	"pompiers": {"name": "Caserne de pompiers", "cat": "services_publics", "cost": 300, "xp": 35, "unlock": 9, "time": 0.0, "income": 0, "random": false},
+	"eau": {"name": "Station d'eau", "cat": "services_publics", "cost": 200, "xp": 30, "unlock": 4, "time": 0.0, "income": 0, "random": false},
+	"electricite": {"name": "Centrale électrique", "cat": "services_publics", "cost": 250, "xp": 35, "unlock": 7, "time": 0.0, "income": 0, "random": false},
+	"assainissement": {"name": "Station d'assainissement", "cat": "services_publics", "cost": 180, "xp": 28, "unlock": 5, "time": 0.0, "income": 0, "random": false},
 	"commerce": {"name": "Commerce", "cat": "proximite", "cost": 80, "xp": 20, "unlock": 1, "time": 120.0, "income": 16, "random": false},
 	"epicerie": {"name": "Épicerie", "cat": "proximite", "cost": 60, "xp": 12, "unlock": 1, "time": 100.0, "income": 12, "random": false},
 	"boulangerie": {"name": "Boulangerie", "cat": "proximite", "cost": 70, "xp": 14, "unlock": 2, "time": 120.0, "income": 14, "random": false},
@@ -88,6 +94,15 @@ var autosave_timer := 0.0
 var total_collected := 0
 var objectives: Array = []
 var obj_label: Label
+var info_panel: PanelContainer
+var info_title: Label
+var info_level: Label
+var info_cost: Label
+var info_income: Label
+var info_next: Label
+var upgrade_button: Button
+var services_box: VBoxContainer
+var info_cell := Vector2i(-1, -1)
 
 var cam_dist := 184.0
 var azimuth := 0.0
@@ -190,6 +205,36 @@ func _setup_ui() -> void:
 	obj_label.offset_top = 132
 	obj_label.offset_bottom = 160
 	layer.add_child(obj_label)
+
+	info_panel = PanelContainer.new()
+	info_panel.anchor_left = 0.15
+	info_panel.anchor_top = 0.25
+	info_panel.anchor_right = 0.85
+	info_panel.anchor_bottom = 0.75
+	info_panel.visible = false
+	layer.add_child(info_panel)
+	var info_vbox := VBoxContainer.new()
+	info_vbox.add_theme_constant_override("separation", 6)
+	info_panel.add_child(info_vbox)
+	info_title = _make_label(26)
+	info_vbox.add_child(info_title)
+	info_level = _make_label(20)
+	info_vbox.add_child(info_level)
+	info_cost = _make_label(20)
+	info_vbox.add_child(info_cost)
+	info_income = _make_label(20)
+	info_vbox.add_child(info_income)
+	info_next = _make_label(20)
+	info_vbox.add_child(info_next)
+	upgrade_button = _make_tool_button("Améliorer", 18)
+	upgrade_button.pressed.connect(_on_upgrade_pressed)
+	info_vbox.add_child(upgrade_button)
+	services_box = VBoxContainer.new()
+	services_box.visible = false
+	info_vbox.add_child(services_box)
+	var info_close := _make_tool_button("Fermer", 18)
+	info_close.pressed.connect(_close_info)
+	info_vbox.add_child(info_close)
 
 	message_label = _make_label(22)
 	message_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -605,10 +650,9 @@ func handle_tap(screen_pos: Vector2) -> void:
 		_sell_at_screen(screen_pos)
 		_update_stats()
 		return
-	var upgrade_cell = _upgrade_at_screen(screen_pos)
-	if upgrade_cell != null:
-		_upgrade_building(upgrade_cell)
-		_update_stats()
+	var info_cell_tapped = _building_at_screen(screen_pos)
+	if info_cell_tapped != null:
+		_open_building_info(info_cell_tapped)
 		return
 	if mode == "explorer":
 		var removed: String = island.try_remove_at_screen(screen_pos, camera)
@@ -855,6 +899,19 @@ func make_building(kind: String) -> Node3D:
 		"hopital":
 			root.add_child(_box(Vector3(1.6, 1.4, 1.6), Vector3(0, 0.7, 0), Color(0.95, 0.95, 0.95)))
 			root.add_child(_box(Vector3(1.8, 0.2, 1.8), Vector3(0, 1.5, 0), Color(0.85, 0.2, 0.2)))
+		"eau":
+			root.add_child(_box(Vector3(1.4, 1.0, 1.4), Vector3(0, 0.5, 0), Color(0.6, 0.6, 0.65)))
+			root.add_child(_cylinder(Vector3(0, 1.5, 0), 0.6, 0.8, Color(0.2, 0.5, 0.85)))
+			root.add_child(_cylinder(Vector3(0, 1.95, 0), 0.65, 0.1, Color(0.15, 0.4, 0.7)))
+		"electricite":
+			root.add_child(_box(Vector3(1.6, 1.0, 1.6), Vector3(0, 0.5, 0), Color(0.4, 0.4, 0.45)))
+			root.add_child(_box(Vector3(1.7, 0.2, 1.7), Vector3(0, 1.05, 0), Color(0.95, 0.8, 0.2)))
+			root.add_child(_cylinder(Vector3(-0.4, 1.6, 0), 0.3, 1.2, Color(0.7, 0.7, 0.75)))
+			root.add_child(_cylinder(Vector3(0.4, 1.6, 0), 0.3, 1.2, Color(0.7, 0.7, 0.75)))
+		"assainissement":
+			root.add_child(_box(Vector3(1.6, 0.8, 1.6), Vector3(0, 0.4, 0), Color(0.4, 0.5, 0.45)))
+			root.add_child(_cylinder(Vector3(0, 0.9, 0), 0.7, 0.2, Color(0.2, 0.6, 0.6)))
+			root.add_child(_cylinder(Vector3(0.5, 1.2, 0), 0.1, 0.6, Color(0.6, 0.6, 0.6)))
 		"college":
 			root.add_child(_box(Vector3(1.8, 1.6, 1.4), Vector3(0, 0.8, 0), Color(0.4, 0.55, 0.8)))
 			root.add_child(_box(Vector3(2.0, 0.15, 1.6), Vector3(0, 1.7, 0), Color(0.25, 0.35, 0.55)))
@@ -1016,6 +1073,17 @@ func _icon_for(kind: String) -> ImageTexture:
 				_icon_rect(img, 23, 0, 2, 5, roof)
 	else:
 		match kind:
+			"eau":
+				_icon_rect(img, 12, 24, 24, 16, Color(0.6, 0.6, 0.65))
+				_icon_circle(img, 24, 16, 10, Color(0.2, 0.5, 0.85))
+			"electricite":
+				_icon_rect(img, 8, 24, 32, 16, Color(0.4, 0.4, 0.45))
+				_icon_rect(img, 6, 20, 36, 4, Color(0.95, 0.8, 0.2))
+				_icon_rect(img, 14, 8, 6, 12, Color(0.7, 0.7, 0.75))
+				_icon_rect(img, 28, 8, 6, 12, Color(0.7, 0.7, 0.75))
+			"assainissement":
+				_icon_rect(img, 8, 24, 32, 16, Color(0.4, 0.5, 0.45))
+				_icon_circle(img, 24, 18, 10, Color(0.2, 0.6, 0.6))
 			"college":
 				_icon_rect(img, 10, 18, 28, 22, Color(0.4, 0.55, 0.8))
 				_icon_rect(img, 8, 14, 32, 4, Color(0.25, 0.35, 0.55))
@@ -1341,6 +1409,123 @@ func _sell_building(cell: Vector2i) -> void:
 	if kind == "ecole":
 		schools -= 1
 	_message("%s vendue : +%d d'argent" % [def["name"], refund])
+
+
+func _close_info() -> void:
+	info_panel.visible = false
+
+
+func _building_income(b: Dictionary) -> int:
+	var def: Dictionary = DEFS[b["type"]]
+	if def.get("population_tax", false):
+		return population * POP_TAX_PER_HABITANT
+	return int(def["income"]) * int(b["level"])
+
+
+func _building_income_next(b: Dictionary) -> int:
+	var def: Dictionary = DEFS[b["type"]]
+	if def.get("population_tax", false):
+		return population * POP_TAX_PER_HABITANT
+	return int(def["income"]) * (int(b["level"]) + 1)
+
+
+func _open_building_info(cell: Vector2i) -> void:
+	var b: Dictionary = buildings[cell]
+	var def: Dictionary = DEFS[b["type"]]
+	if b["type"] == "mairie":
+		_open_public_services_info()
+		return
+	info_cell = cell
+	info_title.text = def["name"]
+	info_level.visible = true
+	info_cost.visible = true
+	info_income.visible = true
+	info_next.visible = true
+	services_box.visible = false
+	var productive: bool = def["time"] > 0.0
+	if productive:
+		var lvl := int(b["level"])
+		info_level.text = "Niveau %d / 10" % lvl
+		info_income.text = "Recette actuelle : %d / cycle (%d s)" % [_building_income(b), int(def["time"])]
+		if def["random"]:
+			info_income.text += " (profit aléatoire)"
+		if lvl < 10:
+			var cost := 50 * lvl
+			info_cost.text = "Coût prochain niveau : %d" % cost
+			info_next.text = "Recette niveau %d : %d / cycle" % [lvl + 1, _building_income_next(b)]
+			upgrade_button.visible = true
+			upgrade_button.text = "Améliorer (%d)" % cost
+			upgrade_button.disabled = argent < cost
+		else:
+			info_cost.text = "Niveau maximum atteint"
+			info_next.text = ""
+			upgrade_button.visible = false
+	else:
+		info_level.text = "Service public"
+		info_cost.text = "Amélioration non disponible"
+		info_income.text = "Pas de production de revenus"
+		info_next.text = ""
+		upgrade_button.visible = false
+	info_panel.visible = true
+
+
+func _open_public_services_info() -> void:
+	info_title.text = "Services publics"
+	info_level.visible = false
+	info_cost.visible = false
+	info_income.visible = false
+	info_next.visible = false
+	upgrade_button.visible = false
+	services_box.visible = true
+	for child in services_box.get_children():
+		services_box.remove_child(child)
+		child.queue_free()
+	var header := _make_label(20)
+	header.text = "Population : %d habitants" % population
+	services_box.add_child(header)
+	var total_coverage := 0.0
+	for kind in SERVICE_TYPES:
+		var req := _service_required(kind)
+		var built := _service_built(kind)
+		var coverage := _service_coverage(kind)
+		total_coverage += coverage
+		var row := _make_label(20)
+		row.text = "%s : %d/%d construit (%.0f %%)" % [SERVICE_NAMES[kind], built, req, coverage * 100.0]
+		services_box.add_child(row)
+	var global_row := _make_label(20)
+	global_row.text = "Couverture globale : %.0f %%" % (total_coverage / float(SERVICE_TYPES.size()) * 100.0)
+	services_box.add_child(global_row)
+	info_panel.visible = true
+
+
+func _on_upgrade_pressed() -> void:
+	if info_cell.x < 0:
+		return
+	_upgrade_building(info_cell)
+	_open_building_info(info_cell)
+	_update_stats()
+
+
+func _service_built(kind: String) -> int:
+	var n := 0
+	for cell in buildings:
+		if buildings[cell]["type"] == kind:
+			n += 1
+	return n
+
+
+func _service_required(kind: String) -> int:
+	var cap: int = SERVICE_CAPACITY[kind]
+	if population <= 0:
+		return 0
+	return int(ceil(float(population) / float(cap)))
+
+
+func _service_coverage(kind: String) -> float:
+	var req := _service_required(kind)
+	if req <= 0:
+		return 1.0
+	return minf(1.0, float(_service_built(kind)) / float(req))
 
 
 func _add_housing_defs() -> void:
