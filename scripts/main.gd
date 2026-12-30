@@ -42,7 +42,7 @@ var CATEGORIES := {
 	"gouvernement": ["mairie"]
 }
 var DEFS := {
-	"route": {"name": "Route", "cat": "service", "cost": 10, "xp": 5, "unlock": 1, "time": 0.0, "income": 0, "random": false},
+	"route": {"name": "Route", "cat": "service", "cost": 0, "xp": 5, "unlock": 1, "time": 0.0, "income": 0, "random": false},
 	"parc": {"name": "Parc", "cat": "service", "cost": 30, "xp": 10, "unlock": 2, "time": 0.0, "income": 0, "random": false},
 	"ecole": {"name": "École", "cat": "services_publics", "cost": 120, "xp": 25, "unlock": 5, "time": 0.0, "income": 0, "random": false},
 	"hopital": {"name": "Hôpital", "cat": "services_publics", "cost": 200, "xp": 30, "unlock": 10, "time": 0.0, "income": 0, "random": false},
@@ -85,12 +85,16 @@ var selected_label: Label
 var building_grid: GridContainer
 var menu_panel: PanelContainer
 var book_button: Button
+var rotation_button: Button
 var icon_cache: Dictionary = {}
 var buildings: Dictionary = {}
 var occupied: Dictionary = {}
 var rng := RandomNumberGenerator.new()
 
 var mode := "explorer"
+var build_rotation := 0
+var ghost_node: Node3D = null
+var ghost_cell := Vector2i(-1, -1)
 var current_category := "service"
 var argent := 500
 var population := 0
@@ -112,6 +116,7 @@ var info_cost: Label
 var info_income: Label
 var info_next: Label
 var upgrade_button: Button
+var info_rotate_button: Button
 var services_box: VBoxContainer
 var info_cell := Vector2i(-1, -1)
 
@@ -241,6 +246,9 @@ func _setup_ui() -> void:
 	upgrade_button = _make_tool_button("Améliorer", 18)
 	upgrade_button.pressed.connect(_on_upgrade_pressed)
 	info_vbox.add_child(upgrade_button)
+	info_rotate_button = _make_tool_button("Tourner 90°", 18)
+	info_rotate_button.pressed.connect(_on_info_rotate_pressed)
+	info_vbox.add_child(info_rotate_button)
 	services_box = VBoxContainer.new()
 	services_box.visible = false
 	info_vbox.add_child(services_box)
@@ -260,6 +268,20 @@ func _setup_ui() -> void:
 	selected_label.offset_top = -248
 	selected_label.offset_bottom = -210
 	layer.add_child(selected_label)
+
+	rotation_button = _make_tool_button("Rotation : 0°", 18)
+	rotation_button.anchor_left = 0.0
+	rotation_button.anchor_top = 1.0
+	rotation_button.anchor_right = 0.0
+	rotation_button.anchor_bottom = 1.0
+	rotation_button.offset_left = 20.0
+	rotation_button.offset_top = -84.0
+	rotation_button.offset_right = 190.0
+	rotation_button.offset_bottom = -20.0
+	rotation_button.tooltip_text = "Tourner l'objet de 90 degres (ou touche R)"
+	rotation_button.visible = false
+	rotation_button.pressed.connect(_rotate_build_item)
+	layer.add_child(rotation_button)
 
 	menu_panel = PanelContainer.new()
 	menu_panel.anchor_left = 0.05
@@ -373,7 +395,10 @@ func _select_category(cat: String) -> void:
 		var unlocked: bool = level >= def["unlock"]
 		button.disabled = not unlocked
 		if unlocked:
-			button.text = "%s (%d)" % [def["name"], def["cost"]]
+			var cost_text := "gratuit"
+			if int(def["cost"]) > 0:
+				cost_text = str(def["cost"])
+			button.text = "%s (%s)" % [def["name"], cost_text]
 		else:
 			button.text = "%s niv.%d" % [def["name"], def["unlock"]]
 		button.pressed.connect(_select_tool.bind(kind))
@@ -387,20 +412,98 @@ func _refresh_unlocks() -> void:
 
 
 func _select_tool(kind: String) -> void:
+	_clear_ghost()
 	if kind == "explorer":
 		mode = "explorer"
+		if rotation_button != null:
+			rotation_button.visible = false
 		selected_label.text = "Mode : Explorer - touche un arbre ou une roche"
 		return
 	if kind == "demolish":
 		mode = "demolish"
+		if rotation_button != null:
+			rotation_button.visible = false
 		selected_label.text = "Mode : Vendre - touche un batiment (50% rembourse)"
 		_toggle_menu(false)
 		return
 	if level < DEFS[kind]["unlock"]:
 		return
+	build_rotation = 0
 	mode = kind
-	selected_label.text = "Construction : %s (%d)" % [DEFS[kind]["name"], DEFS[kind]["cost"]]
+	var cost_text := "gratuit"
+	if int(DEFS[kind]["cost"]) > 0:
+		cost_text = str(DEFS[kind]["cost"])
+	selected_label.text = "Construction : %s (%s)" % [DEFS[kind]["name"], cost_text]
+	if rotation_button != null:
+		rotation_button.text = "Rotation : 0°"
+		rotation_button.visible = true
 	_toggle_menu(false)
+
+
+func _rotate_build_item() -> void:
+	if mode == "explorer" or mode == "demolish":
+		return
+	build_rotation = (build_rotation + 90) % 360
+	if rotation_button != null:
+		rotation_button.text = "Rotation : %d°" % build_rotation
+	if ghost_node != null:
+		ghost_node.rotation.y = deg_to_rad(build_rotation)
+
+
+func _clear_ghost() -> void:
+	if ghost_node != null:
+		ghost_node.queue_free()
+		ghost_node = null
+	ghost_cell = Vector2i(-1, -1)
+
+
+func _set_ghost_material(node: Node) -> void:
+	if node is GeometryInstance3D:
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.35, 0.8, 1.0, 0.35)
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.roughness = 1.0
+		node.material_override = mat
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for child in node.get_children():
+		_set_ghost_material(child)
+
+
+func _update_ghost(screen_pos: Vector2) -> void:
+	if mode == "explorer" or mode == "demolish" or not DEFS.has(mode):
+		_clear_ghost()
+		return
+	var hit = island.screen_to_terrain(screen_pos, camera)
+	if hit == null:
+		if ghost_node != null:
+			ghost_node.visible = false
+		ghost_cell = Vector2i(-1, -1)
+		return
+	if ghost_node == null or str(ghost_node.get_meta("kind", "")) != mode:
+		_clear_ghost()
+		ghost_node = make_building(mode)
+		ghost_node.set_meta("kind", mode)
+		_set_ghost_material(ghost_node)
+		add_child(ghost_node)
+	var cell := world_to_build_cell(hit)
+	var def: Dictionary = DEFS[mode]
+	var center := build_cell_center(cell)
+	if def.get("big", false):
+		center += Vector3(BUILD_CELL / 2.0, 0, BUILD_CELL / 2.0)
+	var h: float = island.terrain_height_at(center.x, center.z)
+	ghost_node.position = Vector3(center.x, h + 0.04, center.z)
+	ghost_node.rotation.y = deg_to_rad(build_rotation)
+	ghost_node.visible = true
+	ghost_cell = cell
+
+
+func _finish_placement() -> void:
+	_clear_ghost()
+	mode = "explorer"
+	build_rotation = 0
+	if rotation_button != null:
+		rotation_button.visible = false
+	selected_label.text = "Objet posé - rouvre le livre pour en poser un autre"
 
 
 func xp_needed() -> int:
@@ -589,13 +692,17 @@ func _zoom(factor: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and event.keycode == KEY_R:
+		_rotate_build_item()
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
 			mouse_down = true
 			tap_candidate = true
 			moved = 0.0
+			_update_ghost(event.position)
 		else:
 			mouse_down = false
+			_update_ghost(event.position)
 			if tap_candidate and moved <= TAP_MAX_MOVE:
 				handle_tap(event.position)
 			tap_candidate = false
@@ -607,6 +714,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			_zoom(1.1)
 	elif event is InputEventMouseMotion:
+		_update_ghost(event.position)
 		if right_down:
 			_pan(event.relative)
 		elif mouse_down:
@@ -617,6 +725,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventScreenTouch:
 		if event.pressed:
 			touches[event.index] = event.position
+			_update_ghost(event.position)
 			if touches.size() == 1:
 				tap_candidate = true
 				moved = 0.0
@@ -629,6 +738,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					var p2: Vector2 = touches[ids[1]]
 					pinch_dist = p1.distance_to(p2)
 		else:
+			_update_ghost(event.position)
 			if touches.size() == 1 and tap_candidate and moved <= TAP_MAX_MOVE:
 				handle_tap(event.position)
 			touches.erase(event.index)
@@ -638,7 +748,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag:
 		var delta: Vector2 = event.position - touches.get(event.index, event.position)
 		touches[event.index] = event.position
+		if touches.size() == 1:
+			_update_ghost(event.position)
 		if touches.size() >= 2:
+			_clear_ghost()
 			var ids := touches.keys()
 			var p1: Vector2 = touches[ids[0]]
 			var p2: Vector2 = touches[ids[1]]
@@ -734,10 +847,11 @@ func _place_building(screen_pos: Vector2) -> void:
 	argent -= cost
 	var node := make_building(mode)
 	node.position = Vector3(center.x, h, center.z)
+	node.rotation.y = deg_to_rad(build_rotation)
 	add_child(node)
 	for c in cells:
 		occupied[c] = true
-	buildings[cell] = {"type": mode, "node": node, "progress": 0.0, "pending": 0, "coin": null, "level": 1}
+	buildings[cell] = {"type": mode, "node": node, "progress": 0.0, "pending": 0, "coin": null, "level": 1, "rotation": build_rotation}
 	if def["cat"] == "entreprise":
 		enterprises += 1
 	if mode == "ecole":
@@ -751,6 +865,7 @@ func _place_building(screen_pos: Vector2) -> void:
 	bonheur = clampi(bonheur, 0, 9999)
 	_message("%s construite !" % building_display_name(mode, 1))
 	add_xp(def["xp"])
+	_finish_placement()
 
 
 func _capacity() -> int:
@@ -884,6 +999,8 @@ func housing_dimensions(hcat: String, building_level: int) -> Dictionary:
 
 
 func _toggle_menu(open: bool) -> void:
+	if open:
+		_clear_ghost()
 	menu_panel.visible = open
 
 
@@ -1124,6 +1241,7 @@ func save_game() -> void:
 			"y": cell.y,
 			"type": b["type"],
 			"level": b["level"],
+			"rotation": int(b.get("rotation", 0)),
 			"progress": b["progress"],
 			"pending": b["pending"]
 		})
@@ -1165,6 +1283,7 @@ func load_game() -> void:
 		var kind: String = entry["type"]
 		var def: Dictionary = DEFS[kind]
 		var lvl := int(entry.get("level", 1))
+		var rotation := int(entry.get("rotation", 0))
 		var node := make_building(kind, lvl)
 		var center := build_cell_center(cell)
 		var big: bool = def.get("big", false)
@@ -1172,6 +1291,7 @@ func load_game() -> void:
 			center += Vector3(BUILD_CELL / 2.0, 0, BUILD_CELL / 2.0)
 		var h: float = island.terrain_height_at(center.x, center.z)
 		node.position = Vector3(center.x, h, center.z)
+		node.rotation.y = deg_to_rad(rotation)
 		if lvl > 1 and def["cat"] != "habitation":
 			var s: float = 1.0 + (lvl - 1) * 0.08
 			node.scale = Vector3(s, s, s)
@@ -1187,7 +1307,8 @@ func load_game() -> void:
 			"progress": float(entry.get("progress", 0.0)),
 			"pending": int(entry.get("pending", 0)),
 			"coin": null,
-			"level": lvl
+			"level": lvl,
+			"rotation": rotation
 		}
 		buildings[cell] = b
 		if int(entry.get("pending", 0)) > 0:
@@ -1336,6 +1457,7 @@ func _open_building_info(cell: Vector2i) -> void:
 		_open_public_services_info()
 		return
 	info_cell = cell
+	info_rotate_button.visible = true
 	info_title.text = building_display_name(b["type"], int(b["level"]))
 	info_level.visible = true
 	info_cost.visible = true
@@ -1376,6 +1498,7 @@ func _open_public_services_info() -> void:
 	info_income.visible = false
 	info_next.visible = false
 	upgrade_button.visible = false
+	info_rotate_button.visible = false
 	services_box.visible = true
 	for child in services_box.get_children():
 		services_box.remove_child(child)
@@ -1396,6 +1519,17 @@ func _open_public_services_info() -> void:
 	global_row.text = "Couverture globale : %.0f %%" % (total_coverage / float(SERVICE_TYPES.size()) * 100.0)
 	services_box.add_child(global_row)
 	info_panel.visible = true
+
+
+func _on_info_rotate_pressed() -> void:
+	if info_cell.x < 0 or not buildings.has(info_cell):
+		return
+	var b: Dictionary = buildings[info_cell]
+	var rotation := (int(b.get("rotation", 0)) + 90) % 360
+	b["rotation"] = rotation
+	b["node"].rotation.y = deg_to_rad(rotation)
+	_message("Rotation : %d°" % rotation)
+	_open_building_info(info_cell)
 
 
 func _on_upgrade_pressed() -> void:
@@ -1505,6 +1639,7 @@ func _rebuild_housing(b: Dictionary) -> void:
 	var old_node: Node3D = b["node"]
 	var new_node := make_building(b["type"], int(b["level"]))
 	new_node.position = old_node.position
+	new_node.rotation.y = old_node.rotation.y
 	if old_node.get_parent() == self:
 		remove_child(old_node)
 	old_node.queue_free()

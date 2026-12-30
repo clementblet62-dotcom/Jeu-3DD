@@ -470,12 +470,7 @@ func make_route() -> Node3D:
 	root.add_child(_box(Vector3(BUILD_CELL, 0.04, 0.16), Vector3(0, 0.12, -0.92), Color(0.65, 0.67, 0.65)))
 	root.add_child(_box(Vector3(BUILD_CELL, 0.04, 0.16), Vector3(0, 0.12, 0.92), Color(0.65, 0.67, 0.65)))
 	for x in [-0.6, 0.0, 0.6]:
-		root.add_child(_box(Vector3(0.28, 0.025, 0.08), Vector3(x, 0.125, 0), Color(0.95, 0.85, 0.35)))
-	for z in [-0.35, 0.35]:
-		for x in [-0.6, 0.0, 0.6]:
-			root.add_child(_box(Vector3(0.22, 0.02, 0.05), Vector3(x, 0.125, z), Color(0.85, 0.85, 0.8)))
-	for x in [-0.7, -0.35, 0.0, 0.35, 0.7]:
-		root.add_child(_box(Vector3(0.12, 0.025, 0.35), Vector3(x, 0.125, 0.65), Color(0.9, 0.9, 0.85)))
+		root.add_child(_box(Vector3(0.28, 0.025, 0.08), Vector3(x, 0.125, 0), Color(0.95, 0.95, 0.95)))
 	return root
 
 

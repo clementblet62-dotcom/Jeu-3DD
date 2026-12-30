@@ -70,7 +70,7 @@ Les anciens modèles 3D ont été remplacés par un **nouveau module graphique**
 - façades vitrées denses, fenêtres sur plusieurs côtés, balcons et toits techniques ;
 - gratte-ciele très hauts avec jusqu'à trois retraits, façades plus denses, poteaux, bandes d'étages et antennes ;
 - commerces avec enseignes et objets liés à leur fonction ;
-- routes larges avec trottoirs, plusieurs files de marquage et passages piétons ;
+- routes simples et gratuites avec trottoirs et lignes blanches, sans passage piéton ;
 - île, eau, arbres et rochers avec un nouveau style low-poly.
 
 **Le système de jeu, les niveaux, l'économie, les contrôles et les sauvegardes sont conservés.**
@@ -85,6 +85,10 @@ En haut de l'écran, des **cadres** affichent en permanence : **Habitants** (pop
 - **Deux doigts** (ou **clic droit maintenu**, ou **fleches du clavier**) : se **deplacer**
 - **Zoom** : **molette de la souris** ou **pincer/ecarteler deux doigts**
 - **Toucher brièvement** : collecter une piece doree, ameliorer une habitation, enlever un arbre/roche (mode Explorer) ou construire
+- **Rotation** : bouton **Rotation** ou touche **R**, par pas de **90°** jusqu'à **360°**. La fiche d'un bâtiment déjà placé propose aussi **Tourner 90°**.
+- **Aperçu transparent** : l'objet fantôme suit le doigt ou la souris pour aider à le positionner.
+- **Un objet à la fois** : après chaque placement, le jeu revient en mode Explorer ; rouvre le livre pour choisir un autre objet.
+- **Route** : gratuite, avec trottoirs et lignes blanches, sans passage piéton.
 
 ## Collecte des revenus
 
