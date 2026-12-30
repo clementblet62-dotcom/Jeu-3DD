@@ -1,0 +1,284 @@
+extends Node3D
+
+const GRID := 100
+const CELL := 1.0
+const SEA_LEVEL := 0.2
+const TREE_TARGET := 150
+const ROCK_TARGET := 80
+
+var heights: PackedFloat32Array = PackedFloat32Array()
+var terrain: MeshInstance3D
+var trees: Array = []
+var rocks: Array = []
+var trunk_mm: MultiMesh
+var foliage_mm: MultiMesh
+var rock_mm: MultiMesh
+var rng := RandomNumberGenerator.new()
+var noise := FastNoiseLite.new()
+var detail := FastNoiseLite.new()
+
+
+func _ready() -> void:
+	rng.seed = 12345
+	noise.seed = 7
+	noise.frequency = 0.035
+	detail.seed = 21
+	detail.frequency = 0.12
+	_generate_heights()
+	_build_terrain()
+	_build_water()
+	_place_nature()
+	_build_nature_meshes()
+
+
+func _idx(i: int, j: int) -> int:
+	return j * (GRID + 1) + i
+
+
+func _generate_heights() -> void:
+	heights.resize((GRID + 1) * (GRID + 1))
+	for j in GRID + 1:
+		for i in GRID + 1:
+			heights[_idx(i, j)] = _height_at(i, j)
+
+
+func _height_at(i: int, j: int) -> float:
+	var x := i - GRID / 2.0
+	var z := j - GRID / 2.0
+	var dist := Vector2(x, z).length() / (GRID / 2.0)
+	var falloff := clampf(1.0 - dist, 0.0, 1.0)
+	var n := noise.get_noise_2d(x, z)
+	var d := detail.get_noise_2d(x, z)
+	return falloff * 10.0 - 3.0 + (n * 3.0 + d * 1.0) * falloff
+
+
+func _normal_at(i: int, j: int) -> Vector3:
+	var hl := heights[_idx(maxi(i - 1, 0), j)]
+	var hr := heights[_idx(mini(i + 1, GRID), j)]
+	var hu := heights[_idx(i, maxi(j - 1, 0))]
+	var hd := heights[_idx(i, mini(j + 1, GRID))]
+	return Vector3(hl - hr, 2.0 * CELL, hu - hd).normalized()
+
+
+func _color_for(h: float, variation: float) -> Color:
+	var c: Color
+	if h < SEA_LEVEL:
+		c = Color(0.76, 0.7, 0.5)
+	elif h < 1.0:
+		c = Color(0.87, 0.8, 0.55)
+	elif h > 7.0:
+		c = Color(0.55, 0.53, 0.5)
+	else:
+		var t := clampf((h - 1.0) / 6.0, 0.0, 1.0)
+		c = Color(0.35, 0.6, 0.25).lerp(Color(0.45, 0.55, 0.3), t)
+	var f := clampf(1.0 + variation * 0.08, 0.8, 1.2)
+	return Color(c.r * f, c.g * f, c.b * f)
+
+
+func _build_terrain() -> void:
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var cols := PackedColorArray()
+	var indices := PackedInt32Array()
+	for j in GRID + 1:
+		for i in GRID + 1:
+			var h := heights[_idx(i, j)]
+			verts.append(Vector3(i - GRID / 2.0, h, j - GRID / 2.0))
+			norms.append(_normal_at(i, j))
+			cols.append(_color_for(h, noise.get_noise_2d(i * CELL, j * CELL)))
+	for j in GRID:
+		for i in GRID:
+			var v00 := _idx(i, j)
+			var v10 := _idx(i + 1, j)
+			var v01 := _idx(i, j + 1)
+			var v11 := _idx(i + 1, j + 1)
+			indices.append(v00)
+			indices.append(v01)
+			indices.append(v10)
+			indices.append(v10)
+			indices.append(v01)
+			indices.append(v11)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.roughness = 1.0
+	terrain = MeshInstance3D.new()
+	terrain.mesh = mesh
+	terrain.material_override = mat
+	add_child(terrain)
+
+
+func _build_water() -> void:
+	var water := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(400, 400)
+	water.mesh = plane
+	water.position = Vector3(0, SEA_LEVEL, 0)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.15, 0.4, 0.65, 0.8)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.roughness = 0.15
+	mat.metallic = 0.2
+	water.material_override = mat
+	add_child(water)
+
+
+func _place_nature() -> void:
+	var attempts := 0
+	while trees.size() < TREE_TARGET and attempts < 20000:
+		attempts += 1
+		var i := rng.randi_range(2, GRID - 2)
+		var j := rng.randi_range(2, GRID - 2)
+		var h := heights[_idx(i, j)]
+		if h < 1.2 or h > 6.0:
+			continue
+		trees.append({
+			"pos": Vector3(i - GRID / 2.0, h, j - GRID / 2.0),
+			"alive": true,
+			"scale": rng.randf_range(0.8, 1.4)
+		})
+	attempts = 0
+	while rocks.size() < ROCK_TARGET and attempts < 20000:
+		attempts += 1
+		var i := rng.randi_range(2, GRID - 2)
+		var j := rng.randi_range(2, GRID - 2)
+		var h := heights[_idx(i, j)]
+		if h < 0.8 or h > 8.0:
+			continue
+		rocks.append({
+			"pos": Vector3(i - GRID / 2.0, h, j - GRID / 2.0),
+			"alive": true,
+			"scale": rng.randf_range(0.6, 1.3),
+			"rot": rng.randf_range(0.0, TAU)
+		})
+
+
+func _make_multimesh(mesh: Mesh, count: int) -> MultiMesh:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = count
+	return mm
+
+
+func _add_multimesh_node(mm: MultiMesh) -> void:
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	add_child(mmi)
+
+
+func _hide_instance(mm: MultiMesh, k: int, pos: Vector3) -> void:
+	mm.set_instance_transform(k, Transform3D(Basis(), pos + Vector3(0, -1000, 0)))
+
+
+func _build_nature_meshes() -> void:
+	var trunk_mesh := CylinderMesh.new()
+	trunk_mesh.top_radius = 0.18
+	trunk_mesh.bottom_radius = 0.25
+	trunk_mesh.height = 2.0
+	var trunk_mat := StandardMaterial3D.new()
+	trunk_mat.albedo_color = Color(0.45, 0.3, 0.15)
+	trunk_mesh.material = trunk_mat
+
+	var foliage_mesh := SphereMesh.new()
+	foliage_mesh.radius = 1.2
+	foliage_mesh.height = 2.4
+	foliage_mesh.radial_segments = 8
+	foliage_mesh.rings = 4
+	var foliage_mat := StandardMaterial3D.new()
+	foliage_mat.albedo_color = Color(0.2, 0.55, 0.2)
+	foliage_mesh.material = foliage_mat
+
+	trunk_mm = _make_multimesh(trunk_mesh, trees.size())
+	foliage_mm = _make_multimesh(foliage_mesh, trees.size())
+	for k in trees.size():
+		var t: Dictionary = trees[k]
+		var s: float = t["scale"]
+		var pos: Vector3 = t["pos"]
+		trunk_mm.set_instance_transform(k, Transform3D(Basis().scaled(Vector3(s, s, s)), pos + Vector3(0, 1.0 * s, 0)))
+		foliage_mm.set_instance_transform(k, Transform3D(Basis().scaled(Vector3(s, s, s)), pos + Vector3(0, 2.6 * s, 0)))
+	_add_multimesh_node(trunk_mm)
+	_add_multimesh_node(foliage_mm)
+
+	var rock_mesh := SphereMesh.new()
+	rock_mesh.radius = 1.0
+	rock_mesh.height = 1.4
+	rock_mesh.radial_segments = 6
+	rock_mesh.rings = 3
+	var rock_mat := StandardMaterial3D.new()
+	rock_mat.albedo_color = Color(0.5, 0.5, 0.52)
+	rock_mesh.material = rock_mat
+	rock_mm = _make_multimesh(rock_mesh, rocks.size())
+	for k in rocks.size():
+		var r: Dictionary = rocks[k]
+		var s: float = r["scale"]
+		var basis := Basis().rotated(Vector3.UP, r["rot"]).scaled(Vector3(s, s * 0.8, s))
+		rock_mm.set_instance_transform(k, Transform3D(basis, r["pos"] + Vector3(0, 0.4 * s, 0)))
+	_add_multimesh_node(rock_mm)
+
+
+func alive_trees() -> int:
+	var n := 0
+	for t in trees:
+		if t["alive"]:
+			n += 1
+	return n
+
+
+func alive_rocks() -> int:
+	var n := 0
+	for r in rocks:
+		if r["alive"]:
+			n += 1
+	return n
+
+
+func _screen_distance(cam: Camera3D, world_pos: Vector3, screen_pos: Vector2) -> float:
+	if cam.is_position_behind(world_pos):
+		return -1.0
+	return cam.unproject_position(world_pos).distance_to(screen_pos)
+
+
+func try_remove_at_screen(screen_pos: Vector2, cam: Camera3D) -> String:
+	var best_dist := 60.0
+	var result := ""
+	var best_list := -1
+	var best_index := -1
+	for k in trees.size():
+		var t: Dictionary = trees[k]
+		if not t["alive"]:
+			continue
+		var d := _screen_distance(cam, t["pos"] + Vector3(0, 2, 0), screen_pos)
+		if d >= 0 and d < best_dist:
+			best_dist = d
+			result = "arbre"
+			best_list = 0
+			best_index = k
+	for k in rocks.size():
+		var r: Dictionary = rocks[k]
+		if not r["alive"]:
+			continue
+		var d := _screen_distance(cam, r["pos"] + Vector3(0, 0.5, 0), screen_pos)
+		if d >= 0 and d < best_dist:
+			best_dist = d
+			result = "roche"
+			best_list = 1
+			best_index = k
+	if result == "":
+		return ""
+	if best_list == 0:
+		trees[best_index]["alive"] = false
+		_hide_instance(trunk_mm, best_index, trees[best_index]["pos"])
+		_hide_instance(foliage_mm, best_index, trees[best_index]["pos"])
+	else:
+		rocks[best_index]["alive"] = false
+		_hide_instance(rock_mm, best_index, rocks[best_index]["pos"])
+	return result
