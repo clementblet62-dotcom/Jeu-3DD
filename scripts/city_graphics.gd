@@ -25,62 +25,95 @@ func make_building(kind: String, def: Dictionary, building_level: int = 1, dims:
 func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 	var root := Node3D.new()
 	var concrete := Color(0.65, 0.67, 0.65)
+	var grass := Color(0.15, 0.42, 0.15)
 	var hedge := Color(0.2, 0.5, 0.2)
 	var wall := Color(0.95, 0.92, 0.85)
 	var roof := Color(0.55, 0.25, 0.2)
+	var roof_tile := Color(0.45, 0.2, 0.15)
 	var door := Color(0.4, 0.25, 0.15)
 	var window := Color(0.3, 0.5, 0.7)
 	var path := Color(0.75, 0.72, 0.65)
+	var chimney := Color(0.45, 0.3, 0.25)
 
 	var lvl := clampi(building_level, 1, 10)
-	# Le corps grandit avec le niveau (max 2.8 de large/profondeur en modele)
 	var growth := float(lvl - 1) / 9.0
-	var body_w := 1.6 + growth * 1.2
-	var body_d := 1.6 + growth * 1.2
-	var body_h := 0.8 + growth * 1.4
-	var floors := 1 + int(growth * 2.0)
+	var body_w := 1.6 + growth * 1.0
+	var body_d := 1.6 + growth * 1.0
+	var body_h := 0.8 + growth * 1.0
 
-	# Zone de propriete 3x4 (3.0 x 4.0 en modele)
+	# Zone de propriete 3x4 : beton en bordure, herbe au centre
 	root.add_child(_box(Vector3(3.0, 0.08, 4.0), Vector3(0, 0.04, 0), concrete))
+	# Herbe entre les haies et la maison (plus fonce que la map)
+	root.add_child(_box(Vector3(2.7, 0.06, 3.7), Vector3(0, 0.09, 0), grass))
 
-	# Haie sur 3 cotes (gauche, droite, arriere)
+	# Haie sur 3 cotes
 	var hedge_h := 0.5
 	var hedge_w := 0.15
 	root.add_child(_box(Vector3(hedge_w, hedge_h, 4.0), Vector3(-1.5 + hedge_w / 2.0, hedge_h / 2.0 + 0.08, 0), hedge))
 	root.add_child(_box(Vector3(hedge_w, hedge_h, 4.0), Vector3(1.5 - hedge_w / 2.0, hedge_h / 2.0 + 0.08, 0), hedge))
 	root.add_child(_box(Vector3(3.0 - hedge_w * 2.0, hedge_h, hedge_w), Vector3(0, hedge_h / 2.0 + 0.08, -2.0 + hedge_w / 2.0), hedge))
 
-	# Facade (cote avant) : mur avec porte au milieu et fenetres
+	# Facade de la meme largeur que la maison
 	var facade_z := 1.5
-	var facade_w := 3.0
-	var facade_h := 1.0 + growth * 0.4
+	var facade_w := body_w + 0.2
+	var facade_h := 1.0 + growth * 0.3
 	root.add_child(_box(Vector3(facade_w, facade_h, 0.15), Vector3(0, facade_h / 2.0 + 0.08, facade_z), wall))
 	# Porte au milieu
 	root.add_child(_box(Vector3(0.5, 0.8, 0.18), Vector3(0, 0.4 + 0.08, facade_z + 0.01), door))
-	# Fenetres
-	root.add_child(_box(Vector3(0.4, 0.4, 0.18), Vector3(-0.9, 0.6 + 0.08, facade_z + 0.01), window))
-	root.add_child(_box(Vector3(0.4, 0.4, 0.18), Vector3(0.9, 0.6 + 0.08, facade_z + 0.01), window))
-	# Toit au-dessus de la facade
-	root.add_child(_box(Vector3(facade_w + 0.2, 0.15, 0.4), Vector3(0, facade_h + 0.15, facade_z), roof))
+	# Fenetres de chaque cote de la porte
+	var win_x := facade_w * 0.3
+	root.add_child(_box(Vector3(0.35, 0.35, 0.18), Vector3(-win_x, 0.6 + 0.08, facade_z + 0.01), window))
+	root.add_child(_box(Vector3(0.35, 0.35, 0.18), Vector3(win_x, 0.6 + 0.08, facade_z + 0.01), window))
 
-	# Chemin integre dans la zone : de la porte (facade_z) jusqu'au bord (+2.0)
+	# Chemin integre : de la porte jusqu'au bord de la zone
 	var path_len := 2.0 - facade_z
-	root.add_child(_box(Vector3(0.6, 0.04, path_len), Vector3(0, 0.06, facade_z + path_len / 2.0), path))
+	root.add_child(_box(Vector3(0.5, 0.04, path_len), Vector3(0, 0.12, facade_z + path_len / 2.0), path))
 
-	# Corps de la maison derriere la facade, grandit avec le niveau
+	# Corps de la maison
 	var body_z := facade_z - 0.1 - body_d / 2.0
 	root.add_child(_box(Vector3(body_w, body_h, body_d), Vector3(0, body_h / 2.0 + 0.08, body_z), wall))
-	# Toit
-	root.add_child(_box(Vector3(body_w + 0.2, 0.2, body_d + 0.2), Vector3(0, body_h + 0.18, body_z), roof))
-	# Etages supplementaires a partir du niveau 4
-	if floors >= 2:
+
+	# Toit avec effet de tuiles (lignes horizontales)
+	var roof_y := body_h + 0.18
+	root.add_child(_box(Vector3(body_w + 0.2, 0.2, body_d + 0.2), Vector3(0, roof_y, body_z), roof))
+	var tile_count := 4
+	for i in range(tile_count):
+		var t := (float(i) + 0.5) / float(tile_count)
+		var tz := body_z - body_d / 2.0 + t * body_d
+		root.add_child(_box(Vector3(body_w + 0.22, 0.02, 0.04), Vector3(0, roof_y + 0.11, tz), roof_tile))
+
+	# Cheminee
+	var chimney_x := body_w * 0.3
+	var chimney_z := body_z - body_d * 0.2
+	root.add_child(_box(Vector3(0.2, 0.5, 0.2), Vector3(chimney_x, roof_y + 0.35, chimney_z), chimney))
+	root.add_child(_box(Vector3(0.24, 0.06, 0.24), Vector3(chimney_x, roof_y + 0.62, chimney_z), Color(0.3, 0.3, 0.3)))
+
+	# Etage supplementaire a partir du niveau 3
+	if lvl >= 3:
 		var extra_h := 0.5
-		root.add_child(_box(Vector3(body_w * 0.8, extra_h, body_d * 0.8), Vector3(0, body_h + 0.2 + extra_h / 2.0, body_z), wall))
-		root.add_child(_box(Vector3(body_w * 0.85, 0.15, body_d * 0.85), Vector3(0, body_h + 0.2 + extra_h + 0.075, body_z), roof))
-	if floors >= 3:
+		var extra_w := body_w * 0.85
+		var extra_d := body_d * 0.85
+		root.add_child(_box(Vector3(extra_w, extra_h, extra_d), Vector3(0, body_h + 0.2 + extra_h / 2.0, body_z), wall))
+		# Fenetres a l'etage
+		root.add_child(_box(Vector3(0.3, 0.3, 0.16), Vector3(-extra_w * 0.25, body_h + 0.2 + extra_h / 2.0, body_z + extra_d / 2.0 + 0.01), window))
+		root.add_child(_box(Vector3(0.3, 0.3, 0.16), Vector3(extra_w * 0.25, body_h + 0.2 + extra_h / 2.0, body_z + extra_d / 2.0 + 0.01), window))
+		# Toit de l'etage avec tuiles
+		var extra_roof_y := body_h + 0.2 + extra_h + 0.075
+		root.add_child(_box(Vector3(extra_w + 0.15, 0.15, extra_d + 0.15), Vector3(0, extra_roof_y, body_z), roof))
+		for i in range(3):
+			var t2 := (float(i) + 0.5) / 3.0
+			var tz2 := body_z - extra_d / 2.0 + t2 * extra_d
+			root.add_child(_box(Vector3(extra_w + 0.17, 0.02, 0.03), Vector3(0, extra_roof_y + 0.08, tz2), roof_tile))
+
+	# Troisieme etage a partir du niveau 7
+	if lvl >= 7:
 		var extra_h2 := 0.4
-		root.add_child(_box(Vector3(body_w * 0.6, extra_h2, body_d * 0.6), Vector3(0, body_h + 0.2 + 0.5 + extra_h2 / 2.0, body_z), wall))
-		root.add_child(_box(Vector3(body_w * 0.65, 0.12, body_d * 0.65), Vector3(0, body_h + 0.2 + 0.5 + extra_h2 + 0.06, body_z), roof))
+		var extra_w2 := body_w * 0.6
+		var extra_d2 := body_d * 0.6
+		var base_y := body_h + 0.2 + 0.5
+		root.add_child(_box(Vector3(extra_w2, extra_h2, extra_d2), Vector3(0, base_y + extra_h2 / 2.0, body_z), wall))
+		var roof2_y := base_y + extra_h2 + 0.06
+		root.add_child(_box(Vector3(extra_w2 + 0.12, 0.12, extra_d2 + 0.12), Vector3(0, roof2_y, body_z), roof))
 
 	return root
 
