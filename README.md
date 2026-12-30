@@ -88,6 +88,7 @@ La typographie utilise **Noto Sans**, police integree a Godot. Les boutons du me
 - **Zoom** : **molette de la souris** ou **pincer/ecarteler deux doigts**
 - **Toucher brièvement** : collecter une piece doree, toucher un batiment pour collecter ses revenus en attente, enlever un arbre/roche (mode Explorer) ou construire
 - **Double-tap sur un batiment ou decoration** : touche deux fois rapidement pour ouvrir sa fiche. Les **statistiques** sont en haut, les boutons **Tourner** et **Déplacer** en bas, et **Fermer** en dernier. **Tous les objets** (batiments, decorations, mairie, parcs) ont un bouton **Déplacer** dans leur fiche pour les transformer en **fantome**, puis **double-clic** pour les poser.
+- **Compte a rebours** : pour les batiments productifs, la fiche affiche un **compte a rebours** (« Prochain paiement dans X min YY s ») qui se met a jour en temps reel.
 - **Double-tap sur une route** : active le **mode edition routiere**. Touche les segments pour les **selectionner** (ils s'illuminent en jaune), puis utilise le **X rouge** pour les vendre ou la **fleche circulaire** pour les tourner. Les routes non selectionnees gardent leur apparence normale. Touche le vide pour quitter.
 - **Curseur main** : une **main** remplace le curseur de souris. En la laissant immobile **0,25 seconde** pres d'un batiment (sauf les routes), une **grande bulle** affiche son nom.
 - **Maintien sur le vide** : deplace la camera en glissant le doigt ou la souris.

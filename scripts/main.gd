@@ -119,6 +119,7 @@ var info_level: Label
 var info_cost: Label
 var info_income: Label
 var info_next: Label
+var info_countdown: Label
 var upgrade_button: Button
 var info_rotate_button: Button
 var info_move_button: Button
@@ -284,6 +285,9 @@ func _setup_ui() -> void:
 	info_vbox.add_child(info_income)
 	info_next = _make_label(20)
 	info_vbox.add_child(info_next)
+	info_countdown = _make_label(20)
+	info_countdown.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
+	info_vbox.add_child(info_countdown)
 	upgrade_button = _make_tool_button("Améliorer", 18)
 	upgrade_button.pressed.connect(_on_upgrade_pressed)
 	info_vbox.add_child(upgrade_button)
@@ -1081,6 +1085,9 @@ func _process(delta: float) -> void:
 	if notification_timer >= 2.0:
 		notification_timer = 0.0
 		_update_notification()
+	if info_panel != null and info_panel.visible and info_countdown != null and info_countdown.visible:
+		if buildings.has(info_cell):
+			_update_countdown_label(buildings[info_cell])
 
 	var fwd := _ground_forward()
 	var right := fwd.cross(Vector3.UP).normalized()
@@ -2635,6 +2642,7 @@ func _open_building_info(cell: Vector2i) -> void:
 	info_cost.visible = true
 	info_income.visible = true
 	info_next.visible = true
+	info_countdown.visible = false
 	services_box.visible = false
 	var productive: bool = def["time"] > 0.0
 	if def["cat"] == "commodites" or b["type"] == "parc":
@@ -2647,6 +2655,8 @@ func _open_building_info(cell: Vector2i) -> void:
 		var lvl := int(b["level"])
 		info_level.text = "Niveau %d / 10 - %s" % [lvl, def["name"]]
 		info_income.text = "Recette actuelle : %d / cycle (%d s)" % [_building_income(b), int(def["time"])]
+		info_countdown.visible = true
+		_update_countdown_label(b)
 		if def["random"]:
 			info_income.text += " (profit aléatoire)"
 		if lvl < 10:
@@ -2669,6 +2679,27 @@ func _open_building_info(cell: Vector2i) -> void:
 	info_panel.visible = true
 
 
+func _update_countdown_label(b: Dictionary) -> void:
+	if info_countdown == null or not info_countdown.visible:
+		return
+	if not buildings.has(info_cell):
+		return
+	var def: Dictionary = DEFS[b["type"]]
+	var cycle_time: float = def["time"]
+	if cycle_time <= 0.0:
+		info_countdown.visible = false
+		return
+	var remaining: float = cycle_time - float(b["progress"])
+	if remaining < 0.0:
+		remaining = 0.0
+	var mins := int(remaining) / 60
+	var secs := int(remaining) % 60
+	if mins > 0:
+		info_countdown.text = "Prochain paiement dans %d min %02d s" % [mins, secs]
+	else:
+		info_countdown.text = "Prochain paiement dans %d s" % secs
+
+
 func _open_public_services_info() -> void:
 	info_title.text = "Mairie - Services publics"
 	info_level.visible = false
@@ -2678,6 +2709,7 @@ func _open_public_services_info() -> void:
 	upgrade_button.visible = false
 	info_rotate_button.visible = true
 	info_move_button.visible = true
+	info_countdown.visible = false
 	services_box.visible = true
 	for child in services_box.get_children():
 		services_box.remove_child(child)
