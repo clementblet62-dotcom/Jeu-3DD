@@ -1105,6 +1105,8 @@ func _process(delta: float) -> void:
 			_on_long_press(press_start)
 	_update_hover(delta)
 	_update_traffic(delta)
+	if grid_overlay != null and grid_visible:
+		grid_overlay.position = Vector3(pivot.position.x, 0, pivot.position.z)
 	message_timer += delta
 	if message_timer >= 4.0 and message_label != null and message_label.visible:
 		message_label.visible = false
@@ -1876,8 +1878,6 @@ func _restore_node_material(node: Node) -> void:
 		if node.has_meta("original_material"):
 			node.material_override = node.get_meta("original_material")
 			node.remove_meta("original_material")
-		else:
-			node.material_override = null
 	for child in node.get_children():
 		_restore_node_material(child)
 
@@ -2213,7 +2213,7 @@ func _build_grid_mesh() -> void:
 		child.queue_free()
 	var half := MAP_CELLS * BUILD_CELL / 2.0
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(1.0, 1.0, 1.0, 0.3)
+	mat.albedo_color = Color(1.0, 1.0, 1.0, 0.5)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var step := BUILD_CELL
@@ -2222,8 +2222,8 @@ func _build_grid_mesh() -> void:
 		var mi := MeshInstance3D.new()
 		var mesh := ImmediateMesh.new()
 		mesh.surface_begin(Mesh.PRIMITIVE_LINES, mat)
-		mesh.surface_add_vertex(Vector3(x, 1.6, -half))
-		mesh.surface_add_vertex(Vector3(x, 1.6, half))
+		mesh.surface_add_vertex(Vector3(x, 1.7, -half))
+		mesh.surface_add_vertex(Vector3(x, 1.7, half))
 		mesh.surface_end()
 		mi.mesh = mesh
 		grid_overlay.add_child(mi)
@@ -2233,8 +2233,8 @@ func _build_grid_mesh() -> void:
 		var mi := MeshInstance3D.new()
 		var mesh := ImmediateMesh.new()
 		mesh.surface_begin(Mesh.PRIMITIVE_LINES, mat)
-		mesh.surface_add_vertex(Vector3(-half, 1.6, z))
-		mesh.surface_add_vertex(Vector3(half, 1.6, z))
+		mesh.surface_add_vertex(Vector3(-half, 1.7, z))
+		mesh.surface_add_vertex(Vector3(half, 1.7, z))
 		mesh.surface_end()
 		mi.mesh = mesh
 		grid_overlay.add_child(mi)
