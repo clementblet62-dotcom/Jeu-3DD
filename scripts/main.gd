@@ -864,8 +864,10 @@ func _update_moving_ghost(screen_pos: Vector2) -> void:
 	var b: Dictionary = buildings[moving_from_cell]
 	var def: Dictionary = DEFS[b["type"]]
 	var size: int = def.get("size", 1)
-	var h: float = island.terrain_height_at(hit.x, hit.z)
-	moving_ghost.position = Vector3(hit.x, h + 0.04, hit.z)
+	var center := build_cell_center(cell)
+	center += Vector3(BUILD_CELL * (size - 1) / 2.0, 0, BUILD_CELL * (size - 1) / 2.0)
+	var h: float = island.terrain_height_at(center.x, center.z)
+	moving_ghost.position = Vector3(center.x, h + 0.04, center.z)
 	moving_ghost.rotation.y = deg_to_rad(int(b.get("rotation", 0)))
 	moving_ghost.visible = true
 	moving_to_cell = cell
@@ -1106,8 +1108,6 @@ func _process(delta: float) -> void:
 			_on_long_press(press_start)
 	_update_hover(delta)
 	_update_traffic(delta)
-	if grid_overlay != null and grid_visible:
-		grid_overlay.position = Vector3(pivot.position.x, 0, pivot.position.z)
 	message_timer += delta
 	if message_timer >= 4.0 and message_label != null and message_label.visible:
 		message_label.visible = false
@@ -2223,8 +2223,8 @@ func _build_grid_mesh() -> void:
 		var mi := MeshInstance3D.new()
 		var mesh := ImmediateMesh.new()
 		mesh.surface_begin(Mesh.PRIMITIVE_LINES, mat)
-		mesh.surface_add_vertex(Vector3(x, 1.7, -half))
-		mesh.surface_add_vertex(Vector3(x, 1.7, half))
+		mesh.surface_add_vertex(Vector3(x, 1.55, -half))
+		mesh.surface_add_vertex(Vector3(x, 1.55, half))
 		mesh.surface_end()
 		mi.mesh = mesh
 		grid_overlay.add_child(mi)
@@ -2234,8 +2234,8 @@ func _build_grid_mesh() -> void:
 		var mi := MeshInstance3D.new()
 		var mesh := ImmediateMesh.new()
 		mesh.surface_begin(Mesh.PRIMITIVE_LINES, mat)
-		mesh.surface_add_vertex(Vector3(-half, 1.7, z))
-		mesh.surface_add_vertex(Vector3(half, 1.7, z))
+		mesh.surface_add_vertex(Vector3(-half, 1.55, z))
+		mesh.surface_add_vertex(Vector3(half, 1.55, z))
 		mesh.surface_end()
 		mi.mesh = mesh
 		grid_overlay.add_child(mi)
