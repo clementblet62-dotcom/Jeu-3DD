@@ -55,6 +55,8 @@ var info_label: Label
 var message_label: Label
 var selected_label: Label
 var building_grid: GridContainer
+var menu_panel: PanelContainer
+var book_button: Button
 var buildings: Dictionary = {}
 var occupied: Dictionary = {}
 var rng := RandomNumberGenerator.new()
@@ -155,34 +157,60 @@ func _setup_ui() -> void:
 	selected_label.offset_bottom = -210
 	layer.add_child(selected_label)
 
-	var cat_row := HBoxContainer.new()
-	cat_row.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	cat_row.offset_top = -204
-	cat_row.offset_bottom = -160
-	cat_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	cat_row.add_theme_constant_override("separation", 6)
-	cat_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(cat_row)
-
+	menu_panel = PanelContainer.new()
+	menu_panel.anchor_left = 0.05
+	menu_panel.anchor_top = 0.15
+	menu_panel.anchor_right = 0.95
+	menu_panel.anchor_bottom = 0.95
+	menu_panel.visible = false
+	layer.add_child(menu_panel)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	menu_panel.add_child(vbox)
+	var title_row := HBoxContainer.new()
+	vbox.add_child(title_row)
+	var title := _make_label(26)
+	title.text = "Menu de construction"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_row.add_child(title)
+	var close_button := _make_tool_button("Fermer", 18)
+	close_button.pressed.connect(_toggle_menu.bind(false))
+	title_row.add_child(close_button)
+	var cat_grid := GridContainer.new()
+	cat_grid.columns = 4
+	cat_grid.add_theme_constant_override("h_separation", 6)
+	cat_grid.add_theme_constant_override("v_separation", 6)
+	vbox.add_child(cat_grid)
 	var explorer_button := _make_tool_button("Explorer", 16)
 	explorer_button.pressed.connect(_select_category.bind("explorer"))
-	cat_row.add_child(explorer_button)
+	cat_grid.add_child(explorer_button)
 	for cat in ["service", "habitation", "proximite", "commercial", "entreprise", "usine", "gouvernement"]:
 		var button := _make_tool_button(CAT_NAMES[cat], 16)
 		button.pressed.connect(_select_category.bind(cat))
-		cat_row.add_child(button)
-
+		cat_grid.add_child(button)
 	var scroll := ScrollContainer.new()
-	scroll.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	scroll.offset_top = -156
-	scroll.offset_bottom = -20
-	layer.add_child(scroll)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_child(scroll)
 	building_grid = GridContainer.new()
 	building_grid.columns = 4
 	building_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	building_grid.add_theme_constant_override("h_separation", 8)
 	building_grid.add_theme_constant_override("v_separation", 8)
 	scroll.add_child(building_grid)
+	book_button = Button.new()
+	book_button.icon = _make_book_icon()
+	book_button.expand_icon = true
+	book_button.tooltip_text = "Ouvrir le menu de construction"
+	book_button.anchor_left = 1.0
+	book_button.anchor_top = 1.0
+	book_button.anchor_right = 1.0
+	book_button.anchor_bottom = 1.0
+	book_button.offset_left = -84.0
+	book_button.offset_top = -84.0
+	book_button.offset_right = -20.0
+	book_button.offset_bottom = -20.0
+	book_button.pressed.connect(_toggle_menu.bind(true))
+	layer.add_child(book_button)
 	_select_category("service")
 
 
@@ -208,6 +236,7 @@ func _select_category(cat: String) -> void:
 		child.queue_free()
 	if cat == "explorer":
 		_select_tool("explorer")
+		_toggle_menu(false)
 		return
 	for kind in CATEGORIES[cat]:
 		var def: Dictionary = DEFS[kind]
@@ -237,6 +266,7 @@ func _select_tool(kind: String) -> void:
 		return
 	mode = kind
 	selected_label.text = "Construction : %s (%d)" % [DEFS[kind]["name"], DEFS[kind]["cost"]]
+	_toggle_menu(false)
 
 
 func xp_needed() -> int:
@@ -778,6 +808,28 @@ func _material(color: Color) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
 	return mat
+
+
+func _toggle_menu(open: bool) -> void:
+	menu_panel.visible = open
+
+
+func _make_book_icon() -> ImageTexture:
+	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	for y in range(8, 56):
+		for x in range(8, 56):
+			img.set_pixel(x, y, Color(0.2, 0.3, 0.6))
+	for y in range(14, 50):
+		for x in range(18, 50):
+			img.set_pixel(x, y, Color(0.95, 0.95, 0.9))
+	for y in range(14, 50):
+		for x in range(8, 18):
+			img.set_pixel(x, y, Color(0.15, 0.22, 0.45))
+	for y in range(8, 24):
+		for x in range(30, 38):
+			img.set_pixel(x, y, Color(0.85, 0.2, 0.2))
+	return ImageTexture.create_from_image(img)
 
 
 func _add_housing_defs() -> void:

@@ -4,6 +4,10 @@ Jeu 3D de **paysage, construction, gestion économique et progression** pour And
 
 Explore une **ile de 100 x 100 cases**, construis ta ville, fais produire tes batiments, **collecte leurs revenues** en touchant les **pieces dorees**, gagne de **l'XP** et **deblocque de nouveaux batiments** sur **100 niveaux** !
 
+## Menu de construction
+
+Un **bouton livre en bas a droite de l'ecran** ouvre une **fenetre** avec tous les menus : Services, Habitations, Commerces de proximite, Commercial, Entreprises, Usine et Gouvernement. Choisis une categorie, puis un batiment : la fenetre se referme pour que tu puisses placer immediatement. Le bouton **Fermer** ferme la fenetre sans changer de mode.
+
 ## Commandes
 
 - **Glisser du doigt** (ou glisser a la souris avec le bouton gauche) : tourner la vue a **360 degres**
