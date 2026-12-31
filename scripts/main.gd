@@ -177,6 +177,7 @@ var hover_cell := Vector2i(-1, -1)
 var hover_position := Vector2.ZERO
 var hover_timer := 0.0
 var cursor_check_timer := 0.0
+var progress_timer := 0.0
 var produce_timer := 0.0
 var last_input_touch := false
 var last_tap_time := 0.0
@@ -1240,7 +1241,10 @@ func _process(delta: float) -> void:
 	if growth_timer >= 2.0:
 		growth_timer = 0.0
 		_update_population()
-	_update_progress(delta)
+	progress_timer += delta
+	if progress_timer >= 0.25:
+		_update_progress(progress_timer)
+		progress_timer = 0.0
 	produce_timer += delta
 	if produce_timer >= 0.5:
 		_produce(produce_timer)

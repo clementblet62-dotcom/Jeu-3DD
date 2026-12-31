@@ -1,6 +1,7 @@
 extends Node3D
 
 const GRID := 500
+const TERRAIN_CHUNK := 50
 const CELL := 1.0
 const SEA_LEVEL := 0.2
 const TREE_TARGET := 12
@@ -8,6 +9,7 @@ const ROCK_TARGET := 0
 
 var heights: PackedFloat32Array = PackedFloat32Array()
 var terrain: MeshInstance3D
+var terrain_chunks: Array = []
 var trees: Array = []
 var rocks: Array = []
 var trunk_mm: MultiMesh
@@ -76,22 +78,41 @@ func _color_for(h: float, variation: float) -> Color:
 
 
 func _build_terrain() -> void:
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.roughness = 1.0
+	for chunk_j in range(0, GRID, TERRAIN_CHUNK):
+		for chunk_i in range(0, GRID, TERRAIN_CHUNK):
+			var chunk := MeshInstance3D.new()
+			chunk.mesh = _build_terrain_chunk(chunk_i, chunk_j)
+			chunk.material_override = mat
+			add_child(chunk)
+			terrain_chunks.append(chunk)
+			if terrain == null:
+				terrain = chunk
+
+
+func _build_terrain_chunk(start_i: int, start_j: int) -> ArrayMesh:
+	var end_i := mini(start_i + TERRAIN_CHUNK, GRID)
+	var end_j := mini(start_j + TERRAIN_CHUNK, GRID)
+	var row_width := end_i - start_i + 1
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var cols := PackedColorArray()
 	var indices := PackedInt32Array()
-	for j in GRID + 1:
-		for i in GRID + 1:
+	for j in range(start_j, end_j + 1):
+		for i in range(start_i, end_i + 1):
 			var h := heights[_idx(i, j)]
 			verts.append(Vector3(i - GRID / 2.0, h, j - GRID / 2.0))
 			norms.append(_normal_at(i, j))
 			cols.append(_color_for(h, noise.get_noise_2d(i * CELL, j * CELL)))
-	for j in GRID:
-		for i in GRID:
-			var v00 := _idx(i, j)
-			var v10 := _idx(i + 1, j)
-			var v01 := _idx(i, j + 1)
-			var v11 := _idx(i + 1, j + 1)
+	for j in range(start_j, end_j):
+		for i in range(start_i, end_i):
+			var v00 := (j - start_j) * row_width + (i - start_i)
+			var v10 := v00 + 1
+			var v01 := v00 + row_width
+			var v11 := v01 + 1
 			indices.append(v00)
 			indices.append(v01)
 			indices.append(v10)
@@ -106,14 +127,7 @@ func _build_terrain() -> void:
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.roughness = 1.0
-	terrain = MeshInstance3D.new()
-	terrain.mesh = mesh
-	terrain.material_override = mat
-	add_child(terrain)
+	return mesh
 
 
 func _build_water() -> void:
