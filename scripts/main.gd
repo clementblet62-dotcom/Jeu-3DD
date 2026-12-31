@@ -1583,18 +1583,18 @@ func _route_ports(shape: String, rotation: int) -> Array:
 	match shape:
 		"straight":
 			if normalized % 180 == 0:
-				return ["E", "W"]
-			return ["N", "S"]
+				return ["N", "S"]
+			return ["E", "W"]
 		"curve":
 			match normalized:
 				0:
-					return ["E", "S"]
+					return ["N", "W"]
 				90:
-					return ["N", "E"]
+					return ["W", "S"]
 				180:
-					return ["W", "N"]
+					return ["S", "E"]
 				_:
-					return ["S", "W"]
+					return ["E", "N"]
 		_:
 			return ["N", "E", "S", "W"]
 	return []
@@ -1617,13 +1617,13 @@ func _road_rotation_for_shape(cell: Vector2i, shape: String, current: int) -> in
 	var horizontal: bool = neighbors.get("E", false) or neighbors.get("W", false)
 	var vertical: bool = neighbors.get("N", false) or neighbors.get("S", false)
 	if horizontal and not vertical:
-		if current % 180 == 0:
-			return current
-		return 0
-	if vertical and not horizontal:
 		if current % 180 == 90:
 			return current
 		return 90
+	if vertical and not horizontal:
+		if current % 180 == 0:
+			return current
+		return 0
 	return current
 
 
