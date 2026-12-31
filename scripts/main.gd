@@ -91,6 +91,7 @@ var notification_label: Label
 var selected_label: Label
 var message_timer := 0.0
 var clock_timer := 0.0
+var visibility_timer := 0.0
 var selected_timer := 0.0
 var notification_shown_count := -1
 var notification_hide_timer := 0.0
@@ -1107,12 +1108,32 @@ func _on_level_up() -> void:
 		_message("Niveau %d atteint !" % level)
 
 
+func _update_visibility() -> void:
+	if camera == null:
+		return
+	var cam_pos := camera.global_position
+	var max_dist_sq := 300.0 * 300.0
+	for cell in buildings:
+		var b: Dictionary = buildings[cell]
+		var node: Node3D = b["node"]
+		if node == null or not is_instance_valid(node):
+			continue
+		var dist_sq := node.global_position.distance_squared_to(cam_pos)
+		var should_be_visible := dist_sq <= max_dist_sq
+		if node.visible != should_be_visible:
+			node.visible = should_be_visible
+
+
 func _process(delta: float) -> void:
 	clock_timer += delta
 	if clock_timer >= 1.0 and clock_label != null:
 		clock_timer = 0.0
 		var now := Time.get_datetime_dict_from_system()
 		clock_label.text = "%02d:%02d:%02d" % [now["hour"], now["minute"], now["second"]]
+	visibility_timer += delta
+	if visibility_timer >= 0.5:
+		visibility_timer = 0.0
+		_update_visibility()
 	if press_active and not long_press_done and moving_ghost == null:
 		press_elapsed += delta
 		if not press_checked and press_elapsed >= 0.35:
