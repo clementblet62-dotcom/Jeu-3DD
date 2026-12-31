@@ -34,7 +34,7 @@ const COMMODITE_GROUPS := {
 	"parc": {"label": "Parc", "size": 2, "cost": 50, "happy": 15, "xp": 5, "keys": ["fleuri", "zen", "japonais", "aventure", "aquatique", "romantique", "sportif", "ecologique", "medieval", "futuriste"], "names": ["Fleuri", "Zen", "Japonais", "Aventure", "Aquatique", "Romantique", "Sportif", "Écologique", "Médiéval", "Futuriste"]}
 }
 var CATEGORIES := {
-	"voirie": ["route", "chemin", "trottoir"],
+	"voirie": ["route", "chemin", "trottoir", "trottoir_2"],
 	"service": ["parc"],
 	"services_publics": ["ecole", "college", "universite", "commissariat", "pompiers", "hopital", "eau", "electricite", "assainissement"],
 	"proximite": ["commerce", "epicerie", "boulangerie", "poissonnerie", "boucherie", "bar", "restaurant", "pharmacie"],
@@ -47,6 +47,7 @@ var DEFS := {
 	"route": {"name": "Route", "cat": "voirie", "cost": 0, "xp": 5, "unlock": 1, "time": 0.0, "income": 0, "random": false},
 	"chemin": {"name": "Chemin", "cat": "voirie", "cost": 0, "xp": 3, "unlock": 1, "time": 0.0, "income": 0, "random": false},
 	"trottoir": {"name": "Trottoir", "cat": "voirie", "cost": 0, "xp": 2, "unlock": 1, "time": 0.0, "income": 0, "random": false, "size": 1},
+	"trottoir_2": {"name": "Trottoir pavé fin", "cat": "voirie", "cost": 0, "xp": 2, "unlock": 1, "time": 0.0, "income": 0, "random": false, "size": 1},
 	"parc": {"name": "Parc", "cat": "service", "cost": 30, "xp": 10, "unlock": 2, "time": 0.0, "income": 0, "random": false},
 	"ecole": {"name": "École", "cat": "services_publics", "cost": 120, "xp": 25, "unlock": 5, "time": 0.0, "income": 0, "random": false},
 	"hopital": {"name": "Hôpital", "cat": "services_publics", "cost": 200, "xp": 30, "unlock": 10, "time": 0.0, "income": 0, "random": false},
@@ -3000,7 +3001,7 @@ func _service_coverage(kind: String) -> float:
 
 
 func _filter_defs() -> void:
-	var keep := ["petite_maison_classique", "commerce", "route", "chemin", "trottoir"]
+	var keep := ["petite_maison_classique", "commerce", "route", "chemin", "trottoir", "trottoir_2"]
 	var new_defs := {}
 	for kind in keep:
 		if DEFS.has(kind):
@@ -3009,7 +3010,7 @@ func _filter_defs() -> void:
 	for k in new_defs:
 		DEFS[k] = new_defs[k]
 	CATEGORIES.clear()
-	CATEGORIES["voirie"] = ["route", "chemin", "trottoir"]
+	CATEGORIES["voirie"] = ["route", "chemin", "trottoir", "trottoir_2"]
 	CATEGORIES["habitation"] = ["petite_maison_classique"]
 	CATEGORIES["proximite"] = ["commerce"]
 
@@ -3025,7 +3026,7 @@ func _setup_sizes() -> void:
 			def["size"] = 2
 		elif kind == "chemin":
 			def["size"] = 2
-		elif kind == "trottoir":
+		elif kind == "trottoir" or kind == "trottoir_2":
 			def["size"] = 1
 		elif def["cat"] == "commodites":
 			var current: int = int(def.get("size", 1))

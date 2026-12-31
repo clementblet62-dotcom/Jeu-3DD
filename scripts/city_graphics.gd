@@ -17,6 +17,8 @@ func make_building(kind: String, def: Dictionary, building_level: int = 1, dims:
 		return make_route_shape("straight", "chemin")
 	if kind == "trottoir":
 		return make_trottoir()
+	if kind == "trottoir_2":
+		return make_trottoir_2()
 	if kind == "parc":
 		return make_park_service()
 	if cat == "proximite":
@@ -736,6 +738,25 @@ func make_trottoir() -> Node3D:
 			var tz := -BUILD_CELL / 2.0 + (float(j) + 0.5) * tile_size
 			var tile_color := beige_light if (i + j) % 2 == 0 else beige_dark
 			root.add_child(_box(Vector3(tile_size * 0.9, 0.03, tile_size * 0.9), Vector3(tx, 0.21, tz), tile_color))
+	return root
+
+
+func make_trottoir_2() -> Node3D:
+	var root := Node3D.new()
+	var beige := Color(0.45, 0.40, 0.32)
+	var beige_light := Color(0.55, 0.50, 0.42)
+	var beige_dark := Color(0.35, 0.30, 0.24)
+	# Dalle surelevee (marche) : 0.2 de hauteur
+	root.add_child(_box(Vector3(BUILD_CELL, 0.2, BUILD_CELL), Vector3(0, 0.1, 0), beige))
+	# Motif de pave fin : grille 6x6
+	var tiles := 6
+	var tile_size := BUILD_CELL / float(tiles)
+	for i in range(tiles):
+		for j in range(tiles):
+			var tx := -BUILD_CELL / 2.0 + (float(i) + 0.5) * tile_size
+			var tz := -BUILD_CELL / 2.0 + (float(j) + 0.5) * tile_size
+			var tile_color := beige_light if (i + j) % 2 == 0 else beige_dark
+			root.add_child(_box(Vector3(tile_size * 0.92, 0.03, tile_size * 0.92), Vector3(tx, 0.21, tz), tile_color))
 	return root
 
 
