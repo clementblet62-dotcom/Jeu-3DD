@@ -762,25 +762,25 @@ func make_trottoir_2() -> Node3D:
 
 func _make_route_straight() -> Node3D:
 	var root := Node3D.new()
-	var full := BUILD_CELL
-	# Chaussee : pleine case 1x1
+	var full := BUILD_CELL * 2.0
+	# Chaussee : pleine case 2x2
 	root.add_child(_box(Vector3(full, 0.1, full), Vector3(0, 0.05, 0), Color(0.2, 0.22, 0.25)))
 	# Pointilles centraux : atteignent les bords
-	for dz in [-0.85, -0.425, 0.0, 0.425, 0.85]:
-		root.add_child(_box(Vector3(0.08, 0.025, 0.3), Vector3(0, 0.125, dz), Color(0.95, 0.95, 0.95)))
+	for dz in [-1.8, -0.9, 0.0, 0.9, 1.8]:
+		root.add_child(_box(Vector3(0.1, 0.025, 0.4), Vector3(0, 0.125, dz), Color(0.95, 0.95, 0.95)))
 	return root
 
 
 func _make_route_curve() -> Node3D:
 	var root := Node3D.new()
-	var full := BUILD_CELL
+	var full := BUILD_CELL * 2.0
 	var radius := full / 2.0
-	var road_w := full * 0.85
+	var road_w := full
 	# Arc de cercle : quart de cercle de rayon `radius`
 	# A rotation 0 : connecte les bords Nord et Ouest
 	# Centre de l'arc au coin Nord-Ouest : (-radius, 0, -radius)
 	var center := Vector3(-radius, 0, -radius)
-	var segments := 12
+	var segments := 16
 	for i in range(segments):
 		var t0 := float(i) / float(segments)
 		var t1 := float(i + 1) / float(segments)
@@ -802,7 +802,7 @@ func _make_route_curve() -> Node3D:
 		var p := center + Vector3(cos(ang) * radius, 0, sin(ang) * radius)
 		var tangent := Vector3(-sin(ang), 0, cos(ang))
 		var dash_angle := atan2(tangent.x, tangent.z)
-		var dash := _box(Vector3(0.08, 0.025, 0.3), Vector3(p.x, 0.125, p.z), Color(0.95, 0.95, 0.95))
+		var dash := _box(Vector3(0.1, 0.025, 0.4), Vector3(p.x, 0.125, p.z), Color(0.95, 0.95, 0.95))
 		dash.rotation.y = dash_angle
 		root.add_child(dash)
 	return root
@@ -810,13 +810,13 @@ func _make_route_curve() -> Node3D:
 
 func _make_route_intersection() -> Node3D:
 	var root := Node3D.new()
-	var full := BUILD_CELL
-	# Chaussee croisee : pleine case 1x1
+	var full := BUILD_CELL * 2.0
+	# Chaussee croisee : pleine case 2x2
 	root.add_child(_box(Vector3(full, 0.1, full), Vector3(0, 0.05, 0), Color(0.2, 0.22, 0.25)))
 	# Pointilles centraux dans les deux directions
-	for d in [-0.85, -0.425, 0.0, 0.425, 0.85]:
-		root.add_child(_box(Vector3(0.08, 0.025, 0.3), Vector3(0, 0.125, d), Color(0.95, 0.95, 0.95)))
-		root.add_child(_box(Vector3(0.3, 0.025, 0.08), Vector3(d, 0.125, 0), Color(0.95, 0.95, 0.95)))
+	for d in [-1.8, -0.9, 0.0, 0.9, 1.8]:
+		root.add_child(_box(Vector3(0.1, 0.025, 0.4), Vector3(0, 0.125, d), Color(0.95, 0.95, 0.95)))
+		root.add_child(_box(Vector3(0.4, 0.025, 0.1), Vector3(d, 0.125, 0), Color(0.95, 0.95, 0.95)))
 	return root
 
 

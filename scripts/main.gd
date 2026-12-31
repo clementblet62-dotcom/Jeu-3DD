@@ -3023,9 +3023,9 @@ func _setup_sizes() -> void:
 	for kind in DEFS:
 		var def: Dictionary = DEFS[kind]
 		if kind == "route":
-			def["size"] = 1
+			def["size"] = 2
 		elif kind == "chemin":
-			def["size"] = 1
+			def["size"] = 2
 		elif kind == "trottoir" or kind == "trottoir_2":
 			def["size"] = 1
 		elif def["cat"] == "commodites":
