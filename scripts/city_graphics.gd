@@ -804,27 +804,30 @@ func _make_route_curve() -> Node3D:
 		var dash := _box(Vector3(0.1, 0.025, 0.4), Vector3(p.x, 0.125, p.z), Color(0.95, 0.95, 0.95))
 		dash.rotation.y = dash_angle
 		root.add_child(dash)
-	# --- Pavés en arcs concentriques suivant la courbure ---
-	# Dans la zone non couverte par la route (distance > radius + road_w/2 depuis le centre)
+	# --- Pavés suivant la courbure, paralleles au bord exterieur de la route ---
+	# Zone non couverte : distance > radius + road_w/2 = 4.0 depuis le centre de l'arc
 	var gray := Color(0.55, 0.55, 0.55)
 	var gray_light := Color(0.65, 0.65, 0.65)
 	var gray_dark := Color(0.45, 0.45, 0.45)
-	var inner_r := radius + road_w / 2.0  # bord exterieur de la route = 4.0
-	# Rings de pavés a des rayons croissants depuis le centre de l'arc
-	for ring in range(3):
-		var ring_r := inner_r + 0.3 + float(ring) * 0.5
-		var num_stones := 8 + ring * 2
+	var outer_r := radius + road_w / 2.0  # = 4.0
+	# Grille polaire : rings a des rayons croissants, pierres orientees tangent a l'arc
+	for ring in range(4):
+		var ring_r := outer_r + 0.25 + float(ring) * 0.45
+		# Nombre de pierres proportionnel au rayon pour un espacement constant
+		var num_stones := int(ring_r * 1.5)
 		for s in range(num_stones):
 			var ang := deg_to_rad((float(s) + 0.5) / float(num_stones) * 90.0)
 			var px := center.x + cos(ang) * ring_r
 			var pz := center.z + sin(ang) * ring_r
-			# Verifier que le pavé est dans la case
-			if px < -radius or px > radius or pz < -radius or pz > radius:
+			# Verifier que la pierre est dans la case 2x2
+			if px < -radius + 0.2 or px > radius - 0.2 or pz < -radius + 0.2 or pz > radius - 0.2:
 				continue
+			# Orientation : tangente a l'arc (paralelle au bord de la route)
 			var tangent := Vector3(-sin(ang), 0, cos(ang))
 			var stone_angle := atan2(tangent.x, tangent.z)
 			var stone_color := gray_light if (s + ring) % 2 == 0 else gray_dark
-			var stone := _box(Vector3(0.35, 0.05, 0.35), Vector3(px, 0.08, pz), stone_color)
+			# Pierre en forme de coin pour suivre la courbure
+			var stone := _box(Vector3(0.3, 0.05, 0.45), Vector3(px, 0.08, pz), stone_color)
 			stone.rotation.y = stone_angle
 			root.add_child(stone)
 	return root
