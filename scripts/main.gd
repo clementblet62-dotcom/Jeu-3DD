@@ -10,7 +10,7 @@ const POP_TAX_PER_HABITANT := 1
 const SERVICE_TYPES := ["pompiers", "commissariat", "eau", "electricite", "assainissement"]
 const SERVICE_CAPACITY := {"pompiers": 100, "commissariat": 150, "eau": 50, "electricite": 60, "assainissement": 50}
 const SERVICE_NAMES := {"pompiers": "Pompiers", "commissariat": "Police", "eau": "Eau", "electricite": "Électricité", "assainissement": "Assainissement"}
-const CAT_NAMES := {"service": "Services", "services_publics": "Services publics", "habitation": "Habitations", "commodites": "Commodités", "proximite": "Proximité", "commercial": "Commercial", "entreprise": "Entreprise", "usine": "Usine", "gouvernement": "Gouvernement"}
+const CAT_NAMES := {"service": "Services", "services_publics": "Services publics", "habitation": "Habitations", "commodites": "Commodités", "proximite": "Proximité", "commercial": "Commercial", "entreprise": "Entreprise", "usine": "Usine", "gouvernement": "Gouvernement", "voirie": "Voirie"}
 const HOUSING_CATS := {
 	"petite_maison": {"name": "Petite maison", "cost": 50, "time": 300.0, "income": 10, "capacity": 2, "unlock": 1, "xp": 15, "coin_h": 2.2},
 	"grande_maison": {"name": "Grande maison", "cost": 120, "time": 600.0, "income": 25, "capacity": 5, "unlock": 3, "xp": 25, "coin_h": 2.8},
@@ -34,7 +34,8 @@ const COMMODITE_GROUPS := {
 	"parc": {"label": "Parc", "size": 2, "cost": 50, "happy": 15, "xp": 5, "keys": ["fleuri", "zen", "japonais", "aventure", "aquatique", "romantique", "sportif", "ecologique", "medieval", "futuriste"], "names": ["Fleuri", "Zen", "Japonais", "Aventure", "Aquatique", "Romantique", "Sportif", "Écologique", "Médiéval", "Futuriste"]}
 }
 var CATEGORIES := {
-	"service": ["route", "chemin", "parc"],
+	"voirie": ["route", "chemin", "trottoir"],
+	"service": ["parc"],
 	"services_publics": ["ecole", "college", "universite", "commissariat", "pompiers", "hopital", "eau", "electricite", "assainissement"],
 	"proximite": ["commerce", "epicerie", "boulangerie", "poissonnerie", "boucherie", "bar", "restaurant", "pharmacie"],
 	"commercial": ["centre_commercial"],
@@ -43,8 +44,9 @@ var CATEGORIES := {
 	"gouvernement": ["mairie"]
 }
 var DEFS := {
-	"route": {"name": "Route", "cat": "service", "cost": 0, "xp": 5, "unlock": 1, "time": 0.0, "income": 0, "random": false},
-	"chemin": {"name": "Chemin", "cat": "service", "cost": 0, "xp": 3, "unlock": 1, "time": 0.0, "income": 0, "random": false},
+	"route": {"name": "Route", "cat": "voirie", "cost": 0, "xp": 5, "unlock": 1, "time": 0.0, "income": 0, "random": false},
+	"chemin": {"name": "Chemin", "cat": "voirie", "cost": 0, "xp": 3, "unlock": 1, "time": 0.0, "income": 0, "random": false},
+	"trottoir": {"name": "Trottoir", "cat": "voirie", "cost": 5, "xp": 2, "unlock": 1, "time": 0.0, "income": 0, "random": false, "size": 1},
 	"parc": {"name": "Parc", "cat": "service", "cost": 30, "xp": 10, "unlock": 2, "time": 0.0, "income": 0, "random": false},
 	"ecole": {"name": "École", "cat": "services_publics", "cost": 120, "xp": 25, "unlock": 5, "time": 0.0, "income": 0, "random": false},
 	"hopital": {"name": "Hôpital", "cat": "services_publics", "cost": 200, "xp": 30, "unlock": 10, "time": 0.0, "income": 0, "random": false},
@@ -2998,7 +3000,7 @@ func _service_coverage(kind: String) -> float:
 
 
 func _filter_defs() -> void:
-	var keep := ["petite_maison_classique", "commerce", "route", "chemin"]
+	var keep := ["petite_maison_classique", "commerce", "route", "chemin", "trottoir"]
 	var new_defs := {}
 	for kind in keep:
 		if DEFS.has(kind):
@@ -3007,7 +3009,7 @@ func _filter_defs() -> void:
 	for k in new_defs:
 		DEFS[k] = new_defs[k]
 	CATEGORIES.clear()
-	CATEGORIES["service"] = ["route", "chemin"]
+	CATEGORIES["voirie"] = ["route", "chemin", "trottoir"]
 	CATEGORIES["habitation"] = ["petite_maison_classique"]
 	CATEGORIES["proximite"] = ["commerce"]
 
@@ -3023,6 +3025,8 @@ func _setup_sizes() -> void:
 			def["size"] = 2
 		elif kind == "chemin":
 			def["size"] = 2
+		elif kind == "trottoir":
+			def["size"] = 1
 		elif def["cat"] == "commodites":
 			var current: int = int(def.get("size", 1))
 			def["size"] = mini(current + 1, 4)

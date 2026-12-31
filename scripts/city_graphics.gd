@@ -15,6 +15,8 @@ func make_building(kind: String, def: Dictionary, building_level: int = 1, dims:
 		return make_route()
 	if kind == "chemin":
 		return make_route_shape("straight", "chemin")
+	if kind == "trottoir":
+		return make_trottoir()
 	if kind == "parc":
 		return make_park_service()
 	if cat == "proximite":
@@ -719,6 +721,19 @@ func _make_chemin_intersection() -> Node3D:
 	return root
 
 
+func make_trottoir() -> Node3D:
+	var root := Node3D.new()
+	var beige := Color(0.45, 0.40, 0.32)
+	var beige_dark := Color(0.38, 0.33, 0.26)
+	# Base surelevee comme une marche
+	root.add_child(_box(Vector3(BUILD_CELL, 0.15, BUILD_CELL), Vector3(0, 0.075, 0), beige))
+	# Detail de pavage
+	for x in [-0.6, 0.0, 0.6]:
+		for z in [-0.6, 0.0, 0.6]:
+			root.add_child(_box(Vector3(0.5, 0.02, 0.5), Vector3(x, 0.16, z), beige_dark))
+	return root
+
+
 func _make_route_straight() -> Node3D:
 	var root := Node3D.new()
 	var full := BUILD_CELL * 2.0
@@ -734,15 +749,15 @@ func _make_route_curve() -> Node3D:
 	var root := Node3D.new()
 	var full := BUILD_CELL * 2.0
 	var radius := full / 2.0
-	# Chaussee : quart de cercle remplissant le coin
+	var road_w := full * 0.85
+	# Chaussee : arc de cercle epais connecting deux cotes adjacents
+	# Arc centré au coin opposé, rayon = full
 	for i in range(16):
 		var a0 := deg_to_rad(-90.0 - float(i) * 5.625)
 		var a1 := deg_to_rad(-90.0 - float(i + 1) * 5.625)
 		var p0 := Vector3(radius + cos(a0) * radius, 0, radius + sin(a0) * radius)
 		var p1 := Vector3(radius + cos(a1) * radius, 0, radius + sin(a1) * radius)
-		_route_segment(root, p0 - Vector3(radius, 0, radius), p1 - Vector3(radius, 0, radius), full * 0.9, 0.1, 0.05, Color(0.2, 0.22, 0.25))
-	# Remplissage du coin exterieur pour que la case soit pleine
-	root.add_child(_box(Vector3(full, 0.1, full), Vector3(0, 0.03, 0), Color(0.2, 0.22, 0.25)))
+		_route_segment(root, p0 - Vector3(radius, 0, radius), p1 - Vector3(radius, 0, radius), road_w, 0.1, 0.05, Color(0.2, 0.22, 0.25))
 	# Pointilles centraux le long de l'arc
 	for i in range(0, 16, 3):
 		var a := deg_to_rad(-90.0 - (float(i) + 0.5) * 5.625)
