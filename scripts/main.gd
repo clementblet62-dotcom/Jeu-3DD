@@ -865,11 +865,13 @@ func _building_scale(kind: String, def: Dictionary, level: int, rotation: int, i
 		return Vector3.ONE
 	if _size_x(def) == 1 and _size_z(def) == 1:
 		return Vector3.ONE
-	var dimensions := _rotated_sizes(def, rotation)
-	var scale := Vector3(float(dimensions.x) * 0.5, 1.0, float(dimensions.y) * 0.5)
-	if include_growth and kind != "mairie" and def["cat"] != "habitation":
-		scale *= 1.0 + float(level - 1) * 0.08
-	return scale
+	if kind == "mairie":
+		return Vector3.ONE * (float(maxi(_size_x(def), _size_z(def))) * 0.5)
+	var size := maxi(_size_x(def), _size_z(def))
+	var scale_factor := _size_scale(size)
+	if include_growth and def["cat"] != "habitation":
+		scale_factor *= 1.0 + float(level - 1) * 0.08
+	return Vector3.ONE * scale_factor
 
 
 func _size_scale(size: int) -> float:
@@ -1310,6 +1312,8 @@ func _coin_height(kind: String, building_level: int = 1) -> float:
 		if def["hcat"] == "gratte_ciel":
 			return height + 1.8
 		return height + 1.2
+	if kind == "mairie":
+		return 2.2 + float(building_level - 1) * 0.1
 	if def.has("coin_h"):
 		return def["coin_h"]
 	var csize: int = def.get("size", 1)
@@ -2208,8 +2212,12 @@ func _place_building(screen_pos: Vector2) -> void:
 	var node := make_building(mode)
 	node.position = Vector3(center.x, h, center.z)
 	node.rotation.y = deg_to_rad(build_rotation)
-	if (_size_x(def) > 1 or _size_z(def) > 1) and not _is_road_type(mode):
-		node.scale = _building_scale(mode, def, 1, build_rotation)
+	var size := maxi(_size_x(def), _size_z(def))
+	if size > 1 and not _is_road_type(mode):
+		if mode == "mairie":
+			node.scale = _building_scale(mode, def, 1, build_rotation)
+		else:
+			node.scale = Vector3.ONE * _size_scale(_size_x(def))
 	add_child(node)
 	for c in cells:
 		occupied[c] = true
@@ -2829,7 +2837,16 @@ func load_game() -> void:
 		var h: float = island.terrain_height_at(center.x, center.z)
 		node.position = Vector3(center.x, h, center.z)
 		node.rotation.y = deg_to_rad(rotation)
-		node.scale = _building_scale(kind, def, lvl, rotation)
+		var size := maxi(_size_x(def), _size_z(def))
+		if size > 1 and not _is_road_type(kind):
+			if kind == "mairie":
+				node.scale = _building_scale(kind, def, lvl, rotation)
+			else:
+				var scale_factor := _size_scale(_size_x(def))
+				if lvl > 1 and def["cat"] != "habitation":
+					scale_factor *= 1.0 + float(lvl - 1) * 0.08
+				if scale_factor != 1.0:
+					node.scale = Vector3.ONE * scale_factor
 		add_child(node)
 		var cells := _building_cells(cell, def, rotation)
 		for c in cells:
@@ -3242,8 +3259,8 @@ func _setup_sizes() -> void:
 			def["size"] = 4
 		elif kind == "mairie":
 			def["size"] = 4
-			def["size_x"] = 5
-			def["size_z"] = 3
+			def["size_x"] = 3
+			def["size_z"] = 5
 		else:
 			def["size"] = 4
 
@@ -3325,10 +3342,13 @@ func _rebuild_housing(b: Dictionary) -> void:
 	var old_node: Node3D = b["node"]
 	var new_node := make_building(b["type"], int(b["level"]))
 	var def: Dictionary = DEFS[b["type"]]
-	var rotation := int(b.get("rotation", 0))
 	new_node.position = old_node.position
-	new_node.rotation.y = deg_to_rad(rotation)
-	new_node.scale = _building_scale(b["type"], def, int(b["level"]), rotation, false)
+	new_node.rotation.y = old_node.rotation.y
+	var size := maxi(_size_x(def), _size_z(def))
+	if b["type"] == "mairie":
+		new_node.scale = _building_scale(b["type"], def, int(b["level"]), 0, false)
+	elif size > 1 and not _is_road_type(b["type"]):
+		new_node.scale = Vector3.ONE * _size_scale(_size_x(def))
 	if old_node.get_parent() == self:
 		remove_child(old_node)
 	old_node.queue_free()

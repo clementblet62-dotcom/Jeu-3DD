@@ -30,7 +30,9 @@ func make_building(kind: String, def: Dictionary, building_level: int = 1, dims:
 		return _batch_static_model(make_park_service(), kind)
 	if cat == "proximite":
 		return _batch_static_model(make_shop(kind), kind)
-	return _batch_static_model(make_structure(kind, def, building_level), kind)
+	if kind == "mairie":
+		return _batch_static_model(make_mairie(building_level), kind)
+	return _batch_static_model(make_structure(kind, def), kind)
 
 
 func make_petite_maison_classique(building_level: int = 1) -> Node3D:
@@ -557,7 +559,7 @@ func _append_window(frames: Array, glass: Array, center: Vector3, size: Vector2,
 	glass.append(Transform3D(Basis.from_scale(glass_size), glass_center))
 
 
-func _add_section(root: Node3D, section: Dictionary, palette: Dictionary, add_door: bool, door_side: String = "front") -> void:
+func _add_section(root: Node3D, section: Dictionary, palette: Dictionary, add_door: bool) -> void:
 	var width: float = section["width"]
 	var depth: float = section["depth"]
 	var y0: float = section["y"]
@@ -585,15 +587,13 @@ func _add_section(root: Node3D, section: Dictionary, palette: Dictionary, add_do
 			var face_f := float(face)
 			for i in range(columns):
 				var wx := (float(i) - float(columns - 1) * 0.5) * (width / float(columns + 1))
-				if add_door and f == 0 and door_side == "front" and face == 1 and absf(wx) < 0.25:
+				if add_door and f == 0 and face == 1 and absf(wx) < 0.25:
 					continue
 				_append_window(frames, glass, Vector3(wx, wy, face_f * (depth / 2.0 + 0.03)), Vector2(window_w, window_h), "z", face_f)
 		for side: int in [-1, 1]:
 			var side_f := float(side)
 			for i in range(side_columns):
 				var wz := (float(i) - float(side_columns - 1) * 0.5) * (depth / float(side_columns + 1))
-				if add_door and f == 0 and door_side == "right" and side == 1 and absf(wz) < 0.25:
-					continue
 				_append_window(frames, glass, Vector3(side_f * (width / 2.0 + 0.03), wy, wz), Vector2(window_w, window_h), "x", side_f)
 	root.add_child(_multi_mesh(frames, palette["frame"]))
 	root.add_child(_multi_mesh(glass, palette["glass"]))
@@ -606,16 +606,10 @@ func _add_section(root: Node3D, section: Dictionary, palette: Dictionary, add_do
 			root.add_child(_box(Vector3(width + 0.06, 0.035, depth + 0.06), Vector3(0, band_y, 0), palette["trim"]))
 	if add_door:
 		var door_h := minf(0.65, maxf(0.35, section_height * 0.25))
-		if door_side == "right":
-			var door_root := _door(Vector3(0, door_h / 2.0, 0), palette["door"])
-			door_root.position = Vector3(width / 2.0 + 0.07, 0, 0)
-			door_root.rotation.y = 90.0
-			root.add_child(door_root)
-		else:
-			root.add_child(_door(Vector3(0, door_h / 2.0, depth / 2.0 + 0.07), palette["door"]))
+		root.add_child(_door(Vector3(0, door_h / 2.0, depth / 2.0 + 0.07), palette["door"]))
 
 
-func make_structure(kind: String, _def: Dictionary, building_level: int = 1) -> Node3D:
+func make_structure(kind: String, _def: Dictionary) -> Node3D:
 	var specs := {
 		"ecole": [1.8, 1.5, 1.5, Color(0.85, 0.68, 0.3), Color(0.55, 0.35, 0.18)],
 		"hopital": [1.7, 1.6, 1.8, Color(0.9, 0.92, 0.9), Color(0.75, 0.2, 0.2)],
@@ -639,17 +633,117 @@ func make_structure(kind: String, _def: Dictionary, building_level: int = 1) -> 
 	var width: float = spec[0]
 	var depth: float = spec[1]
 	var height: float = spec[2]
-	if kind == "mairie":
-		height *= 1.0 + float(building_level - 1) * 0.08
 	var palette := _palette("moderne")
 	palette["body"] = spec[3]
 	palette["roof"] = spec[4]
 	var root := Node3D.new()
 	var floors := maxi(1, roundi(height / 0.65))
-	_add_section(root, {"width": width, "depth": depth, "y": 0.0, "height": height, "floors": floors}, palette, true, "right" if kind == "mairie" else "front")
+	_add_section(root, {"width": width, "depth": depth, "y": 0.0, "height": height, "floors": floors}, palette, true)
 	root.add_child(_box(Vector3(width + 0.15, 0.12, depth + 0.15), Vector3(0, height + 0.06, 0), spec[4]))
 	_add_function_details(root, kind, width, depth, height)
 	return root
+
+
+func make_mairie(building_level: int = 1) -> Node3D:
+	var root := Node3D.new()
+	var lvl := clampi(building_level, 1, 10)
+	var width := 2.4
+	var body_d := 3.0
+	var body_z := -0.5
+	var facade_z := 1.0
+	var front_z := 2.0
+	var wall_h := 1.5 + float(lvl - 1) * 0.1
+	var stair_height := 0.6
+	var stone := Color(0.42, 0.44, 0.46)
+	var stone_dark := Color(0.32, 0.34, 0.37)
+	var black := Color(0.055, 0.06, 0.07)
+	var frame := Color(0.12, 0.13, 0.15)
+	var glass := Color(0.18, 0.48, 0.72)
+	var roof := Color(0.25, 0.27, 0.30)
+	var roof_dark := Color(0.16, 0.18, 0.21)
+	var ridge := Color(0.35, 0.37, 0.40)
+
+	root.add_child(_box(Vector3(width, wall_h, body_d), Vector3(0, wall_h / 2.0, body_z), stone_dark))
+	_add_mairie_stone_cladding(root, Vector3(0, wall_h / 2.0, body_z), Vector3(width, wall_h, body_d), ["back", "left", "right"], 0.035)
+	root.add_child(_box(Vector3(width, wall_h, 0.12), Vector3(0, wall_h / 2.0, facade_z), stone))
+	_add_mairie_stone_cladding(root, Vector3(0, wall_h / 2.0, facade_z), Vector3(width, wall_h, 0.12), ["front", "left", "right"])
+
+	var steps := 5
+	var stair_depth := front_z - facade_z
+	var step_depth := stair_depth / float(steps)
+	for i in range(steps):
+		var step_h := stair_height * float(i + 1) / float(steps)
+		var step_z := front_z - (float(i) + 0.5) * step_depth
+		root.add_child(_box(Vector3(1.2, step_h, step_depth + 0.01), Vector3(0, step_h / 2.0, step_z), stone if i % 2 == 0 else stone_dark))
+	root.add_child(_box(Vector3(1.3, 0.08, 0.35), Vector3(0, stair_height - 0.04, facade_z + 0.18), stone))
+
+	var door_h := 0.72
+	var door_y := stair_height + door_h / 2.0
+	var door_z := facade_z + 0.09
+	root.add_child(_box(Vector3(0.40, door_h, 0.10), Vector3(-0.22, door_y, door_z), black))
+	root.add_child(_box(Vector3(0.40, door_h, 0.10), Vector3(0.22, door_y, door_z), black))
+	root.add_child(_box(Vector3(0.94, 0.08, 0.12), Vector3(0, stair_height + door_h + 0.04, door_z), frame))
+	root.add_child(_box(Vector3(0.06, door_h + 0.08, 0.12), Vector3(-0.47, stair_height + (door_h + 0.08) / 2.0, door_z), frame))
+	root.add_child(_box(Vector3(0.06, door_h + 0.08, 0.12), Vector3(0.47, stair_height + (door_h + 0.08) / 2.0, door_z), frame))
+	root.add_child(_sphere(Vector3(-0.06, door_y, door_z + 0.07), 0.025, Vector3.ONE, Color(0.85, 0.72, 0.35)))
+	root.add_child(_sphere(Vector3(0.06, door_y, door_z + 0.07), 0.025, Vector3.ONE, Color(0.85, 0.72, 0.35)))
+
+	var window_y := stair_height + 0.43
+	var window_z := facade_z + 0.09
+	for wx in [-1.0, -0.68, 0.68, 1.0]:
+		root.add_child(_box(Vector3(0.28, 0.36, 0.10), Vector3(wx, window_y, window_z), black))
+		root.add_child(_box(Vector3(0.20, 0.28, 0.12), Vector3(wx, window_y, window_z + 0.02), glass))
+		root.add_child(_box(Vector3(0.025, 0.28, 0.13), Vector3(wx, window_y, window_z + 0.03), black))
+		root.add_child(_box(Vector3(0.20, 0.025, 0.13), Vector3(wx, window_y, window_z + 0.03), black))
+
+	var roof_y := wall_h
+	var roof_overhang := 0.2
+	var roof_w := width + roof_overhang * 2.0
+	var roof_d := body_d + roof_overhang * 2.0
+	var ridge_height := 0.5
+	var slope_angle := atan2(ridge_height, roof_w / 2.0)
+	var slope_len := sqrt(pow(roof_w / 2.0, 2.0) + pow(ridge_height, 2.0))
+	var num_bands := 5
+	var band_len := slope_len / float(num_bands)
+	for side: float in [-1.0, 1.0]:
+		for band in range(num_bands):
+			var t_mid := (float(band) + 0.5) / float(num_bands)
+			var band_x := side * (roof_w / 2.0) * t_mid
+			var band_y := roof_y + ridge_height * (1.0 - t_mid)
+			var band_color := roof if band % 2 == 0 else roof_dark
+			var band_w := band_len * 0.95
+			if band == num_bands - 1:
+				band_w = band_len * 1.1
+			var b := _box(Vector3(band_w, 0.04, roof_d), Vector3(band_x, band_y + 0.02, body_z), band_color)
+			b.rotation.z = -side * slope_angle
+			root.add_child(b)
+			for tl in range(3):
+				var tl_t := (float(band) + (float(tl) + 0.5) / 3.0) / float(num_bands)
+				var tl_x := side * (roof_w / 2.0) * tl_t
+				var tl_y := roof_y + ridge_height * (1.0 - tl_t) + 0.045
+				var lc := roof_dark if band % 2 == 0 else roof
+				var line := _box(Vector3(band_len / 3.0 * 0.85, 0.02, roof_d * 0.98), Vector3(tl_x, tl_y, body_z), lc)
+				line.rotation.z = -side * slope_angle
+				root.add_child(line)
+	root.add_child(_box(Vector3(0.14, 0.1, roof_d + 0.1), Vector3(0, roof_y + ridge_height + 0.05, body_z), ridge))
+	for side: float in [-1.0, 1.0]:
+		root.add_child(_box(Vector3(0.06, 0.12, roof_d), Vector3(side * roof_w / 2.0, roof_y + 0.06, body_z), roof_dark))
+	return root
+
+
+func _add_mairie_stone_cladding(root: Node3D, center: Vector3, size: Vector3, faces: Array, right_offset: float = 0.0) -> void:
+	var first := root.get_child_count()
+	_add_stone_cladding(root, center, size, faces, right_offset)
+	var colors := [
+		Color(0.42, 0.44, 0.46),
+		Color(0.48, 0.50, 0.52),
+		Color(0.36, 0.38, 0.41),
+		Color(0.52, 0.54, 0.56)
+	]
+	for i in range(first, root.get_child_count()):
+		var node := root.get_child(i) as MeshInstance3D
+		if node != null:
+			node.material_override = _material(colors[(i - first) % colors.size()])
 
 
 func _add_function_details(root: Node3D, kind: String, width: float, depth: float, height: float) -> void:
