@@ -2805,9 +2805,14 @@ func _update_objective_label() -> void:
 func _building_at_screen(screen_pos: Vector2, radius: float = 80.0) -> Variant:
 	var best := radius
 	var result = null
+	var cam_pos := camera.global_position
 	for cell in buildings:
 		var b: Dictionary = buildings[cell]
-		var center: Vector3 = b["node"].global_position + Vector3(0, 1.2 * b["node"].scale.x, 0)
+		var center: Vector3 = b["node"].global_position
+		# Early-out : batiment trop loin de la camera
+		if center.distance_squared_to(cam_pos) > 40000.0:
+			continue
+		center += Vector3(0, 1.2 * b["node"].scale.x, 0)
 		if camera.is_position_behind(center):
 			continue
 		var d := camera.unproject_position(center).distance_to(screen_pos)

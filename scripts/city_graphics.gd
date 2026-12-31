@@ -2,6 +2,8 @@ extends RefCounted
 
 const BUILD_CELL := 2.0
 
+static var _material_cache: Dictionary = {}
+
 
 func make_building(kind: String, def: Dictionary, building_level: int = 1, dims: Dictionary = {}) -> Node3D:
 	var cat: String = def["cat"]
@@ -270,9 +272,13 @@ func _sphere(pos: Vector3, radius: float, scale: Vector3, color: Color) -> MeshI
 
 
 func _material(color: Color) -> StandardMaterial3D:
+	var key := color.to_html()
+	if _material_cache.has(key):
+		return _material_cache[key]
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
 	mat.roughness = 0.72
+	_material_cache[key] = mat
 	return mat
 
 
