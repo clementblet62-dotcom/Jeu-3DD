@@ -79,19 +79,26 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 	var facade_h := body_h * 1.1
 	# Mur de facade
 	root.add_child(_box(Vector3(facade_w, facade_h, 0.12), Vector3(0, facade_h / 2.0 + 0.08, facade_z), wall))
-	# Porte en bois avec poignée dorée
+	# Porte en bois avec haut affiné et angle vers la facade
 	var door_w := 0.45
 	var door_h := 0.7
-	root.add_child(_box(Vector3(door_w, door_h, 0.14), Vector3(0, door_h / 2.0 + 0.08, facade_z + 0.02), door))
+	# Corps de la porte
+	root.add_child(_box(Vector3(door_w, door_h * 0.85, 0.14), Vector3(0, door_h * 0.425 + 0.08, facade_z + 0.02), door))
+	# Haut de porte affiné (plus etroit) avec angle
+	var door_top_w := door_w * 0.7
+	root.add_child(_box(Vector3(door_top_w, door_h * 0.15, 0.14), Vector3(0, door_h * 0.85 + door_h * 0.075 + 0.08, facade_z + 0.02), door))
+	# Petits angles de chaque cote du haut de porte
+	root.add_child(_box(Vector3(0.08, 0.1, 0.14), Vector3(-door_top_w / 2.0 - 0.04, door_h * 0.85 + 0.05 + 0.08, facade_z + 0.02), door))
+	root.add_child(_box(Vector3(0.08, 0.1, 0.14), Vector3(door_top_w / 2.0 + 0.04, door_h * 0.85 + 0.05 + 0.08, facade_z + 0.02), door))
 	root.add_child(_sphere(Vector3(door_w * 0.3, door_h * 0.5 + 0.08, facade_z + 0.1), 0.04, Vector3.ONE, door_handle))
-	# Fenêtres avec cadres blancs
-	var win_y := 0.55 + 0.08
+	# Fenêtres légèrement plus hautes avec cadres blancs
+	var win_y := 0.6 + 0.08
 	var win_x := facade_w * 0.32
 	for side in [-1.0, 1.0]:
 		var wx: float = side * win_x
-		root.add_child(_box(Vector3(0.42, 0.42, 0.14), Vector3(wx, win_y, facade_z + 0.01), window_frame))
-		root.add_child(_box(Vector3(0.32, 0.32, 0.16), Vector3(wx, win_y, facade_z + 0.02), window))
-		root.add_child(_box(Vector3(0.02, 0.32, 0.17), Vector3(wx, win_y, facade_z + 0.03), window_frame))
+		root.add_child(_box(Vector3(0.42, 0.5, 0.14), Vector3(wx, win_y, facade_z + 0.01), window_frame))
+		root.add_child(_box(Vector3(0.32, 0.4, 0.16), Vector3(wx, win_y, facade_z + 0.02), window))
+		root.add_child(_box(Vector3(0.02, 0.4, 0.17), Vector3(wx, win_y, facade_z + 0.03), window_frame))
 		root.add_child(_box(Vector3(0.32, 0.02, 0.17), Vector3(wx, win_y, facade_z + 0.03), window_frame))
 
 	# Auvent au-dessus de la porte
@@ -126,7 +133,7 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 	var roof_w := body_w + 0.25
 	var roof_d := body_d + 0.25
 	root.add_child(_box(Vector3(roof_w, 0.15, roof_d), Vector3(0, roof_y, body_z), roof))
-	# Tuiles en rangées avec la première rangée inclinee sur les cotes
+	# Toit a deux pans : rangees 1 et 3 inclinees, rangee 2 (milieu) plate et surelevee
 	var rows := 3
 	var cols := 5
 	for r in range(rows):
@@ -135,13 +142,25 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 			var tz := body_z - roof_d / 2.0 + (float(r) + 0.5) * roof_d / float(rows)
 			var tile_color := roof if (r + c) % 2 == 0 else roof_dark
 			var tile := _box(Vector3(roof_w / float(cols) * 0.9, 0.04, roof_d / float(rows) * 0.9), Vector3(tx, roof_y + 0.1, tz), tile_color)
-			# Cotes gauche et droit : tuiles a fleur du batiment, inclinees
+			# Rangee du milieu (r=1) : plate et surelevee (faite de toit)
+			if r == 1:
+				tile.position.y += 0.08
+			# Rangee 0 (avant) : inclinee vers le bas
+			elif r == 0:
+				tile.rotation.x = deg_to_rad(-20.0)
+				tile.position.y -= 0.03
+			# Rangee 2 (arriere) : inclinee vers le bas dans l'autre sens
+			elif r == 2:
+				tile.rotation.x = deg_to_rad(20.0)
+				tile.position.y -= 0.03
+			# Cotes gauche et droit : inclinaison laterale
 			if c == 0:
-				tile.rotation.z = deg_to_rad(25.0)
-				tile.position = Vector3(tx - 0.05, roof_y + 0.02, tz)
+				tile.rotation.z = deg_to_rad(20.0)
 			elif c == cols - 1:
-				tile.rotation.z = deg_to_rad(-25.0)
-				tile.position = Vector3(tx + 0.05, roof_y + 0.02, tz)
+				tile.rotation.z = deg_to_rad(-20.0)
+			# Les 9 tuiles du centre (3x3) : levee legerement
+			if r == 1 and c >= 1 and c <= 3:
+				tile.position.y += 0.04
 			root.add_child(tile)
 
 	# Cheminee avec capot
