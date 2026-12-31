@@ -7,6 +7,9 @@ const MAP_CELLS := 250
 const MAX_LEVEL := 100
 const SAVE_PATH := "user://sauvegarde.json"
 const POP_TAX_PER_HABITANT := 1
+const HOUSE_BASE_POPULATION := 10
+const HOUSE_POPULATION_PER_LEVEL := 2
+const MAX_BUILDING_LEVEL := 10
 const SERVICE_TYPES := ["pompiers", "commissariat", "eau", "electricite", "assainissement"]
 const SERVICE_CAPACITY := {"pompiers": 100, "commissariat": 150, "eau": 50, "electricite": 60, "assainissement": 50}
 const SERVICE_NAMES := {"pompiers": "Pompiers", "commissariat": "Police", "eau": "Eau", "electricite": "Électricité", "assainissement": "Assainissement"}
@@ -670,7 +673,7 @@ func _select_category(cat: String) -> void:
 			if int(def["cost"]) > 0:
 				cost_text = str(def["cost"])
 			if def["cat"] == "habitation" and def.has("capacity"):
-				button.text = "%s\n%s hab. (%s)" % [def["name"], def["capacity"], cost_text]
+				button.text = "%s\n%d hab. (%s)" % [def["name"], _housing_population(1), cost_text]
 			else:
 				button.text = "%s (%s)" % [def["name"], cost_text]
 		else:
@@ -1328,6 +1331,46 @@ func _collect_building(cell: Vector2i) -> void:
 	_message("Revenus collectes : +%d  (+%d XP)" % [gain, xp_gain])
 	add_xp(xp_gain)
 	_update_notification()
+
+
+func _housing_pending_total() -> int:
+	var total := 0
+	for cell in buildings:
+		var b: Dictionary = buildings[cell]
+		if DEFS[b["type"]]["cat"] == "habitation":
+			total += int(b["pending"])
+	return total
+
+
+func _collect_all_housing_income() -> void:
+	var total := 0
+	var xp_gain := 0
+	var count := 0
+	for cell in buildings:
+		var b: Dictionary = buildings[cell]
+		if DEFS[b["type"]]["cat"] != "habitation":
+			continue
+		var gain := int(b["pending"])
+		if gain <= 0:
+			continue
+		total += gain
+		xp_gain += 2 + int(gain / 25)
+		count += 1
+		b["pending"] = 0
+		if b["coin"] != null:
+			b["coin"].visible = false
+	if total <= 0:
+		_message("Aucun revenu d'habitation a recuperer.")
+		return
+	argent += total
+	total_collected += total
+	add_xp(xp_gain)
+	_message("Revenus des habitations collectes : +%d (%d maison(s), +%d XP)" % [total, count, xp_gain])
+	_update_stats()
+	_update_notification()
+	if info_panel != null and info_panel.visible and info_cell.x >= 0 and buildings.has(info_cell):
+		if buildings[info_cell]["type"] == "mairie":
+			_open_public_services_info()
 
 
 func _ground_forward() -> Vector3:
@@ -2137,6 +2180,8 @@ func _place_building(screen_pos: Vector2) -> void:
 		occupied[c] = true
 		cell_to_primary[c] = cell
 	buildings[cell] = {"type": mode, "node": node, "progress": 0.0, "pending": 0, "coin": null, "level": 1, "rotation": build_rotation}
+	if def["cat"] == "habitation":
+		_sync_population_to_capacity()
 	if _is_road_type(mode):
 		buildings[cell]["auto_rotation"] = not build_rotation_manual
 		buildings[cell]["shape"] = "straight"
@@ -2157,13 +2202,22 @@ func _place_building(screen_pos: Vector2) -> void:
 	_finish_placement()
 
 
+func _housing_population(building_level: int) -> int:
+	var lvl := clampi(building_level, 1, MAX_BUILDING_LEVEL)
+	return HOUSE_BASE_POPULATION + (lvl - 1) * HOUSE_POPULATION_PER_LEVEL
+
+
 func _capacity() -> int:
 	var cap := schools * 2
 	for cell in buildings:
 		var b: Dictionary = buildings[cell]
 		if DEFS[b["type"]]["cat"] == "habitation":
-			cap += int(DEFS[b["type"]]["capacity"]) * int(b["level"])
+			cap += _housing_population(int(b["level"]))
 	return cap
+
+
+func _sync_population_to_capacity() -> void:
+	population = mini(_capacity(), bonheur)
 
 
 func _update_population() -> void:
@@ -2779,6 +2833,7 @@ func load_game() -> void:
 	_update_camera()
 	_refresh_unlocks()
 	_select_tool("explorer")
+	_sync_population_to_capacity()
 	_update_stats()
 
 
@@ -2887,6 +2942,8 @@ func _sell_building(cell: Vector2i) -> void:
 		occupied.erase(c)
 		cell_to_primary.erase(c)
 	buildings.erase(cell)
+	if def["cat"] == "habitation":
+		_sync_population_to_capacity()
 	if def["cat"] == "entreprise":
 		enterprises -= 1
 	if kind == "ecole":
@@ -2939,7 +2996,10 @@ func _open_building_info(cell: Vector2i) -> void:
 		upgrade_button.visible = false
 	elif productive:
 		var lvl := int(b["level"])
-		info_level.text = "Niveau %d / 10 - %s" % [lvl, def["name"]]
+		if def["cat"] == "habitation":
+			info_level.text = "Niveau %d / 10 - %s - %d habitants" % [lvl, def["name"], _housing_population(lvl)]
+		else:
+			info_level.text = "Niveau %d / 10 - %s" % [lvl, def["name"]]
 		info_income.text = "Recette actuelle : %d / cycle (%d s)" % [_building_income(b), int(def["time"])]
 		info_countdown.visible = true
 		_update_countdown_label(b)
@@ -3015,6 +3075,14 @@ func _open_public_services_info() -> void:
 	var global_row := _make_label(20)
 	global_row.text = "Couverture globale : %.0f %%" % (total_coverage / float(SERVICE_TYPES.size()) * 100.0)
 	services_box.add_child(global_row)
+	var housing_income := _housing_pending_total()
+	var housing_row := _make_label(20)
+	housing_row.text = "Revenus des habitations en attente : %d" % housing_income
+	services_box.add_child(housing_row)
+	var collect_housing_button := _make_tool_button("Récupérer tous les revenus des habitations", 18)
+	collect_housing_button.disabled = housing_income <= 0
+	collect_housing_button.pressed.connect(_collect_all_housing_income)
+	services_box.add_child(collect_housing_button)
 	info_panel.visible = true
 
 
@@ -3073,7 +3141,7 @@ func _service_coverage(kind: String) -> float:
 
 
 func _filter_defs() -> void:
-	var keep := ["petite_maison_classique", "commerce", "route", "chemin", "trottoir", "trottoir_2"]
+	var keep := ["petite_maison_classique", "commerce", "route", "chemin", "trottoir", "trottoir_2", "mairie"]
 	var new_defs := {}
 	for kind in keep:
 		if DEFS.has(kind):
@@ -3085,6 +3153,7 @@ func _filter_defs() -> void:
 	CATEGORIES["voirie"] = ["route", "chemin", "trottoir", "trottoir_2"]
 	CATEGORIES["habitation"] = ["petite_maison_classique"]
 	CATEGORIES["proximite"] = ["commerce"]
+	CATEGORIES["gouvernement"] = ["mairie"]
 
 
 func _is_road_type(type: String) -> bool:
@@ -3214,6 +3283,7 @@ func _upgrade_building(cell: Vector2i) -> void:
 	b["level"] += 1
 	if def["cat"] == "habitation":
 		_rebuild_housing(b)
+		_sync_population_to_capacity()
 	else:
 		var s: float = 1.0 + (b["level"] - 1) * 0.08
 		b["node"].scale = Vector3(s, s, s)
