@@ -36,7 +36,6 @@ func make_building(kind: String, def: Dictionary, building_level: int = 1, dims:
 func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 	var root := Node3D.new()
 	# Palette cartoon moderne : couleurs douces et pastels
-	var concrete := Color(0.78, 0.76, 0.72)
 	var grass := Color(0.32, 0.58, 0.28)
 	var hedge := Color(0.28, 0.55, 0.25)
 	var wall := Color(0.93, 0.88, 0.78)
@@ -58,10 +57,8 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 	var body_d := 1.8 + growth * 0.7
 	var body_h := 1.2 + growth * 1.0
 
-	# Zone de propriete : beton clair avec bord arrondi
-	root.add_child(_box(Vector3(2.6, 0.06, 3.6), Vector3(0, 0.03, 0), concrete))
 	# Herbe verte douce au centre
-	root.add_child(_box(Vector3(2.7, 0.06, 3.7), Vector3(0, 0.09, 0), grass))
+	root.add_child(_box(Vector3(2.7, 0.12, 3.7), Vector3(0, 0.06, 0), grass))
 
 	# Haies droites et continues sur 3 cotes (barres plutôt que spheres)
 	var hedge_h := 0.45
@@ -503,7 +500,6 @@ func make_housing(def: Dictionary, building_level: int, dims: Dictionary) -> Nod
 	var depth: float = d["depth"]
 	var height: float = d["height"]
 	var floors: int = d["floors"]
-	root.add_child(_box(Vector3(maxf(width + 0.4, 4.0), 0.08, maxf(depth + 0.4, 4.0)), Vector3(0, 0.04, 0), Color(0.65, 0.67, 0.65)))
 	var sections: Array = []
 	var roof_width := width
 	var roof_depth := depth
@@ -639,7 +635,6 @@ func make_structure(kind: String, _def: Dictionary) -> Node3D:
 	palette["body"] = spec[3]
 	palette["roof"] = spec[4]
 	var root := Node3D.new()
-	root.add_child(_box(Vector3(maxf(width + 0.4, 4.0), 0.08, maxf(depth + 0.4, 4.0)), Vector3(0, 0.04, 0), Color(0.65, 0.67, 0.65)))
 	var floors := maxi(1, roundi(height / 0.65))
 	_add_section(root, {"width": width, "depth": depth, "y": 0.0, "height": height, "floors": floors}, palette, true)
 	root.add_child(_box(Vector3(width + 0.15, 0.12, depth + 0.15), Vector3(0, height + 0.06, 0), spec[4]))
@@ -702,7 +697,6 @@ func make_shop(kind: String) -> Node3D:
 	palette["body"] = body
 	palette["roof"] = body.darkened(0.3)
 	var root := Node3D.new()
-	root.add_child(_box(Vector3(4.0, 0.08, 4.0), Vector3(0, 0.04, 0), Color(0.65, 0.67, 0.65)))
 	_add_section(root, {"width": 1.3, "depth": 1.2, "y": 0.0, "height": 1.25, "floors": 2}, palette, true)
 	root.add_child(_box(Vector3(1.45, 0.12, 1.35), Vector3(0, 1.31, 0), palette["roof"]))
 	for i in range(3):
