@@ -349,8 +349,8 @@ func _setup_ui() -> void:
 	message_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	message_label.offset_top = -288
 	message_label.offset_bottom = -252
+	message_label.visible = false
 	layer.add_child(message_label)
-	message_label.text = "Les batiments produisent de l'argent : touche la piece doree au-dessus d'eux pour la collecter !"
 
 	notification_label = _make_label(20)
 	notification_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -364,6 +364,7 @@ func _setup_ui() -> void:
 	selected_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	selected_label.offset_top = -248
 	selected_label.offset_bottom = -210
+	selected_label.visible = false
 	layer.add_child(selected_label)
 
 	rotation_button = _make_tool_button("Rotation : 0°", 18)
