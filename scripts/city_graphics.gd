@@ -128,11 +128,11 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 	# Ombre douce sur le cote du batiment
 	root.add_child(_box(Vector3(0.05, body_h * 0.9, body_d * 0.9), Vector3(body_w / 2.0 + 0.01, body_h / 2.0 + 0.08, body_z), wall_shadow))
 
-	# Toit avec tuiles arrondies superposees
-	var roof_y := body_h + 0.15
-	var roof_w := body_w + 0.25
-	var roof_d := body_d + 0.25
-	root.add_child(_box(Vector3(roof_w, 0.15, roof_d), Vector3(0, roof_y, body_z), roof))
+	# Toit : les tuiles partent directement du haut des murs, sans bande marron
+	# Le toit deborde legerement des murs pour l'ecoulement de l'eau
+	var roof_y := body_h + 0.08
+	var roof_w := body_w + 0.3
+	var roof_d := body_d + 0.3
 	# Toit a deux pans : rangees 1 et 3 inclinees, rangee 2 (milieu) plate et surelevee
 	var rows := 3
 	var cols := 5
@@ -141,7 +141,7 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 			var tx := -roof_w / 2.0 + (float(c) + 0.5) * roof_w / float(cols)
 			var tz := body_z - roof_d / 2.0 + (float(r) + 0.5) * roof_d / float(rows)
 			var tile_color := roof if (r + c) % 2 == 0 else roof_dark
-			var tile := _box(Vector3(roof_w / float(cols) * 0.9, 0.04, roof_d / float(rows) * 0.9), Vector3(tx, roof_y + 0.1, tz), tile_color)
+			var tile := _box(Vector3(roof_w / float(cols) * 0.95, 0.05, roof_d / float(rows) * 0.95), Vector3(tx, roof_y + 0.05, tz), tile_color)
 			# Rangee du milieu (r=1) : plate et surelevee (faite de toit)
 			if r == 1:
 				tile.position.y += 0.08
@@ -193,15 +193,14 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 			var wx2: float = side * extra_w * 0.25
 			root.add_child(_box(Vector3(0.35, 0.35, 0.14), Vector3(wx2, extra_y, body_z + extra_d / 2.0 + 0.01), window_frame))
 			root.add_child(_box(Vector3(0.26, 0.26, 0.16), Vector3(wx2, extra_y, body_z + extra_d / 2.0 + 0.02), window))
-		# Toit de l'etage avec tuiles
-		var extra_roof_y := body_h + 0.15 + extra_h + 0.05
-		root.add_child(_box(Vector3(extra_w + 0.15, 0.12, extra_d + 0.15), Vector3(0, extra_roof_y, body_z), roof))
+		# Toit de l'etage : tuiles directement sur les murs, sans bande
+		var extra_roof_y := body_h + 0.15 + extra_h + 0.02
 		for r in range(2):
 			for c in range(4):
 				var tx2 := -extra_w / 2.0 + (float(c) + 0.5) * extra_w / 4.0
 				var tz2 := body_z - extra_d / 2.0 + (float(r) + 0.5) * extra_d / 2.0
 				var tc := roof if (r + c) % 2 == 0 else roof_dark
-				root.add_child(_box(Vector3(extra_w / 4.0 * 0.9, 0.03, extra_d / 2.0 * 0.9), Vector3(tx2, extra_roof_y + 0.08, tz2), tc))
+				root.add_child(_box(Vector3(extra_w / 4.0 * 0.95, 0.04, extra_d / 2.0 * 0.95), Vector3(tx2, extra_roof_y + 0.04, tz2), tc))
 
 	# Troisieme etage a partir du niveau 7
 	if lvl >= 7:
@@ -210,8 +209,8 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 		var extra_d2 := body_d * 0.6
 		var base_y := body_h + 0.15 + 0.45
 		root.add_child(_box(Vector3(extra_w2, extra_h2, extra_d2), Vector3(0, base_y + extra_h2 / 2.0, body_z), wall))
-		var roof2_y := base_y + extra_h2 + 0.05
-		root.add_child(_box(Vector3(extra_w2 + 0.12, 0.1, extra_d2 + 0.12), Vector3(0, roof2_y, body_z), roof))
+		var roof2_y := base_y + extra_h2 + 0.02
+		root.add_child(_box(Vector3(extra_w2 + 0.15, 0.08, extra_d2 + 0.15), Vector3(0, roof2_y, body_z), roof))
 
 	return root
 
