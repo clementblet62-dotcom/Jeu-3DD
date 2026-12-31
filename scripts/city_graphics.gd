@@ -777,17 +777,21 @@ func _make_route_curve() -> Node3D:
 	var radius := full / 2.0
 	var road_w := full
 	var center := Vector3(-radius, 0, -radius)
-	# --- COUCHE 1 : motif de trottoir type 1 sur toute la case ---
+	# --- COUCHE 1 : motif trottoir type 1 repete sur chaque case 1x1 (4 copies) ---
 	var gray := Color(0.55, 0.55, 0.55)
 	var gray_light := Color(0.65, 0.65, 0.65)
 	var gray_dark := Color(0.45, 0.45, 0.45)
-	var tile_size := full / 3.0
-	for i in range(3):
-		for j in range(3):
-			var tx := -full / 2.0 + (float(i) + 0.5) * tile_size
-			var tz := -full / 2.0 + (float(j) + 0.5) * tile_size
-			var tile_color := gray_light if (i + j) % 2 == 0 else gray_dark
-			root.add_child(_box(Vector3(tile_size * 0.9, 0.05, tile_size * 0.9), Vector3(tx, 0.08, tz), tile_color))
+	for cell_x in range(2):
+		for cell_z in range(2):
+			var ox := -full / 2.0 + (float(cell_x) + 0.5) * BUILD_CELL
+			var oz := -full / 2.0 + (float(cell_z) + 0.5) * BUILD_CELL
+			var tile_size := BUILD_CELL / 3.0
+			for i in range(3):
+				for j in range(3):
+					var tx := ox - BUILD_CELL / 2.0 + (float(i) + 0.5) * tile_size
+					var tz := oz - BUILD_CELL / 2.0 + (float(j) + 0.5) * tile_size
+					var tile_color := gray_light if (i + j) % 2 == 0 else gray_dark
+					root.add_child(_box(Vector3(tile_size * 0.9, 0.05, tile_size * 0.9), Vector3(tx, 0.08, tz), tile_color))
 	# --- COUCHE 2 : bitume de la courbe (par-dessus le trottoir) ---
 	var segments := 32
 	for i in range(segments):
