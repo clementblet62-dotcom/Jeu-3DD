@@ -648,12 +648,13 @@ func make_mairie(building_level: int = 1) -> Node3D:
 	var root := Node3D.new()
 	var lvl := clampi(building_level, 1, 10)
 	var width := 2.4
-	var body_d := 3.0
-	var body_z := -0.5
-	var facade_z := 1.0
+	var body_d := 3.2
+	var body_z := -0.4
+	var facade_z := 1.2
 	var front_z := 2.0
-	var wall_h := 1.5 + float(lvl - 1) * 0.1
 	var stair_height := 0.6
+	var floor_height := 0.7 + float(lvl - 1) * 0.02
+	var wall_h := stair_height + floor_height * 3.0
 	var stone := Color(0.42, 0.44, 0.46)
 	var stone_dark := Color(0.32, 0.34, 0.37)
 	var black := Color(0.055, 0.06, 0.07)
@@ -674,10 +675,10 @@ func make_mairie(building_level: int = 1) -> Node3D:
 	for i in range(steps):
 		var step_h := stair_height * float(i + 1) / float(steps)
 		var step_z := front_z - (float(i) + 0.5) * step_depth
-		root.add_child(_box(Vector3(1.2, step_h, step_depth + 0.01), Vector3(0, step_h / 2.0, step_z), stone if i % 2 == 0 else stone_dark))
-	root.add_child(_box(Vector3(1.3, 0.08, 0.35), Vector3(0, stair_height - 0.04, facade_z + 0.18), stone))
+		root.add_child(_box(Vector3(width, step_h, step_depth + 0.01), Vector3(0, step_h / 2.0, step_z), stone if i % 2 == 0 else stone_dark))
+	root.add_child(_box(Vector3(width, 0.08, 0.20), Vector3(0, stair_height - 0.04, facade_z + 0.10), stone))
 
-	var door_h := 0.72
+	var door_h := 0.60
 	var door_y := stair_height + door_h / 2.0
 	var door_z := facade_z + 0.09
 	root.add_child(_box(Vector3(0.40, door_h, 0.10), Vector3(-0.22, door_y, door_z), black))
@@ -688,13 +689,19 @@ func make_mairie(building_level: int = 1) -> Node3D:
 	root.add_child(_sphere(Vector3(-0.06, door_y, door_z + 0.07), 0.025, Vector3.ONE, Color(0.85, 0.72, 0.35)))
 	root.add_child(_sphere(Vector3(0.06, door_y, door_z + 0.07), 0.025, Vector3.ONE, Color(0.85, 0.72, 0.35)))
 
-	var window_y := stair_height + 0.43
 	var window_z := facade_z + 0.09
-	for wx in [-1.0, -0.68, 0.68, 1.0]:
-		root.add_child(_box(Vector3(0.28, 0.36, 0.10), Vector3(wx, window_y, window_z), black))
-		root.add_child(_box(Vector3(0.20, 0.28, 0.12), Vector3(wx, window_y, window_z + 0.02), glass))
-		root.add_child(_box(Vector3(0.025, 0.28, 0.13), Vector3(wx, window_y, window_z + 0.03), black))
-		root.add_child(_box(Vector3(0.20, 0.025, 0.13), Vector3(wx, window_y, window_z + 0.03), black))
+	var window_w := 0.54
+	var window_h := floor_height * 0.62
+	for floor_index in range(3):
+		var window_y := stair_height + (float(floor_index) + 0.5) * floor_height
+		for wx in [-0.82, 0.82]:
+			root.add_child(_box(Vector3(window_w, window_h, 0.10), Vector3(wx, window_y, window_z), black))
+			root.add_child(_box(Vector3(window_w - 0.10, window_h - 0.10, 0.12), Vector3(wx, window_y, window_z + 0.02), glass))
+			root.add_child(_box(Vector3(0.035, window_h - 0.10, 0.13), Vector3(wx, window_y, window_z + 0.03), black))
+			root.add_child(_box(Vector3(window_w - 0.10, 0.035, 0.13), Vector3(wx, window_y, window_z + 0.03), black))
+	for floor_index in range(1, 3):
+		var band_y := stair_height + float(floor_index) * floor_height
+		root.add_child(_box(Vector3(width + 0.06, 0.04, body_d + 0.06), Vector3(0, band_y, body_z), frame))
 
 	var roof_y := wall_h
 	var roof_overhang := 0.2

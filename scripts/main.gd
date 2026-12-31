@@ -1313,7 +1313,7 @@ func _coin_height(kind: String, building_level: int = 1) -> float:
 			return height + 1.8
 		return height + 1.2
 	if kind == "mairie":
-		return 2.2 + float(building_level - 1) * 0.1
+		return 3.6 + float(building_level - 1) * 0.06
 	if def.has("coin_h"):
 		return def["coin_h"]
 	var csize: int = def.get("size", 1)
