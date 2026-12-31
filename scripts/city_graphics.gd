@@ -694,14 +694,27 @@ func make_mairie(building_level: int = 1) -> Node3D:
 	var window_h := floor_height * 0.62
 	for floor_index in range(3):
 		var window_y := stair_height + (float(floor_index) + 0.5) * floor_height
+		var current_window_w := window_w
+		var side_border := 0.05
+		var mullion_w := 0.035
+		if floor_index == 0:
+			current_window_w = 0.40
+			side_border = 0.03
+			mullion_w = 0.025
 		for wx in [-0.82, 0.82]:
-			root.add_child(_box(Vector3(window_w, window_h, 0.10), Vector3(wx, window_y, window_z), black))
-			root.add_child(_box(Vector3(window_w - 0.10, window_h - 0.10, 0.12), Vector3(wx, window_y, window_z + 0.02), glass))
-			root.add_child(_box(Vector3(0.035, window_h - 0.10, 0.13), Vector3(wx, window_y, window_z + 0.03), black))
-			root.add_child(_box(Vector3(window_w - 0.10, 0.035, 0.13), Vector3(wx, window_y, window_z + 0.03), black))
+			root.add_child(_box(Vector3(current_window_w, window_h, 0.10), Vector3(wx, window_y, window_z), black))
+			root.add_child(_box(Vector3(current_window_w - side_border * 2.0, window_h - 0.10, 0.12), Vector3(wx, window_y, window_z + 0.02), glass))
+			root.add_child(_box(Vector3(mullion_w, window_h - 0.10, 0.13), Vector3(wx, window_y, window_z + 0.03), black))
+			root.add_child(_box(Vector3(current_window_w - side_border * 2.0, 0.035, 0.13), Vector3(wx, window_y, window_z + 0.03), black))
 	for floor_index in range(1, 3):
 		var band_y := stair_height + float(floor_index) * floor_height
 		root.add_child(_box(Vector3(width + 0.06, 0.04, body_d + 0.06), Vector3(0, band_y, body_z), frame))
+
+	var facade_band_y := wall_h - 0.12
+	var facade_band_z := facade_z + 0.10
+	root.add_child(_box(Vector3(width + 0.12, 0.08, 0.12), Vector3(0, facade_band_y, facade_band_z), frame))
+	for side: float in [-1.0, 1.0]:
+		root.add_child(_box(Vector3(0.08, facade_band_y, 0.12), Vector3(side * (width / 2.0 + 0.02), facade_band_y / 2.0, facade_band_z), frame))
 
 	var roof_y := wall_h
 	var roof_overhang := 0.2
