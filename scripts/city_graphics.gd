@@ -44,7 +44,7 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 	var growth := float(lvl - 1) / 9.0
 	var body_w := 1.8 + growth * 0.6
 	var body_d := 1.8 + growth * 0.7
-	var body_h := 0.9 + growth * 0.9
+	var body_h := 1.2 + growth * 1.0
 
 	# Zone de propriete : beton clair avec bord arrondi
 	root.add_child(_box(Vector3(3.0, 0.08, 4.0), Vector3(0, 0.04, 0), concrete))
@@ -135,13 +135,13 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 			var tz := body_z - roof_d / 2.0 + (float(r) + 0.5) * roof_d / float(rows)
 			var tile_color := roof if (r + c) % 2 == 0 else roof_dark
 			var tile := _box(Vector3(roof_w / float(cols) * 0.9, 0.04, roof_d / float(rows) * 0.9), Vector3(tx, roof_y + 0.1, tz), tile_color)
-			# Cotes gauche et droit : inclinaison marquee vers le bas
+			# Cotes gauche et droit : tuiles a fleur du batiment, inclinees
 			if c == 0:
-				tile.rotation.z = deg_to_rad(30.0)
-				tile.position.y -= 0.05
+				tile.rotation.z = deg_to_rad(25.0)
+				tile.position = Vector3(tx - 0.05, roof_y + 0.02, tz)
 			elif c == cols - 1:
-				tile.rotation.z = deg_to_rad(-30.0)
-				tile.position.y -= 0.05
+				tile.rotation.z = deg_to_rad(-25.0)
+				tile.position = Vector3(tx + 0.05, roof_y + 0.02, tz)
 			root.add_child(tile)
 
 	# Cheminee avec capot
