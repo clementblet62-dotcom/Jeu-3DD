@@ -84,6 +84,7 @@ var pending_value: Label
 var bonheur_value: Label
 var niveau_value: Label
 var xp_value: Label
+var clock_label: Label
 var info_label: Label
 var message_label: Label
 var notification_label: Label
@@ -266,6 +267,17 @@ func _setup_ui() -> void:
 	top_bar.add_child(cadre_niveau["panel"])
 	niveau_value = cadre_niveau["value"]
 	xp_value = cadre_niveau["small"]
+
+	# Horloge temps reel en haut a droite, sous le cadre du niveau
+	clock_label = _make_label(22)
+	clock_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	clock_label.offset_left = -180
+	clock_label.offset_top = 100
+	clock_label.offset_right = -8
+	clock_label.offset_bottom = 128
+	clock_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	clock_label.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
+	layer.add_child(clock_label)
 
 	info_label = _make_label(22)
 	info_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
@@ -1095,6 +1107,9 @@ func _on_level_up() -> void:
 
 
 func _process(delta: float) -> void:
+	if clock_label != null:
+		var now := Time.get_datetime_dict_from_system()
+		clock_label.text = "%02d:%02d:%02d" % [now["hour"], now["minute"], now["second"]]
 	if press_active and not long_press_done and moving_ghost == null:
 		press_elapsed += delta
 		if not press_checked and press_elapsed >= 0.35:
@@ -1143,10 +1158,7 @@ func _process(delta: float) -> void:
 	if growth_timer >= 2.0:
 		growth_timer = 0.0
 		_update_population()
-	produce_timer += delta
-	if produce_timer >= 0.5:
-		_produce(produce_timer)
-		produce_timer = 0.0
+	_produce(delta)
 	notification_timer += delta
 	if notification_timer >= 2.0:
 		notification_timer = 0.0
