@@ -1,6 +1,6 @@
 extends Node3D
 
-const PAN_SPEED := 40.0
+const PAN_SPEED := 80.0
 const TAP_MAX_MOVE := 12.0
 const BUILD_CELL := 2.0
 const MAP_CELLS := 250
@@ -1277,7 +1277,7 @@ func _ground_forward() -> Vector3:
 func _pan(delta_screen: Vector2) -> void:
 	var fwd := _ground_forward()
 	var right := fwd.cross(Vector3.UP).normalized()
-	var k := 0.15 * cam_dist / 184.0
+	var k := 0.3 * cam_dist / 184.0
 	pivot.position -= right * delta_screen.x * k
 	pivot.position += fwd * delta_screen.y * k
 	_clamp_pivot()
