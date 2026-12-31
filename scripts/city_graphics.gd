@@ -670,13 +670,14 @@ func make_mairie(building_level: int = 1) -> Node3D:
 	_add_mairie_stone_cladding(root, Vector3(0, wall_h / 2.0, facade_z), Vector3(width, wall_h, 0.12), ["front", "left", "right"])
 
 	var steps := 5
+	var stair_width := 0.84
 	var stair_depth := front_z - facade_z
 	var step_depth := stair_depth / float(steps)
 	for i in range(steps):
 		var step_h := stair_height * float(i + 1) / float(steps)
 		var step_z := front_z - (float(i) + 0.5) * step_depth
-		root.add_child(_box(Vector3(width, step_h, step_depth + 0.01), Vector3(0, step_h / 2.0, step_z), stone if i % 2 == 0 else stone_dark))
-	root.add_child(_box(Vector3(width, 0.08, 0.20), Vector3(0, stair_height - 0.04, facade_z + 0.10), stone))
+		root.add_child(_box(Vector3(stair_width, step_h, step_depth + 0.01), Vector3(0, step_h / 2.0, step_z), stone if i % 2 == 0 else stone_dark))
+	root.add_child(_box(Vector3(stair_width, 0.08, 0.20), Vector3(0, stair_height - 0.04, facade_z + 0.10), stone))
 
 	var door_h := 0.60
 	var door_y := stair_height + door_h / 2.0
@@ -715,6 +716,19 @@ func make_mairie(building_level: int = 1) -> Node3D:
 	root.add_child(_box(Vector3(width + 0.12, 0.08, 0.12), Vector3(0, facade_band_y, facade_band_z), frame))
 	for side: float in [-1.0, 1.0]:
 		root.add_child(_box(Vector3(0.08, facade_band_y, 0.12), Vector3(side * (width / 2.0 + 0.02), facade_band_y / 2.0, facade_band_z), frame))
+
+	var balcony_y := wall_h - floor_height
+	var balcony_z := facade_z + 0.18
+	var balcony_w := width + 0.40
+	var balcony_d := 0.36
+	root.add_child(_box(Vector3(balcony_w, 0.06, balcony_d), Vector3(0, balcony_y - 0.03, balcony_z), stone_dark))
+	root.add_child(_box(Vector3(balcony_w, 0.03, 0.03), Vector3(0, balcony_y + 0.12, facade_z + balcony_d), frame))
+	for x in [-1.25, -0.75, -0.25, 0.25, 0.75, 1.25]:
+		root.add_child(_box(Vector3(0.025, 0.12, 0.025), Vector3(x, balcony_y + 0.06, facade_z + balcony_d), frame))
+	for side: float in [-1.0, 1.0]:
+		root.add_child(_box(Vector3(0.04, 0.03, balcony_d), Vector3(side * balcony_w / 2.0, balcony_y + 0.12, balcony_z), frame))
+	for x in [-1.34, -1.18, 1.18, 1.34]:
+		root.add_child(_cylinder(Vector3(x, balcony_y / 2.0, facade_z + 0.32), 0.055, balcony_y, frame))
 
 	var roof_y := wall_h
 	var roof_overhang := 0.2
