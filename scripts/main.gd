@@ -3,7 +3,7 @@ extends Node3D
 const PAN_SPEED := 80.0
 const TAP_MAX_MOVE := 12.0
 const BUILD_CELL := 2.0
-const MAP_CELLS := 250
+const MAP_CELLS := 125
 const MAX_LEVEL := 100
 const SAVE_PATH := "user://sauvegarde.json"
 const POP_TAX_PER_HABITANT := 1
@@ -210,6 +210,7 @@ func _ready() -> void:
 	_update_camera()
 	load_game()
 	_update_objective_label()
+	_update_visibility()
 
 
 func _setup_environment() -> void:
@@ -1171,7 +1172,8 @@ func _update_visibility() -> void:
 	if camera == null:
 		return
 	var cam_pos := camera.global_position
-	var max_dist_sq := 300.0 * 300.0
+	var max_distance := maxf(300.0, cam_dist * 1.5)
+	var max_dist_sq := max_distance * max_distance
 	for cell in buildings:
 		var b: Dictionary = buildings[cell]
 		var node: Node3D = b["node"]
@@ -1452,6 +1454,7 @@ func _rotate_view(delta: Vector2) -> void:
 func _zoom(factor: float) -> void:
 	cam_dist = clampf(cam_dist * factor, 40.0, 320.0)
 	_update_camera()
+	visibility_timer = 1.0
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -2822,12 +2825,15 @@ func load_game() -> void:
 	elevation = float(parsed.get("elevation", deg_to_rad(45.0)))
 	cam_dist = float(parsed.get("cam_dist", 184.0))
 	pivot.position = Vector3(float(parsed.get("pivot_x", 0.0)), 0, float(parsed.get("pivot_z", 0.0)))
+	_clamp_pivot()
 	if parsed.has("nature"):
 		island.apply_nature_state(parsed["nature"])
 	buildings.clear()
 	occupied.clear()
+	cell_to_primary.clear()
 	schools = 0
 	enterprises = 0
+	var skipped_outside := 0
 	for entry in parsed.get("buildings", []):
 		var cell := Vector2i(int(entry["x"]), int(entry["y"]))
 		var kind: String = entry["type"]
@@ -2836,6 +2842,15 @@ func load_game() -> void:
 		var def: Dictionary = DEFS[kind]
 		var lvl := int(entry.get("level", 1))
 		var rotation := int(entry.get("rotation", 0))
+		var cells := _building_cells(cell, def, rotation)
+		var inside_map := true
+		for c in cells:
+			if c.x < 0 or c.x >= MAP_CELLS or c.y < 0 or c.y >= MAP_CELLS:
+				inside_map = false
+				break
+		if not inside_map:
+			skipped_outside += 1
+			continue
 		var node := make_building(kind, lvl)
 		var center := _building_center(cell, def, rotation)
 		var h: float = island.terrain_height_at(center.x, center.z)
@@ -2852,7 +2867,6 @@ func load_game() -> void:
 				if scale_factor != 1.0:
 					node.scale = Vector3.ONE * scale_factor
 		add_child(node)
-		var cells := _building_cells(cell, def, rotation)
 		for c in cells:
 			occupied[c] = true
 			cell_to_primary[c] = cell
@@ -2874,6 +2888,19 @@ func load_game() -> void:
 			enterprises += 1
 		if kind == "ecole":
 			schools += 1
+	if skipped_outside > 0:
+		var backup_path := SAVE_PATH + ".avant-250.json"
+		var backup_saved := FileAccess.file_exists(backup_path)
+		if not backup_saved:
+			var backup := FileAccess.open(backup_path, FileAccess.WRITE)
+			if backup != null:
+				backup.store_string(text)
+				backup.close()
+				backup_saved = true
+		var warning := "Carte 250x250 : %d batiment(s) hors carte non charges." % skipped_outside
+		if backup_saved:
+			warning += " Sauvegarde originale conservee."
+		_message(warning)
 	_refresh_road_network()
 	var done: Dictionary = parsed.get("objectives_done", {})
 	for obj in objectives:
