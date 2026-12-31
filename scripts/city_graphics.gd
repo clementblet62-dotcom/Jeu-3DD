@@ -30,7 +30,7 @@ func make_building(kind: String, def: Dictionary, building_level: int = 1, dims:
 		return _batch_static_model(make_park_service(), kind)
 	if cat == "proximite":
 		return _batch_static_model(make_shop(kind), kind)
-	return _batch_static_model(make_structure(kind, def), kind)
+	return _batch_static_model(make_structure(kind, def, building_level), kind)
 
 
 func make_petite_maison_classique(building_level: int = 1) -> Node3D:
@@ -557,7 +557,7 @@ func _append_window(frames: Array, glass: Array, center: Vector3, size: Vector2,
 	glass.append(Transform3D(Basis.from_scale(glass_size), glass_center))
 
 
-func _add_section(root: Node3D, section: Dictionary, palette: Dictionary, add_door: bool) -> void:
+func _add_section(root: Node3D, section: Dictionary, palette: Dictionary, add_door: bool, door_side: String = "front") -> void:
 	var width: float = section["width"]
 	var depth: float = section["depth"]
 	var y0: float = section["y"]
@@ -585,13 +585,15 @@ func _add_section(root: Node3D, section: Dictionary, palette: Dictionary, add_do
 			var face_f := float(face)
 			for i in range(columns):
 				var wx := (float(i) - float(columns - 1) * 0.5) * (width / float(columns + 1))
-				if add_door and f == 0 and face == 1 and absf(wx) < 0.25:
+				if add_door and f == 0 and door_side == "front" and face == 1 and absf(wx) < 0.25:
 					continue
 				_append_window(frames, glass, Vector3(wx, wy, face_f * (depth / 2.0 + 0.03)), Vector2(window_w, window_h), "z", face_f)
 		for side: int in [-1, 1]:
 			var side_f := float(side)
 			for i in range(side_columns):
 				var wz := (float(i) - float(side_columns - 1) * 0.5) * (depth / float(side_columns + 1))
+				if add_door and f == 0 and door_side == "right" and side == 1 and absf(wz) < 0.25:
+					continue
 				_append_window(frames, glass, Vector3(side_f * (width / 2.0 + 0.03), wy, wz), Vector2(window_w, window_h), "x", side_f)
 	root.add_child(_multi_mesh(frames, palette["frame"]))
 	root.add_child(_multi_mesh(glass, palette["glass"]))
@@ -604,10 +606,16 @@ func _add_section(root: Node3D, section: Dictionary, palette: Dictionary, add_do
 			root.add_child(_box(Vector3(width + 0.06, 0.035, depth + 0.06), Vector3(0, band_y, 0), palette["trim"]))
 	if add_door:
 		var door_h := minf(0.65, maxf(0.35, section_height * 0.25))
-		root.add_child(_door(Vector3(0, door_h / 2.0, depth / 2.0 + 0.07), palette["door"]))
+		if door_side == "right":
+			var door_root := _door(Vector3(0, door_h / 2.0, 0), palette["door"])
+			door_root.position = Vector3(width / 2.0 + 0.07, 0, 0)
+			door_root.rotation.y = 90.0
+			root.add_child(door_root)
+		else:
+			root.add_child(_door(Vector3(0, door_h / 2.0, depth / 2.0 + 0.07), palette["door"]))
 
 
-func make_structure(kind: String, _def: Dictionary) -> Node3D:
+func make_structure(kind: String, _def: Dictionary, building_level: int = 1) -> Node3D:
 	var specs := {
 		"ecole": [1.8, 1.5, 1.5, Color(0.85, 0.68, 0.3), Color(0.55, 0.35, 0.18)],
 		"hopital": [1.7, 1.6, 1.8, Color(0.9, 0.92, 0.9), Color(0.75, 0.2, 0.2)],
@@ -631,12 +639,14 @@ func make_structure(kind: String, _def: Dictionary) -> Node3D:
 	var width: float = spec[0]
 	var depth: float = spec[1]
 	var height: float = spec[2]
+	if kind == "mairie":
+		height *= 1.0 + float(building_level - 1) * 0.08
 	var palette := _palette("moderne")
 	palette["body"] = spec[3]
 	palette["roof"] = spec[4]
 	var root := Node3D.new()
 	var floors := maxi(1, roundi(height / 0.65))
-	_add_section(root, {"width": width, "depth": depth, "y": 0.0, "height": height, "floors": floors}, palette, true)
+	_add_section(root, {"width": width, "depth": depth, "y": 0.0, "height": height, "floors": floors}, palette, true, "right" if kind == "mairie" else "front")
 	root.add_child(_box(Vector3(width + 0.15, 0.12, depth + 0.15), Vector3(0, height + 0.06, 0), spec[4]))
 	_add_function_details(root, kind, width, depth, height)
 	return root

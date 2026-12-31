@@ -780,26 +780,23 @@ func _update_ghost(screen_pos: Vector2) -> void:
 		_set_ghost_material(ghost_node)
 		add_child(ghost_node)
 	var def: Dictionary = DEFS[mode]
-	var gsize: int = def.get("size", 1)
-	var cells := _building_cells(cell, def)
+	var cells := _building_cells(cell, def, ghost_rotation)
 	var valid := true
 	for c in cells:
 		if c.x < 0 or c.x >= MAP_CELLS or c.y < 0 or c.y >= MAP_CELLS or occupied.has(c):
 			valid = false
 			break
 	if valid:
-		var center := build_cell_center(cell)
-		center += Vector3(BUILD_CELL * (gsize - 1) / 2.0, 0, BUILD_CELL * (gsize - 1) / 2.0)
+		var center := _building_center(cell, def, ghost_rotation)
 		var h: float = island.terrain_height_at(center.x, center.z)
 		if h < 1.0:
 			valid = false
-	if gsize > 1 and not _is_road_type(mode):
-		ghost_node.scale = Vector3.ONE * _size_scale(gsize)
+	if (_size_x(def) > 1 or _size_z(def) > 1) and not _is_road_type(mode):
+		ghost_node.scale = _building_scale(mode, def, 1, ghost_rotation, false)
 	if valid != ghost_node.get_meta("valid", true):
 		ghost_node.set_meta("valid", valid)
 		_set_ghost_material_color(ghost_node, valid)
-	var center := build_cell_center(cell)
-	center += Vector3(BUILD_CELL * (gsize - 1) / 2.0, 0, BUILD_CELL * (gsize - 1) / 2.0)
+	var center := _building_center(cell, def, ghost_rotation)
 	var h: float = island.terrain_height_at(center.x, center.z)
 	ghost_node.position = Vector3(center.x, h + 0.04, center.z)
 	ghost_node.rotation.y = deg_to_rad(ghost_rotation)
@@ -820,13 +817,59 @@ func _set_ghost_material_color(node: Node, valid: bool) -> void:
 		_set_ghost_material_color(child, valid)
 
 
-func _building_cells(cell: Vector2i, def: Dictionary) -> Array:
-	var size: int = def.get("size", 1)
+func _size_x(def: Dictionary) -> int:
+	return int(def.get("size_x", def.get("size", 1)))
+
+
+func _size_z(def: Dictionary) -> int:
+	return int(def.get("size_z", def.get("size", 1)))
+
+
+func _rotated_sizes(def: Dictionary, rotation: int) -> Vector2i:
+	var sx := _size_x(def)
+	var sz := _size_z(def)
+	if rotation % 180 != 0:
+		return Vector2i(sz, sx)
+	return Vector2i(sx, sz)
+
+
+func _building_cells(cell: Vector2i, def: Dictionary, rotation: int = 0) -> Array:
+	var dimensions := _rotated_sizes(def, rotation)
 	var cells: Array = []
-	for dx in range(size):
-		for dy in range(size):
-			cells.append(cell + Vector2i(dx, dy))
+	for dx in range(dimensions.x):
+		for dz in range(dimensions.y):
+			cells.append(cell + Vector2i(dx, dz))
 	return cells
+
+
+func _building_center(cell: Vector2i, def: Dictionary, rotation: int = 0) -> Vector3:
+	var dimensions := _rotated_sizes(def, rotation)
+	var center := build_cell_center(cell)
+	center += Vector3(BUILD_CELL * (dimensions.x - 1) / 2.0, 0, BUILD_CELL * (dimensions.y - 1) / 2.0)
+	return center
+
+
+func _rotated_building_cell(cell: Vector2i, def: Dictionary, old_rotation: int, new_rotation: int) -> Vector2i:
+	var old_center := _building_center(cell, def, old_rotation)
+	var dimensions := _rotated_sizes(def, new_rotation)
+	var base := old_center - Vector3(BUILD_CELL * (dimensions.x - 1) / 2.0, 0, BUILD_CELL * (dimensions.y - 1) / 2.0)
+	return world_to_build_cell(base)
+
+
+func _building_radius(def: Dictionary) -> float:
+	return 2.0 + float(maxi(_size_x(def), _size_z(def))) * 0.5
+
+
+func _building_scale(kind: String, def: Dictionary, level: int, rotation: int, include_growth: bool = true) -> Vector3:
+	if _is_road_type(kind):
+		return Vector3.ONE
+	if _size_x(def) == 1 and _size_z(def) == 1:
+		return Vector3.ONE
+	var dimensions := _rotated_sizes(def, rotation)
+	var scale := Vector3(float(dimensions.x) * 0.5, 1.0, float(dimensions.y) * 0.5)
+	if include_growth and kind != "mairie" and def["cat"] != "habitation":
+		scale *= 1.0 + float(level - 1) * 0.08
+	return scale
 
 
 func _size_scale(size: int) -> float:
@@ -878,21 +921,19 @@ func _can_move_item(target: Vector2i, from: Vector2i) -> bool:
 		return false
 	var b: Dictionary = buildings[from]
 	var def: Dictionary = DEFS[b["type"]]
-	var target_cells := _building_cells(target, def)
-	var original_cells := _building_cells(from, def)
+	var rotation := int(b.get("rotation", 0))
+	var target_cells := _building_cells(target, def, rotation)
+	var original_cells := _building_cells(from, def, rotation)
 	for c in target_cells:
 		if c.x < 0 or c.x >= MAP_CELLS or c.y < 0 or c.y >= MAP_CELLS:
 			return false
 		if occupied.has(c) and not original_cells.has(c):
 			return false
-	var size: int = def.get("size", 1)
-	var center := build_cell_center(target)
-	center += Vector3(BUILD_CELL * (size - 1) / 2.0, 0, BUILD_CELL * (size - 1) / 2.0)
+	var center := _building_center(target, def, rotation)
 	var h: float = island.terrain_height_at(center.x, center.z)
 	if h < 1.0:
 		return false
-	var radius := 2.0 + size * 0.5
-	return not island.nature_near(center, radius)
+	return not island.nature_near(center, _building_radius(def))
 
 
 func _update_moving_ghost(screen_pos: Vector2) -> void:
@@ -906,12 +947,11 @@ func _update_moving_ghost(screen_pos: Vector2) -> void:
 	var cell := world_to_build_cell(hit)
 	var b: Dictionary = buildings[moving_from_cell]
 	var def: Dictionary = DEFS[b["type"]]
-	var size: int = def.get("size", 1)
-	var center := build_cell_center(cell)
-	center += Vector3(BUILD_CELL * (size - 1) / 2.0, 0, BUILD_CELL * (size - 1) / 2.0)
+	var rotation := int(b.get("rotation", 0))
+	var center := _building_center(cell, def, rotation)
 	var h: float = island.terrain_height_at(center.x, center.z)
 	moving_ghost.position = Vector3(center.x, h + 0.04, center.z)
-	moving_ghost.rotation.y = deg_to_rad(int(b.get("rotation", 0)))
+	moving_ghost.rotation.y = deg_to_rad(rotation)
 	moving_ghost.visible = true
 	moving_to_cell = cell
 	moving_valid = _can_move_item(cell, moving_from_cell)
@@ -928,24 +968,23 @@ func _commit_item_move() -> void:
 		return
 	var b: Dictionary = buildings[old_cell]
 	var def: Dictionary = DEFS[b["type"]]
+	var rotation := int(b.get("rotation", 0))
 	var original: Node3D = b["node"]
-	for c in _building_cells(old_cell, def):
+	for c in _building_cells(old_cell, def, rotation):
 		occupied.erase(c)
 		cell_to_primary.erase(c)
 	buildings.erase(old_cell)
-	var size: int = def.get("size", 1)
-	var center := build_cell_center(new_cell)
-	center += Vector3(BUILD_CELL * (size - 1) / 2.0, 0, BUILD_CELL * (size - 1) / 2.0)
+	var center := _building_center(new_cell, def, rotation)
 	var h: float = island.terrain_height_at(center.x, center.z)
 	original.position = Vector3(center.x, h, center.z)
 	original.visible = true
 	b["node"] = original
-	for c in _building_cells(new_cell, def):
+	for c in _building_cells(new_cell, def, rotation):
 		occupied[c] = true
 		cell_to_primary[c] = new_cell
 	buildings[new_cell] = b
 	if b["coin"] != null:
-		b["coin"].position = original.position + Vector3(0, _coin_height(b["type"], int(b["level"])) * original.scale.x, 0)
+		b["coin"].position = original.position + Vector3(0, _coin_height(b["type"], int(b["level"])) * original.scale.y, 0)
 	moving_ghost.queue_free()
 	moving_ghost = null
 	moving_original = null
@@ -1296,7 +1335,7 @@ func _ensure_coin(b: Dictionary) -> void:
 	mat.metallic = 0.6
 	mat.roughness = 0.3
 	coin.material_override = mat
-	coin.position = b["node"].position + Vector3(0, _coin_height(b["type"], int(b["level"])) * b["node"].scale.x, 0)
+	coin.position = b["node"].position + Vector3(0, _coin_height(b["type"], int(b["level"])) * b["node"].scale.y, 0)
 	coin.visible = false
 	add_child(coin)
 	b["coin"] = coin
@@ -1655,7 +1694,7 @@ func _road_neighbors(cell: Vector2i) -> Dictionary:
 	if not _is_road_type(b["type"]):
 		return result
 	var def: Dictionary = DEFS[b["type"]]
-	var footprint := _building_cells(primary, def)
+	var footprint := _building_cells(primary, def, int(buildings[primary].get("rotation", 0)))
 	var directions := {"N": Vector2i(0, -1), "E": Vector2i(1, 0), "S": Vector2i(0, 1), "W": Vector2i(-1, 0)}
 	for direction in directions:
 		var offset: Vector2i = directions[direction]
@@ -1779,7 +1818,7 @@ func _find_connected_roads(start_cell: Vector2i) -> Dictionary:
 			continue
 		result[primary] = true
 		var def: Dictionary = DEFS[buildings[primary]["type"]]
-		var footprint := _building_cells(primary, def)
+		var footprint := _building_cells(primary, def, int(buildings[primary].get("rotation", 0)))
 		for fc in footprint:
 			for dir in ["N", "E", "S", "W"]:
 				var offset := Vector2i.ZERO
@@ -2143,22 +2182,19 @@ func _place_building(screen_pos: Vector2) -> void:
 		return
 	var cell := world_to_build_cell(hit)
 	var def: Dictionary = DEFS[mode]
-	var size: int = def.get("size", 1)
-	var cells := _building_cells(cell, def)
+	var cells := _building_cells(cell, def, build_rotation)
 	for c in cells:
 		if c.x < 0 or c.x >= MAP_CELLS or c.y < 0 or c.y >= MAP_CELLS:
 			return
 		if occupied.has(c):
 			_message("Case deja occupee !")
 			return
-	var center := build_cell_center(cell)
-	center += Vector3(BUILD_CELL * (size - 1) / 2.0, 0, BUILD_CELL * (size - 1) / 2.0)
+	var center := _building_center(cell, def, build_rotation)
 	var h: float = island.terrain_height_at(center.x, center.z)
 	if h < 1.0:
 		_message("Construis sur l'herbe, pas dans l'eau ou sur le sable !")
 		return
-	var radius := 2.0 + size * 0.5
-	if island.nature_near(center, radius):
+	if island.nature_near(center, _building_radius(def)):
 		_message("Il y a un arbre ou une roche ici !")
 		return
 	if mode == "usine" and enterprises == 0:
@@ -2172,9 +2208,8 @@ func _place_building(screen_pos: Vector2) -> void:
 	var node := make_building(mode)
 	node.position = Vector3(center.x, h, center.z)
 	node.rotation.y = deg_to_rad(build_rotation)
-	if size > 1 and not _is_road_type(mode):
-		var scale_factor := _size_scale(size)
-		node.scale = Vector3.ONE * scale_factor
+	if (_size_x(def) > 1 or _size_z(def) > 1) and not _is_road_type(mode):
+		node.scale = _building_scale(mode, def, 1, build_rotation)
 	add_child(node)
 	for c in cells:
 		occupied[c] = true
@@ -2790,21 +2825,13 @@ func load_game() -> void:
 		var lvl := int(entry.get("level", 1))
 		var rotation := int(entry.get("rotation", 0))
 		var node := make_building(kind, lvl)
-		var size: int = def.get("size", 1)
-		var center := build_cell_center(cell)
-		center += Vector3(BUILD_CELL * (size - 1) / 2.0, 0, BUILD_CELL * (size - 1) / 2.0)
+		var center := _building_center(cell, def, rotation)
 		var h: float = island.terrain_height_at(center.x, center.z)
 		node.position = Vector3(center.x, h, center.z)
 		node.rotation.y = deg_to_rad(rotation)
-		var scale_factor := 1.0
-		if size > 1 and not _is_road_type(kind):
-			scale_factor = _size_scale(size)
-		if lvl > 1 and def["cat"] != "habitation":
-			scale_factor *= 1.0 + (lvl - 1) * 0.08
-		if scale_factor != 1.0:
-			node.scale = Vector3.ONE * scale_factor
+		node.scale = _building_scale(kind, def, lvl, rotation)
 		add_child(node)
-		var cells := _building_cells(cell, def)
+		var cells := _building_cells(cell, def, rotation)
 		for c in cells:
 			occupied[c] = true
 			cell_to_primary[c] = cell
@@ -2906,7 +2933,7 @@ func _building_at_screen(screen_pos: Vector2, radius: float = 80.0) -> Variant:
 		# Early-out : batiment trop loin de la camera
 		if center.distance_squared_to(cam_pos) > 40000.0:
 			continue
-		center += Vector3(0, 1.2 * b["node"].scale.x, 0)
+		center += Vector3(0, 1.2 * b["node"].scale.y, 0)
 		if camera.is_position_behind(center):
 			continue
 		var d := camera.unproject_position(center).distance_to(screen_pos)
@@ -2937,7 +2964,8 @@ func _sell_building(cell: Vector2i) -> void:
 	if b["coin"] != null:
 		b["coin"].queue_free()
 	b["node"].queue_free()
-	var cells := _building_cells(cell, def)
+	var rotation := int(b.get("rotation", 0))
+	var cells := _building_cells(cell, def, rotation)
 	for c in cells:
 		occupied.erase(c)
 		cell_to_primary.erase(c)
@@ -3052,7 +3080,14 @@ func _open_public_services_info() -> void:
 	info_cost.visible = false
 	info_income.visible = false
 	info_next.visible = false
-	upgrade_button.visible = false
+	var mairie_level := int(buildings[info_cell]["level"])
+	if mairie_level < 10:
+		var upgrade_cost := 50 * mairie_level
+		upgrade_button.visible = true
+		upgrade_button.text = "Améliorer (%d)" % upgrade_cost
+		upgrade_button.disabled = argent < upgrade_cost
+	else:
+		upgrade_button.visible = false
 	info_rotate_button.visible = true
 	info_move_button.visible = true
 	info_countdown.visible = false
@@ -3063,6 +3098,9 @@ func _open_public_services_info() -> void:
 	var header := _make_label(20)
 	header.text = "Population : %d habitants" % population
 	services_box.add_child(header)
+	var level_row := _make_label(20)
+	level_row.text = "Mairie : niveau %d / 10" % mairie_level
+	services_box.add_child(level_row)
 	var total_coverage := 0.0
 	for kind in SERVICE_TYPES:
 		var req := _service_required(kind)
@@ -3090,13 +3128,39 @@ func _on_info_rotate_pressed() -> void:
 	if info_cell.x < 0 or not buildings.has(info_cell):
 		return
 	var b: Dictionary = buildings[info_cell]
-	var rotation := (int(b.get("rotation", 0)) + 90) % 360
-	b["rotation"] = rotation
-	if _is_road_type(b["type"]):
-		b["auto_rotation"] = false
-		_refresh_road_network()
-	else:
+	var def: Dictionary = DEFS[b["type"]]
+	var old_rotation := int(b.get("rotation", 0))
+	var rotation := (old_rotation + 90) % 360
+	if _size_x(def) != _size_z(def):
+		var old_cell := info_cell
+		var new_cell := _rotated_building_cell(old_cell, def, old_rotation, rotation)
+		var old_cells := _building_cells(old_cell, def, old_rotation)
+		var new_cells := _building_cells(new_cell, def, rotation)
+		for c in new_cells:
+			if c.x < 0 or c.x >= MAP_CELLS or c.y < 0 or c.y >= MAP_CELLS or (occupied.has(c) and not old_cells.has(c)):
+				_message("Rotation impossible : cases libres requises !")
+				return
+		for c in old_cells:
+			occupied.erase(c)
+			cell_to_primary.erase(c)
+		buildings.erase(old_cell)
+		for c in new_cells:
+			occupied[c] = true
+			cell_to_primary[c] = new_cell
+		buildings[new_cell] = b
+		info_cell = new_cell
+		b["rotation"] = rotation
 		b["node"].rotation.y = deg_to_rad(rotation)
+		b["node"].scale = _building_scale(b["type"], def, int(b["level"]), rotation)
+		if b["coin"] != null:
+			b["coin"].position = b["node"].position + Vector3(0, _coin_height(b["type"], int(b["level"])) * b["node"].scale.y, 0)
+	else:
+		b["rotation"] = rotation
+		if _is_road_type(b["type"]):
+			b["auto_rotation"] = false
+			_refresh_road_network()
+		else:
+			b["node"].rotation.y = deg_to_rad(rotation)
 	_message("Rotation : %d°" % rotation)
 	_open_building_info(info_cell)
 
@@ -3176,6 +3240,10 @@ func _setup_sizes() -> void:
 			def["size"] = 3
 		elif kind == "centre_commercial":
 			def["size"] = 4
+		elif kind == "mairie":
+			def["size"] = 4
+			def["size_x"] = 5
+			def["size_z"] = 3
 		else:
 			def["size"] = 4
 
@@ -3243,7 +3311,7 @@ func _upgrade_at_screen(screen_pos: Vector2) -> Variant:
 		var b: Dictionary = buildings[cell]
 		if DEFS[b["type"]]["time"] <= 0.0:
 			continue
-		var center: Vector3 = b["node"].global_position + Vector3(0, 1.2 * b["node"].scale.x, 0)
+		var center: Vector3 = b["node"].global_position + Vector3(0, 1.2 * b["node"].scale.y, 0)
 		if camera.is_position_behind(center):
 			continue
 		var d := camera.unproject_position(center).distance_to(screen_pos)
@@ -3256,12 +3324,11 @@ func _upgrade_at_screen(screen_pos: Vector2) -> Variant:
 func _rebuild_housing(b: Dictionary) -> void:
 	var old_node: Node3D = b["node"]
 	var new_node := make_building(b["type"], int(b["level"]))
-	new_node.position = old_node.position
-	new_node.rotation.y = old_node.rotation.y
 	var def: Dictionary = DEFS[b["type"]]
-	var size: int = def.get("size", 1)
-	if size > 1 and not _is_road_type(b["type"]):
-		new_node.scale = Vector3.ONE * _size_scale(size)
+	var rotation := int(b.get("rotation", 0))
+	new_node.position = old_node.position
+	new_node.rotation.y = deg_to_rad(rotation)
+	new_node.scale = _building_scale(b["type"], def, int(b["level"]), rotation, false)
 	if old_node.get_parent() == self:
 		remove_child(old_node)
 	old_node.queue_free()
@@ -3281,16 +3348,19 @@ func _upgrade_building(cell: Vector2i) -> void:
 		return
 	argent -= cost
 	b["level"] += 1
-	if def["cat"] == "habitation":
+	if def["cat"] == "habitation" or b["type"] == "mairie":
 		_rebuild_housing(b)
-		_sync_population_to_capacity()
+		if def["cat"] == "habitation":
+			_sync_population_to_capacity()
 	else:
 		var s: float = 1.0 + (b["level"] - 1) * 0.08
 		b["node"].scale = Vector3(s, s, s)
 	if b["coin"] != null:
-		b["coin"].position = b["node"].position + Vector3(0, _coin_height(b["type"], int(b["level"])) * b["node"].scale.x, 0)
+		b["coin"].position = b["node"].position + Vector3(0, _coin_height(b["type"], int(b["level"])) * b["node"].scale.y, 0)
 	if def["cat"] == "habitation":
 		_message("%s niveau %d : %s ! Plus d'habitants et plus d'impots." % [def["name"], b["level"], housing_level_name(def["hcat"], int(b["level"]))])
+	elif b["type"] == "mairie":
+		_message("Mairie niveau %d : batiment ameliore !" % b["level"])
 	else:
 		_message("%s passe au niveau %d ! Revenus augmentes." % [def["name"], b["level"]])
 
