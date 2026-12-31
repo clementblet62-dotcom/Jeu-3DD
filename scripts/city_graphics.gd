@@ -805,6 +805,22 @@ func _make_route_curve() -> Node3D:
 		var dash := _box(Vector3(0.1, 0.025, 0.4), Vector3(p.x, 0.125, p.z), Color(0.95, 0.95, 0.95))
 		dash.rotation.y = dash_angle
 		root.add_child(dash)
+	# Pavés dans la zone intérieure de la courbe (cote concave)
+	# Zone : quart de disque de rayon `radius` centre en (-radius, -radius)
+	var gray := Color(0.55, 0.55, 0.55)
+	var gray_light := Color(0.65, 0.65, 0.65)
+	var gray_dark := Color(0.45, 0.45, 0.45)
+	var tiles := 3
+	var tile_size := radius / float(tiles)
+	for i in range(tiles):
+		for j in range(tiles):
+			var tx := center.x + (float(i) + 0.5) * tile_size
+			var tz := center.z + (float(j) + 0.5) * tile_size
+			# Verifier si la tuile est dans le quart de disque
+			var dist := Vector2(tx - center.x, tz - center.z).length()
+			if dist <= radius - tile_size * 0.3:
+				var tile_color := gray_light if (i + j) % 2 == 0 else gray_dark
+				root.add_child(_box(Vector3(tile_size * 0.9, 0.05, tile_size * 0.9), Vector3(tx, 0.08, tz), tile_color))
 	return root
 
 
