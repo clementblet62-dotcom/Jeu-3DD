@@ -776,9 +776,19 @@ func _make_route_curve() -> Node3D:
 	var full := BUILD_CELL * 2.0
 	var radius := full / 2.0
 	var road_w := full
-	# Centre de l'arc au coin Nord-Ouest
 	var center := Vector3(-radius, 0, -radius)
-	# --- Chaussee : segments רבים pour une courbe lisse ---
+	# --- COUCHE 1 : motif de trottoir type 1 sur toute la case ---
+	var gray := Color(0.55, 0.55, 0.55)
+	var gray_light := Color(0.65, 0.65, 0.65)
+	var gray_dark := Color(0.45, 0.45, 0.45)
+	var tile_size := full / 3.0
+	for i in range(3):
+		for j in range(3):
+			var tx := -full / 2.0 + (float(i) + 0.5) * tile_size
+			var tz := -full / 2.0 + (float(j) + 0.5) * tile_size
+			var tile_color := gray_light if (i + j) % 2 == 0 else gray_dark
+			root.add_child(_box(Vector3(tile_size * 0.9, 0.05, tile_size * 0.9), Vector3(tx, 0.08, tz), tile_color))
+	# --- COUCHE 2 : bitume de la courbe (par-dessus le trottoir) ---
 	var segments := 32
 	for i in range(segments):
 		var t0 := float(i) / float(segments)
@@ -791,45 +801,19 @@ func _make_route_curve() -> Node3D:
 		var length := p0.distance_to(p1) * 1.4
 		var tangent := (p1 - p0).normalized()
 		var angle := atan2(tangent.x, tangent.z)
-		var seg := _box(Vector3(road_w, 0.1, length), Vector3(mid.x, 0.05, mid.z), Color(0.2, 0.22, 0.25))
+		var seg := _box(Vector3(road_w, 0.1, length), Vector3(mid.x, 0.12, mid.z), Color(0.2, 0.22, 0.25))
 		seg.rotation.y = angle
 		root.add_child(seg)
-	# --- Pointilles centraux ---
+	# --- COUCHE 3 : ligne blanche centrale ---
 	for i in range(0, segments, 4):
 		var t := (float(i) + 0.5) / float(segments)
 		var ang := deg_to_rad(t * 90.0)
 		var p := center + Vector3(cos(ang) * radius, 0, sin(ang) * radius)
 		var tangent := Vector3(-sin(ang), 0, cos(ang))
 		var dash_angle := atan2(tangent.x, tangent.z)
-		var dash := _box(Vector3(0.1, 0.025, 0.4), Vector3(p.x, 0.125, p.z), Color(0.95, 0.95, 0.95))
+		var dash := _box(Vector3(0.1, 0.025, 0.4), Vector3(p.x, 0.19, p.z), Color(0.95, 0.95, 0.95))
 		dash.rotation.y = dash_angle
 		root.add_child(dash)
-	# --- Pavés suivant la courbure, paralleles au bord exterieur de la route ---
-	# Zone non couverte : distance > radius + road_w/2 = 4.0 depuis le centre de l'arc
-	var gray := Color(0.55, 0.55, 0.55)
-	var gray_light := Color(0.65, 0.65, 0.65)
-	var gray_dark := Color(0.45, 0.45, 0.45)
-	var outer_r := radius + road_w / 2.0  # = 4.0
-	# Grille polaire : rings a des rayons croissants, pierres orientees tangent a l'arc
-	for ring in range(4):
-		var ring_r := outer_r + 0.25 + float(ring) * 0.45
-		# Nombre de pierres proportionnel au rayon pour un espacement constant
-		var num_stones := int(ring_r * 1.5)
-		for s in range(num_stones):
-			var ang := deg_to_rad((float(s) + 0.5) / float(num_stones) * 90.0)
-			var px := center.x + cos(ang) * ring_r
-			var pz := center.z + sin(ang) * ring_r
-			# Verifier que la pierre est dans la case 2x2
-			if px < -radius + 0.2 or px > radius - 0.2 or pz < -radius + 0.2 or pz > radius - 0.2:
-				continue
-			# Orientation : tangente a l'arc (paralelle au bord de la route)
-			var tangent := Vector3(-sin(ang), 0, cos(ang))
-			var stone_angle := atan2(tangent.x, tangent.z)
-			var stone_color := gray_light if (s + ring) % 2 == 0 else gray_dark
-			# Pierre en forme de coin pour suivre la courbure
-			var stone := _box(Vector3(0.3, 0.05, 0.45), Vector3(px, 0.08, pz), stone_color)
-			stone.rotation.y = stone_angle
-			root.add_child(stone)
 	return root
 
 
