@@ -90,6 +90,7 @@ var message_label: Label
 var notification_label: Label
 var selected_label: Label
 var message_timer := 0.0
+var clock_timer := 0.0
 var selected_timer := 0.0
 var notification_shown_count := -1
 var notification_hide_timer := 0.0
@@ -1107,7 +1108,9 @@ func _on_level_up() -> void:
 
 
 func _process(delta: float) -> void:
-	if clock_label != null:
+	clock_timer += delta
+	if clock_timer >= 1.0 and clock_label != null:
+		clock_timer = 0.0
 		var now := Time.get_datetime_dict_from_system()
 		clock_label.text = "%02d:%02d:%02d" % [now["hour"], now["minute"], now["second"]]
 	if press_active and not long_press_done and moving_ghost == null:
@@ -1158,7 +1161,11 @@ func _process(delta: float) -> void:
 	if growth_timer >= 2.0:
 		growth_timer = 0.0
 		_update_population()
-	_produce(delta)
+	_update_progress(delta)
+	produce_timer += delta
+	if produce_timer >= 0.5:
+		_produce(produce_timer)
+		produce_timer = 0.0
 	notification_timer += delta
 	if notification_timer >= 2.0:
 		notification_timer = 0.0
@@ -1183,6 +1190,16 @@ func _process(delta: float) -> void:
 		_clamp_pivot()
 
 
+func _update_progress(delta: float) -> void:
+	for cell in buildings:
+		var b: Dictionary = buildings[cell]
+		var def: Dictionary = DEFS[b["type"]]
+		var time: float = def["time"]
+		if time <= 0.0:
+			continue
+		b["progress"] += delta
+
+
 func _produce(delta: float) -> void:
 	var produced := false
 	for cell in buildings:
@@ -1193,7 +1210,6 @@ func _produce(delta: float) -> void:
 		var time: float = def["time"]
 		if time <= 0.0:
 			continue
-		b["progress"] += delta
 		while b["progress"] >= time:
 			b["progress"] -= time
 			var gain: int = int(def["income"]) * b["level"]
