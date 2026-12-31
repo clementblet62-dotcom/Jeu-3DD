@@ -1160,7 +1160,8 @@ func _process(delta: float) -> void:
 			long_press_done = true
 			_on_long_press(press_start)
 	_update_hover(delta)
-	_update_traffic(delta)	message_timer += delta
+	_update_traffic(delta)
+	message_timer += delta
 	if message_timer >= 4.0 and message_label != null and message_label.visible:
 		message_label.visible = false
 	selected_timer += delta
