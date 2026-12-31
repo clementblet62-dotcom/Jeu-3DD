@@ -2,6 +2,7 @@ extends Node3D
 
 const PAN_SPEED := 80.0
 const TAP_MAX_MOVE := 12.0
+const TOUCH_MOUSE_GUARD_MS := 250
 const BUILD_CELL := 2.0
 const MAP_CELLS := 125
 const MAX_LEVEL := 100
@@ -180,6 +181,7 @@ var cursor_check_timer := 0.0
 var progress_timer := 0.0
 var produce_timer := 0.0
 var last_input_touch := false
+var last_touch_msec := -1000
 var last_tap_time := 0.0
 var last_tap_cell := Vector2i(-1, -1)
 var notification_timer := 0.0
@@ -1457,7 +1459,20 @@ func _zoom(factor: float) -> void:
 	visibility_timer = 1.0
 
 
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		last_input_touch = true
+		last_touch_msec = Time.get_ticks_msec()
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		last_input_touch = true
+		last_touch_msec = Time.get_ticks_msec()
+	elif event is InputEventMouseButton or event is InputEventMouseMotion:
+		if last_input_touch and Time.get_ticks_msec() - last_touch_msec < TOUCH_MOUSE_GUARD_MS:
+			return
+		last_input_touch = false
 	if event is InputEventKey and event.pressed and event.keycode == KEY_R:
 		_rotate_build_item()
 	if event is InputEventKey and event.pressed and event.keycode == KEY_F11:
@@ -1467,10 +1482,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	if event is InputEventMouseButton or event is InputEventMouseMotion:
-		last_input_touch = false
 		_update_hand_cursor(event.position)
 	elif event is InputEventScreenTouch or event is InputEventScreenDrag:
-		last_input_touch = true
 		_update_hand_cursor(event.position)
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:

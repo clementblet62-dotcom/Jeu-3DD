@@ -195,6 +195,28 @@ Chaque commerce de proximité a son **design 3D unique** selon sa spécialité.
 - Rendu OpenGL Compatibility, compatible Android et Linux
 - Controles tactiles (multi-touch natif)
 
+## Jouer sur un Samsung S23 (Android)
+
+Le projet est configuré pour Android en **paysage**, avec le rendu **OpenGL Compatibility** et les commandes tactiles (un doigt pour déplacer ou tourner, deux doigts pour se déplacer et pincer pour zoomer). Le preset `Android` de `export_presets.cfg` cible l'architecture **ARM64** du S23.
+
+**Aucun APK n'est inclus dans ce dépôt.** Pour le créer, utilise un ordinateur Linux, Windows ou macOS avec :
+
+- Godot **4.2.2** ;
+- les modèles d'export Android de Godot 4.2.2 (`Modifier > Gérer les modèles d'export…`) ;
+- un JDK et le SDK Android requis par Godot pour l'export Android ;
+- une clé de débogage Godot, ou ta propre clé de signature pour une version Release.
+
+Ouvre ensuite `project.godot` dans Godot, va dans **Projet > Exporter…**, choisis le preset **Android**, puis exporte une version **Debug** ou **Release**. Tu peux aussi utiliser la ligne de commande depuis la racine du projet :
+
+```bash
+mkdir -p build
+godot --headless --path . --export-debug Android build/ma-ville-debug.apk
+```
+
+Transfère ensuite le fichier `ma-ville-debug.apk` vers le téléphone (USB ou Drive), autorise l'installation depuis la source utilisée, puis installe l'APK. Pour une version Release, configure ta propre clé de signature dans les options d'export Android et ne committe jamais de mot de passe ou de clé privée dans le dépôt.
+
+Les boutons de l'interface utilisent l'émulation souris tactile de Godot. Un court filtre empêche les événements souris générés par un toucher d'être exécutés une seconde fois dans la carte 3D. Le comportement tactile reste à vérifier sur le téléphone après installation.
+
 ## Ouvrir le projet
 
 1. Installer [Godot 4](https://godotengine.org/download)
