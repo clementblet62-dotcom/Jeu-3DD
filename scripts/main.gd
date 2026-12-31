@@ -606,7 +606,7 @@ func _update_hover(delta: float) -> void:
 				hover_panel.visible = false
 				return
 			var b: Dictionary = buildings[hover_cell]
-			if _is_road_type(b["type"]):
+			if _is_road_type(b["type"]) or b["type"] == "trottoir" or b["type"] == "trottoir_2":
 				hover_panel.visible = false
 				return
 			hover_label.text = building_display_name(b["type"], int(b["level"]))
