@@ -180,23 +180,37 @@ var traffic_timer := 0.0
 
 
 func _ready() -> void:
+	print("DEBUG: _ready() start")
 	rng.randomize()
+	print("DEBUG: rng ok")
 	_add_housing_defs()
+	print("DEBUG: housing defs ok")
 	_add_commodite_defs()
+	print("DEBUG: commodite defs ok")
 	_setup_sizes()
+	print("DEBUG: sizes ok")
 	_filter_defs()
+	print("DEBUG: filter defs ok")
 	_setup_environment()
+	print("DEBUG: environment ok")
 	_setup_light()
+	print("DEBUG: light ok")
 	_setup_camera()
+	print("DEBUG: camera ok")
 	island = preload("res://scripts/island.gd").new()
 	add_child(island)
+	print("DEBUG: island ok")
 	_setup_ui()
+	print("DEBUG: ui ok")
 	_select_tool("explorer")
 	_setup_objectives()
 	_update_stats()
 	_update_camera()
+	print("DEBUG: before load_game")
 	load_game()
+	print("DEBUG: after load_game")
 	_update_objective_label()
+	print("DEBUG: _ready() done")
 
 
 func _setup_environment() -> void:
@@ -1251,6 +1265,8 @@ func _collect_building(cell: Vector2i) -> void:
 
 
 func _ground_forward() -> Vector3:
+	if camera == null:
+		return Vector3.FORWARD
 	var fwd := -camera.global_transform.basis.z
 	fwd.y = 0
 	return fwd.normalized()
@@ -2547,6 +2563,8 @@ func _notification(what: int) -> void:
 
 
 func save_game() -> void:
+	if pivot == null:
+		return
 	var data := {
 		"argent": argent,
 		"population": population,
@@ -2712,6 +2730,8 @@ func _check_objectives() -> void:
 
 
 func _update_objective_label() -> void:
+	if obj_label == null:
+		return
 	for obj in objectives:
 		if not obj["done"]:
 			obj_label.text = "Objectif : %s (%d/%d)" % [obj["text"], _objective_progress(obj), int(obj["target"])]
