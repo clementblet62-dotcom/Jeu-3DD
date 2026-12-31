@@ -792,23 +792,17 @@ func _make_route_curve() -> Node3D:
 					var tz := oz - BUILD_CELL / 2.0 + (float(j) + 0.5) * tile_size
 					var tile_color := gray_light if (i + j) % 2 == 0 else gray_dark
 					root.add_child(_box(Vector3(tile_size * 0.9, 0.05, tile_size * 0.9), Vector3(tx, 0.08, tz), tile_color))
-	# --- COUCHE 2 : bitume de la courbe (par-dessus le trottoir) ---
-	var segments := 32
-	for i in range(segments):
-		var t0 := float(i) / float(segments)
-		var t1 := float(i + 1) / float(segments)
-		var ang0 := deg_to_rad(t0 * 90.0)
-		var ang1 := deg_to_rad(t1 * 90.0)
-		var p0 := center + Vector3(cos(ang0) * radius, 0, sin(ang0) * radius)
-		var p1 := center + Vector3(cos(ang1) * radius, 0, sin(ang1) * radius)
-		var mid := (p0 + p1) * 0.5
-		var length := p0.distance_to(p1) * 1.4
-		var tangent := (p1 - p0).normalized()
-		var angle := atan2(tangent.x, tangent.z)
-		var seg := _box(Vector3(road_w, 0.1, length), Vector3(mid.x, 0.12, mid.z), Color(0.2, 0.22, 0.25))
-		seg.rotation.y = angle
-		root.add_child(seg)
+	# --- COUCHE 2 : bitume continu via ArrayMesh (surface uniforme) ---
+	var road_mesh := _make_curve_road_mesh(center, radius, road_w)
+	var road_mi := MeshInstance3D.new()
+	road_mi.mesh = road_mesh
+	var road_mat := StandardMaterial3D.new()
+	road_mat.albedo_color = Color(0.2, 0.22, 0.25)
+	road_mi.material_override = road_mat
+	road_mi.position = Vector3(0, 0.12, 0)
+	root.add_child(road_mi)
 	# --- COUCHE 3 : ligne blanche centrale ---
+	var segments := 32
 	for i in range(0, segments, 4):
 		var t := (float(i) + 0.5) / float(segments)
 		var ang := deg_to_rad(t * 90.0)
@@ -819,6 +813,31 @@ func _make_route_curve() -> Node3D:
 		dash.rotation.y = dash_angle
 		root.add_child(dash)
 	return root
+
+
+func _make_curve_road_mesh(center: Vector3, radius: float, road_w: float) -> ArrayMesh:
+	# Surface : quart de disque de rayon (radius + road_w/2) centre en `center`
+	# On genere un triangle fan depuis le centre
+	var outer_r := radius + road_w / 2.0
+	var segments := 48
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var center_v := Vector3(0, 0, 0)
+	# Centre du fan (a la position relative au centre de l'arc)
+	# On place le mesh en coordonnees locales, centre sur (0,0,0)
+	# Le centre de l'arc est a (-radius, 0, -radius) dans le repere local
+	var arc_center_local := Vector3(-radius, 0, -radius)
+	for i in range(segments):
+		var a0 := deg_to_rad(float(i) / float(segments) * 90.0)
+		var a1 := deg_to_rad(float(i + 1) / float(segments) * 90.0)
+		var p0 := arc_center_local + Vector3(cos(a0) * outer_r, 0, sin(a0) * outer_r)
+		var p1 := arc_center_local + Vector3(cos(a1) * outer_r, 0, sin(a1) * outer_r)
+		# Triangle : centre, p0, p1
+		st.add_vertex(arc_center_local)
+		st.add_vertex(p0)
+		st.add_vertex(p1)
+	st.generate_normals()
+	return st.commit()
 
 
 func _make_route_intersection() -> Node3D:
