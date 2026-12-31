@@ -612,7 +612,7 @@ func _update_hand_cursor(screen_pos: Vector2) -> void:
 	if cursor_check_timer < 0.1:
 		return
 	cursor_check_timer = 0.0
-	var cell = _building_at_screen(screen_pos, 120.0)
+	var cell = _building_at_screen(screen_pos, 120.0, false)
 	if cell == null:
 		cell = Vector2i(-1, -1)
 	if cell != hover_cell:
@@ -2940,24 +2940,94 @@ func _update_objective_label() -> void:
 	obj_label.text = "Tous les objectifs sont termines ! Bravo !"
 
 
-func _building_at_screen(screen_pos: Vector2, radius: float = 80.0) -> Variant:
-	var best := radius
+func _building_at_screen(screen_pos: Vector2, _radius: float = 80.0, check_terrain: bool = true) -> Variant:
+	if camera == null:
+		return null
+	var ray_origin := camera.project_ray_origin(screen_pos)
+	var ray_direction := camera.project_ray_normal(screen_pos).normalized()
+	var terrain_distance := INF
+	if check_terrain and island != null:
+		var terrain_hit = island.screen_to_terrain(screen_pos, camera)
+		if terrain_hit != null:
+			terrain_distance = ray_origin.distance_to(terrain_hit)
+	var best_distance := INF
 	var result = null
-	var cam_pos := camera.global_position
 	for cell in buildings:
 		var b: Dictionary = buildings[cell]
-		var center: Vector3 = b["node"].global_position
-		# Early-out : batiment trop loin de la camera
-		if center.distance_squared_to(cam_pos) > 40000.0:
+		var hit_distance := _pick_building_distance(b, ray_origin, ray_direction)
+		if hit_distance < 0.0 or hit_distance > terrain_distance + 0.05:
 			continue
-		center += Vector3(0, 1.2 * b["node"].scale.y, 0)
-		if camera.is_position_behind(center):
-			continue
-		var d := camera.unproject_position(center).distance_to(screen_pos)
-		if d < best:
-			best = d
+		if hit_distance < best_distance:
+			best_distance = hit_distance
 			result = cell
 	return result
+
+
+func _pick_building_distance(b: Dictionary, ray_origin: Vector3, ray_direction: Vector3) -> float:
+	var node: Node3D = b["node"]
+	if node == null or not is_instance_valid(node) or not node.visible:
+		return -1.0
+	if node.has_meta("pick_aabb"):
+		var box: AABB = node.get_meta("pick_aabb")
+		var inverse := node.global_transform.affine_inverse()
+		var local_origin := inverse * ray_origin
+		var local_direction := inverse.basis * ray_direction
+		var distance := _ray_aabb_distance(local_origin, local_direction, box)
+		if distance < 0.0:
+			return -1.0
+		var world_hit := node.global_transform * (local_origin + local_direction * distance)
+		return ray_origin.distance_to(world_hit)
+	return _ray_aabb_distance(ray_origin, ray_direction, _fallback_building_aabb(b))
+
+
+func _fallback_building_aabb(b: Dictionary) -> AABB:
+	var node: Node3D = b["node"]
+	var kind: String = b["type"]
+	if not DEFS.has(kind):
+		return AABB(node.global_position - Vector3.ONE, Vector3(2, 2, 2))
+	var def: Dictionary = DEFS[kind]
+	var dimensions := _rotated_sizes(def, int(b.get("rotation", 0)))
+	var width := float(dimensions.x) * BUILD_CELL
+	var depth := float(dimensions.y) * BUILD_CELL
+	if kind == "chemin" or kind == "trottoir" or kind == "trottoir_2":
+		width = minf(width, BUILD_CELL)
+		depth = minf(depth, BUILD_CELL)
+	var height := 0.6
+	if not _is_road_type(kind) and kind != "trottoir" and kind != "trottoir_2":
+		height = maxf(2.0, _coin_height(kind, int(b.get("level", 1))) * absf(node.scale.y) + 1.0)
+	var center: Vector3 = node.global_position
+	return AABB(
+		Vector3(center.x - width / 2.0, center.y - 0.1, center.z - depth / 2.0),
+		Vector3(width, height + 0.1, depth)
+	)
+
+
+func _ray_aabb_distance(origin: Vector3, direction: Vector3, box: AABB) -> float:
+	var t_min := 0.0
+	var t_max := 1000000.0
+	var box_max := box.position + box.size
+	for axis in range(3):
+		var origin_axis := origin[axis]
+		var direction_axis := direction[axis]
+		var lower := box.position[axis]
+		var upper := box_max[axis]
+		if absf(direction_axis) < 0.000001:
+			if origin_axis < lower or origin_axis > upper:
+				return -1.0
+			continue
+		var t1 := (lower - origin_axis) / direction_axis
+		var t2 := (upper - origin_axis) / direction_axis
+		if t1 > t2:
+			var temporary := t1
+			t1 = t2
+			t2 = temporary
+		t_min = maxf(t_min, t1)
+		t_max = minf(t_max, t2)
+		if t_min > t_max:
+			return -1.0
+	if t_max < 0.0:
+		return -1.0
+	return maxf(t_min, 0.0)
 
 
 func _sell_at_screen(screen_pos: Vector2) -> void:

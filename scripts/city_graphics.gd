@@ -8,31 +8,33 @@ const STONE_THICKNESS := 0.015
 
 static var _material_cache: Dictionary = {}
 static var _mesh_cache: Dictionary = {}
+static var _pick_aabb_cache: Dictionary = {}
 
 
 func make_building(kind: String, def: Dictionary, building_level: int = 1, dims: Dictionary = {}) -> Node3D:
 	var cat: String = def["cat"]
+	var pick_key := "%s:%d:%s" % [kind, building_level, str(dims)]
 	if kind == "petite_maison_classique":
-		return _batch_static_model(make_petite_maison_classique(building_level), kind)
+		return _batch_static_model(make_petite_maison_classique(building_level), kind, pick_key)
 	if cat == "habitation":
-		return _batch_static_model(make_housing(def, building_level, dims), kind)
+		return _batch_static_model(make_housing(def, building_level, dims), kind, pick_key)
 	if cat == "commodites":
-		return _batch_static_model(make_commodite(def), kind)
+		return _batch_static_model(make_commodite(def), kind, pick_key)
 	if kind == "route":
-		return _batch_static_model(make_route(), kind)
+		return _batch_static_model(make_route(), kind, pick_key)
 	if kind == "chemin":
-		return _batch_static_model(make_route_shape("straight", "chemin"), kind)
+		return _batch_static_model(make_route_shape("straight", "chemin"), kind, pick_key)
 	if kind == "trottoir":
-		return _batch_static_model(make_trottoir(), kind)
+		return _batch_static_model(make_trottoir(), kind, pick_key)
 	if kind == "trottoir_2":
-		return _batch_static_model(make_trottoir_2(), kind)
+		return _batch_static_model(make_trottoir_2(), kind, pick_key)
 	if kind == "parc":
-		return _batch_static_model(make_park_service(), kind)
+		return _batch_static_model(make_park_service(), kind, pick_key)
 	if cat == "proximite":
-		return _batch_static_model(make_shop(kind), kind)
+		return _batch_static_model(make_shop(kind), kind, pick_key)
 	if kind == "mairie":
-		return _batch_static_model(make_mairie(building_level), kind)
-	return _batch_static_model(make_structure(kind, def), kind)
+		return _batch_static_model(make_mairie(building_level), kind, pick_key)
+	return _batch_static_model(make_structure(kind, def), kind, pick_key)
 
 
 func make_petite_maison_classique(building_level: int = 1) -> Node3D:
@@ -368,11 +370,70 @@ func _multi_mesh(transforms: Array, color: Color) -> MultiMeshInstance3D:
 	return node
 
 
-func _batch_static_model(model: Node3D, kind: String) -> Node3D:
+func _batch_static_model(model: Node3D, kind: String, pick_key: String = "") -> Node3D:
+	if not model.has_meta("pick_aabb"):
+		if pick_key != "" and _pick_aabb_cache.has(pick_key):
+			model.set_meta("pick_aabb", _pick_aabb_cache[pick_key])
+		else:
+			var box := _calculate_pick_aabb(model)
+			model.set_meta("pick_aabb", box)
+			if pick_key != "":
+				_pick_aabb_cache[pick_key] = box
 	if kind == "route" or kind == "chemin" or kind == "trottoir" or kind == "trottoir_2":
 		return model
 	_batch_static_meshes(model)
 	return model
+
+
+func _calculate_pick_aabb(model: Node3D) -> AABB:
+	var bounds := {
+		"min": Vector3(1e20, 1e20, 1e20),
+		"max": Vector3(-1e20, -1e20, -1e20)
+	}
+	for child in model.get_children():
+		_collect_pick_aabb(child, Transform3D.IDENTITY, bounds)
+	var min_point: Vector3 = bounds["min"]
+	var max_point: Vector3 = bounds["max"]
+	if min_point.x > max_point.x:
+		return AABB(Vector3(-1.0, 0.0, -1.0), Vector3(2.0, 2.0, 2.0))
+	min_point -= Vector3(0.12, 0.05, 0.12)
+	max_point += Vector3(0.12, 0.12, 0.12)
+	return AABB(min_point, max_point - min_point)
+
+
+func _with_pick_aabb(model: Node3D) -> Node3D:
+	model.set_meta("pick_aabb", _calculate_pick_aabb(model))
+	return model
+
+
+func _collect_pick_aabb(node: Node, parent_transform: Transform3D, bounds: Dictionary) -> void:
+	if node is Node3D and not node.visible:
+		return
+	var local_transform := Transform3D.IDENTITY
+	if node is Node3D:
+		local_transform = node.transform
+	var transform := parent_transform * local_transform
+	if node is MeshInstance3D and node.mesh != null:
+		_include_pick_box(node.mesh.get_aabb(), transform, bounds)
+	elif node is MultiMeshInstance3D and node.multimesh != null and node.multimesh.mesh != null:
+		var mesh_box: AABB = node.multimesh.mesh.get_aabb()
+		for i in range(node.multimesh.instance_count):
+			_include_pick_box(mesh_box, transform * node.multimesh.get_instance_transform(i), bounds)
+	for child in node.get_children():
+		_collect_pick_aabb(child, transform, bounds)
+
+
+func _include_pick_box(box: AABB, transform: Transform3D, bounds: Dictionary) -> void:
+	var box_min: Vector3 = box.position
+	var box_max: Vector3 = box.position + box.size
+	for x in [box_min.x, box_max.x]:
+		for y in [box_min.y, box_max.y]:
+			for z in [box_min.z, box_max.z]:
+				var point := transform * Vector3(x, y, z)
+				var current_min: Vector3 = bounds["min"]
+				var current_max: Vector3 = bounds["max"]
+				bounds["min"] = Vector3(minf(current_min.x, point.x), minf(current_min.y, point.y), minf(current_min.z, point.z))
+				bounds["max"] = Vector3(maxf(current_max.x, point.x), maxf(current_max.y, point.y), maxf(current_max.z, point.z))
 
 
 func _batch_static_meshes(root: Node3D) -> void:
@@ -954,18 +1015,18 @@ func make_route_shape(shape: String, kind: String = "route") -> Node3D:
 	if kind == "chemin":
 		match shape:
 			"curve":
-				return _make_chemin_curve()
+				return _with_pick_aabb(_make_chemin_curve())
 			"intersection":
-				return _make_chemin_intersection()
+				return _with_pick_aabb(_make_chemin_intersection())
 			_:
-				return _make_chemin_straight()
+				return _with_pick_aabb(_make_chemin_straight())
 	match shape:
 		"curve":
-			return _make_route_curve()
+			return _with_pick_aabb(_make_route_curve())
 		"intersection":
-			return _make_route_intersection()
+			return _with_pick_aabb(_make_route_intersection())
 		_:
-			return _make_route_straight()
+			return _with_pick_aabb(_make_route_straight())
 
 
 func _make_chemin_straight() -> Node3D:
