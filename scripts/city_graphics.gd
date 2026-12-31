@@ -128,36 +128,40 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 	# Ombre douce sur le cote du batiment
 	root.add_child(_box(Vector3(0.05, body_h * 0.9, body_d * 0.9), Vector3(body_w / 2.0 + 0.01, body_h / 2.0 + 0.08, body_z), wall_shadow))
 
-	# Toit a deux pans (gable) : deux plans inclines qui se rejoignent a la faire
-	# Le toit deborde des murs pour l'ecoulement de l'eau
+	# Toit a deux pans : 5 bandes de tuiles par cote, inclinees depuis la faire
 	var roof_y := body_h + 0.08
 	var roof_overhang := 0.2
 	var roof_w := body_w + roof_overhang * 2.0
 	var roof_d := body_d + roof_overhang * 2.0
 	var ridge_height := 0.35
-	var eave_height := 0.05
 	var slope_angle := atan2(ridge_height, roof_w / 2.0)
-
-	# Pans de toit : gauche et droit, inclus vers la faire
 	var slope_len := sqrt(pow(roof_w / 2.0, 2.0) + pow(ridge_height, 2.0))
+
+	var num_bands := 5
+	var band_len := slope_len / float(num_bands)
+
 	for side: float in [-1.0, 1.0]:
-		# Plan incline du pan
-		var slope := _box(Vector3(slope_len, 0.06, roof_d), Vector3(side * roof_w / 4.0, roof_y + ridge_height / 2.0, body_z), roof)
-		slope.rotation.z = deg_to_rad(-side * rad_to_deg(slope_angle))
-		root.add_child(slope)
-		# Tuiles individuelles sur le pan
-		var tile_cols := 6
-		var tile_rows := 4
-		for r in range(tile_rows):
-			for c in range(tile_cols):
-				var t := (float(r) + 0.5) / float(tile_rows)
-				var tx := side * (roof_w / 2.0) * (1.0 - t) + side * 0.05
-				var ty := roof_y + ridge_height * (1.0 - t) + 0.04
-				var tz := body_z - roof_d / 2.0 + (float(c) + 0.5) * roof_d / float(tile_cols)
-				var tc := roof if (r + c) % 2 == 0 else roof_dark
-				var tile := _box(Vector3(slope_len / float(tile_rows) * 0.85, 0.03, roof_d / float(tile_cols) * 0.9), Vector3(tx, ty, tz), tc)
-				tile.rotation.z = deg_to_rad(-side * rad_to_deg(slope_angle))
-				root.add_child(tile)
+		for band in range(num_bands):
+			var t_mid := (float(band) + 0.5) / float(num_bands)
+			var band_x := side * (roof_w / 2.0) * t_mid
+			var band_y := roof_y + ridge_height * (1.0 - t_mid)
+			var band_color := roof if band % 2 == 0 else roof_dark
+			# Derniere bande (5eme) : depasse legerement du mur
+			var band_w := band_len * 0.95
+			if band == num_bands - 1:
+				band_w = band_len * 1.1
+			var b := _box(Vector3(band_w, 0.04, roof_d), Vector3(band_x, band_y + 0.02, body_z), band_color)
+			b.rotation.z = -side * slope_angle
+			root.add_child(b)
+			# Lignes de tuiles sur la bande
+			for tl in range(3):
+				var tl_t := (float(band) + (float(tl) + 0.5) / 3.0) / float(num_bands)
+				var tl_x := side * (roof_w / 2.0) * tl_t
+				var tl_y := roof_y + ridge_height * (1.0 - tl_t) + 0.045
+				var lc := roof_dark if band % 2 == 0 else roof
+				var line := _box(Vector3(band_len / 3.0 * 0.85, 0.02, roof_d * 0.98), Vector3(tl_x, tl_y, body_z), lc)
+				line.rotation.z = -side * slope_angle
+				root.add_child(line)
 
 	# Faire (ligne de faîtage) : barre au sommet
 	root.add_child(_box(Vector3(0.12, 0.08, roof_d + 0.1), Vector3(0, roof_y + ridge_height + 0.04, body_z), roof_dark))
