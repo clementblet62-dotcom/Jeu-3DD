@@ -721,46 +721,57 @@ func _make_chemin_intersection() -> Node3D:
 
 func _make_route_straight() -> Node3D:
 	var root := Node3D.new()
-	root.add_child(_box(Vector3(BUILD_CELL, 0.1, BUILD_CELL), Vector3(0, 0.05, 0), Color(0.2, 0.22, 0.25)))
-	root.add_child(_box(Vector3(BUILD_CELL, 0.04, 0.16), Vector3(0, 0.12, -0.92), Color(0.65, 0.67, 0.65)))
-	root.add_child(_box(Vector3(BUILD_CELL, 0.04, 0.16), Vector3(0, 0.12, 0.92), Color(0.65, 0.67, 0.65)))
-	for x in [-0.6, 0.0, 0.6]:
-		root.add_child(_box(Vector3(0.28, 0.025, 0.08), Vector3(x, 0.125, 0), Color(0.95, 0.95, 0.95)))
+	var road_w := 1.2
+	var side_w := (BUILD_CELL - road_w) / 2.0
+	# Trottoirs sur les cotes
+	root.add_child(_box(Vector3(side_w, 0.12, BUILD_CELL), Vector3(-(road_w / 2.0 + side_w / 2.0), 0.06, 0), Color(0.65, 0.67, 0.65)))
+	root.add_child(_box(Vector3(side_w, 0.12, BUILD_CELL), Vector3(road_w / 2.0 + side_w / 2.0, 0.06, 0), Color(0.65, 0.67, 0.65)))
+	# Chaussee
+	root.add_child(_box(Vector3(road_w, 0.1, BUILD_CELL), Vector3(0, 0.05, 0), Color(0.2, 0.22, 0.25)))
+	# Ligne centrale discontinue
+	for z in [-0.6, 0.0, 0.6]:
+		root.add_child(_box(Vector3(0.08, 0.025, 0.28), Vector3(0, 0.125, z), Color(0.95, 0.95, 0.95)))
 	return root
 
 
 func _make_route_curve() -> Node3D:
 	var root := Node3D.new()
+	var road_w := 1.2
+	var side_w := (BUILD_CELL - road_w) / 2.0
 	for i in range(12):
 		var a0 := deg_to_rad(-90.0 - float(i) * 7.5)
 		var a1 := deg_to_rad(-90.0 - float(i + 1) * 7.5)
 		var p0 := Vector3(1.0 + cos(a0), 0, 1.0 + sin(a0))
 		var p1 := Vector3(1.0 + cos(a1), 0, 1.0 + sin(a1))
-		_route_segment(root, p0, p1, 1.8, 0.08, 0.05, Color(0.65, 0.67, 0.65))
-		_route_segment(root, p0, p1, 1.6, 0.1, 0.11, Color(0.2, 0.22, 0.25))
+		_route_segment(root, p0, p1, road_w + 0.4, 0.08, 0.05, Color(0.65, 0.67, 0.65))
+		_route_segment(root, p0, p1, road_w, 0.1, 0.11, Color(0.2, 0.22, 0.25))
 		if i % 2 == 0:
 			_route_segment(root, p0, p1, 0.06, 0.025, 0.17, Color(0.95, 0.95, 0.95))
-	root.add_child(_box(Vector3(0.35, 0.1, 2.0), Vector3(0.825, 0.11, 0), Color(0.2, 0.22, 0.25)))
-	root.add_child(_box(Vector3(0.35, 0.04, 0.16), Vector3(0.825, 0.12, -0.92), Color(0.65, 0.67, 0.65)))
-	root.add_child(_box(Vector3(0.35, 0.04, 0.16), Vector3(0.825, 0.12, 0.92), Color(0.65, 0.67, 0.65)))
-	root.add_child(_box(Vector3(0.35, 0.025, 0.08), Vector3(0.825, 0.125, 0), Color(0.95, 0.95, 0.95)))
-	root.add_child(_box(Vector3(2.0, 0.1, 0.35), Vector3(0, 0.11, 0.825), Color(0.2, 0.22, 0.25)))
-	root.add_child(_box(Vector3(0.16, 0.04, 0.35), Vector3(-0.92, 0.12, 0.825), Color(0.65, 0.67, 0.65)))
-	root.add_child(_box(Vector3(0.16, 0.04, 0.35), Vector3(0.92, 0.12, 0.825), Color(0.65, 0.67, 0.65)))
-	root.add_child(_box(Vector3(0.08, 0.025, 0.35), Vector3(0, 0.125, 0.825), Color(0.95, 0.95, 0.95)))
+	# Connexions droites aux bords de la case
+	root.add_child(_box(Vector3(side_w, 0.12, BUILD_CELL), Vector3(-(road_w / 2.0 + side_w / 2.0), 0.06, 0), Color(0.65, 0.67, 0.65)))
+	root.add_child(_box(Vector3(road_w, 0.1, BUILD_CELL / 2.0), Vector3(0, 0.05, -BUILD_CELL / 4.0), Color(0.2, 0.22, 0.25)))
+	root.add_child(_box(Vector3(BUILD_CELL / 2.0, 0.1, road_w), Vector3(BUILD_CELL / 4.0, 0.05, 0), Color(0.2, 0.22, 0.25)))
+	root.add_child(_box(Vector3(side_w, 0.12, BUILD_CELL / 2.0), Vector3(road_w / 2.0 + side_w / 2.0, 0.06, -BUILD_CELL / 4.0), Color(0.65, 0.67, 0.65)))
+	root.add_child(_box(Vector3(BUILD_CELL / 2.0, 0.12, side_w), Vector3(BUILD_CELL / 4.0, 0.06, road_w / 2.0 + side_w / 2.0), Color(0.65, 0.67, 0.65)))
 	return root
 
 
 func _make_route_intersection() -> Node3D:
 	var root := Node3D.new()
-	root.add_child(_box(Vector3(BUILD_CELL, 0.1, BUILD_CELL), Vector3(0, 0.05, 0), Color(0.2, 0.22, 0.25)))
-	for x in [-0.82, 0.82]:
-		for z in [-0.82, 0.82]:
-			root.add_child(_box(Vector3(0.32, 0.04, 0.32), Vector3(x, 0.12, z), Color(0.65, 0.67, 0.65)))
-	for x in [-0.6, 0.0, 0.6]:
-		root.add_child(_box(Vector3(0.28, 0.025, 0.08), Vector3(x, 0.125, 0), Color(0.95, 0.95, 0.95)))
+	var road_w := 1.2
+	var side_w := (BUILD_CELL - road_w) / 2.0
+	# Chaussee croisee
+	root.add_child(_box(Vector3(road_w, 0.1, BUILD_CELL), Vector3(0, 0.05, 0), Color(0.2, 0.22, 0.25)))
+	root.add_child(_box(Vector3(BUILD_CELL, 0.1, road_w), Vector3(0, 0.05, 0), Color(0.2, 0.22, 0.25)))
+	# Trottoirs aux coins
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			root.add_child(_box(Vector3(side_w, 0.12, side_w), Vector3(sx * (road_w / 2.0 + side_w / 2.0), 0.06, sz * (road_w / 2.0 + side_w / 2.0)), Color(0.65, 0.67, 0.65)))
+	# Lignes centrales
 	for z in [-0.6, 0.0, 0.6]:
 		root.add_child(_box(Vector3(0.08, 0.025, 0.28), Vector3(0, 0.125, z), Color(0.95, 0.95, 0.95)))
+	for x in [-0.6, 0.0, 0.6]:
+		root.add_child(_box(Vector3(0.28, 0.025, 0.08), Vector3(x, 0.125, 0), Color(0.95, 0.95, 0.95)))
 	return root
 
 
