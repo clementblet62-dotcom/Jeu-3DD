@@ -94,7 +94,7 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 	# Fenêtres légèrement plus hautes avec cadres blancs
 	var win_y := 0.6 + 0.08
 	var win_x := facade_w * 0.32
-	for side in [-1.0, 1.0]:
+	for side: float in [-1.0, 1.0]:
 		var wx: float = side * win_x
 		root.add_child(_box(Vector3(0.42, 0.5, 0.14), Vector3(wx, win_y, facade_z + 0.01), window_frame))
 		root.add_child(_box(Vector3(0.32, 0.4, 0.16), Vector3(wx, win_y, facade_z + 0.02), window))
@@ -140,7 +140,7 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 
 	# Pans de toit : gauche et droit, inclus vers la faire
 	var slope_len := sqrt(pow(roof_w / 2.0, 2.0) + pow(ridge_height, 2.0))
-	for side in [-1.0, 1.0]:
+	for side: float in [-1.0, 1.0]:
 		# Plan incline du pan
 		var slope := _box(Vector3(slope_len, 0.06, roof_d), Vector3(side * roof_w / 4.0, roof_y + ridge_height / 2.0, body_z), roof)
 		slope.rotation.z = deg_to_rad(-side * rad_to_deg(slope_angle))
@@ -163,7 +163,7 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 	root.add_child(_box(Vector3(0.12, 0.08, roof_d + 0.1), Vector3(0, roof_y + ridge_height + 0.04, body_z), roof_dark))
 
 	# Planche de rive (fascia) sur les cotes pour la finition
-	for side in [-1.0, 1.0]:
+	for side: float in [-1.0, 1.0]:
 		root.add_child(_box(Vector3(0.06, 0.12, roof_d), Vector3(side * roof_w / 2.0, roof_y + 0.06, body_z), roof_dark))
 
 	# Cheminee posee sur le pan droit du toit
@@ -193,7 +193,7 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 		var extra_y := body_h + 0.15 + extra_h / 2.0
 		root.add_child(_box(Vector3(extra_w, extra_h, extra_d), Vector3(0, extra_y, body_z), wall))
 		# Fenetres a l'etage avec cadres
-		for side in [-1.0, 1.0]:
+		for side: float in [-1.0, 1.0]:
 			var wx2: float = side * extra_w * 0.25
 			root.add_child(_box(Vector3(0.35, 0.35, 0.14), Vector3(wx2, extra_y, body_z + extra_d / 2.0 + 0.01), window_frame))
 			root.add_child(_box(Vector3(0.26, 0.26, 0.16), Vector3(wx2, extra_y, body_z + extra_d / 2.0 + 0.02), window))
@@ -443,7 +443,7 @@ func _add_section(root: Node3D, section: Dictionary, palette: Dictionary, add_do
 				if add_door and f == 0 and face == 1 and absf(wx) < 0.25:
 					continue
 				_append_window(frames, glass, Vector3(wx, wy, face_f * (depth / 2.0 + 0.03)), Vector2(window_w, window_h), "z", face_f)
-		for side in [-1, 1]:
+		for side: int in [-1, 1]:
 			var side_f := float(side)
 			for i in range(side_columns):
 				var wz := (float(i) - float(side_columns - 1) * 0.5) * (depth / float(side_columns + 1))
