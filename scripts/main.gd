@@ -167,6 +167,8 @@ var hover_label: Label
 var hover_cell := Vector2i(-1, -1)
 var hover_position := Vector2.ZERO
 var hover_timer := 0.0
+var cursor_check_timer := 0.0
+var produce_timer := 0.0
 var last_input_touch := false
 var last_tap_time := 0.0
 var last_tap_cell := Vector2i(-1, -1)
@@ -570,6 +572,11 @@ func _update_hand_cursor(screen_pos: Vector2) -> void:
 		if hover_panel != null:
 			hover_panel.visible = false
 		return
+	# Throttle la detection de batiment : max 10 fois/seconde
+	cursor_check_timer += get_process_delta_time()
+	if cursor_check_timer < 0.1:
+		return
+	cursor_check_timer = 0.0
 	var cell = _building_at_screen(screen_pos, 120.0)
 	if cell == null:
 		cell = Vector2i(-1, -1)
@@ -1132,7 +1139,10 @@ func _process(delta: float) -> void:
 	if growth_timer >= 2.0:
 		growth_timer = 0.0
 		_update_population()
-	_produce(delta)
+	produce_timer += delta
+	if produce_timer >= 0.5:
+		_produce(produce_timer)
+		produce_timer = 0.0
 	notification_timer += delta
 	if notification_timer >= 2.0:
 		notification_timer = 0.0
@@ -1675,7 +1685,7 @@ func _find_connected_roads(start_cell: Vector2i) -> Dictionary:
 
 
 func _spawn_traffic_agent() -> void:
-	if traffic_agents.size() >= 20:
+	if traffic_agents.size() >= 10:
 		return
 	var is_car := rng.randf() < 0.4
 	if is_car:
@@ -1802,7 +1812,7 @@ func _traffic_position(from_cell: Vector2i, to_cell: Vector2i, t: float) -> Vect
 
 func _update_traffic(delta: float) -> void:
 	traffic_timer += delta
-	if traffic_timer >= 3.0:
+	if traffic_timer >= 5.0:
 		traffic_timer = 0.0
 		_spawn_traffic_agent()
 	var to_remove: Array = []
@@ -2761,7 +2771,7 @@ func _update_objective_label() -> void:
 	obj_label.text = "Tous les objectifs sont termines ! Bravo !"
 
 
-func _building_at_screen(screen_pos: Vector2, radius: float = 50.0) -> Variant:
+func _building_at_screen(screen_pos: Vector2, radius: float = 80.0) -> Variant:
 	var best := radius
 	var result = null
 	for cell in buildings:
