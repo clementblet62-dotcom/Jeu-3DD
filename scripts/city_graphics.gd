@@ -132,19 +132,18 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 	# Corps de la maison avec coins adoucis (légèrement plus petit que la facade)
 	var body_z := facade_z - 0.08 - body_d / 2.0
 	root.add_child(_box(Vector3(body_w, body_h, body_d), Vector3(0, body_h / 2.0 + 0.08, body_z), wall))
-	# Fenetre a l'arriere de la maison (cote gauche, a 2/3 de la largeur)
 	var back_z := body_z - body_d / 2.0 - 0.01
-	var back_win_x := -body_w / 3.0
+	var back_win_x := -body_w * 0.25
+	var back_door_x := body_w * 0.25
 	root.add_child(_box(Vector3(0.42, 0.5, 0.14), Vector3(back_win_x, win_y, back_z), window_frame))
 	root.add_child(_box(Vector3(0.32, 0.4, 0.16), Vector3(back_win_x, win_y, back_z - 0.01), window))
 	root.add_child(_box(Vector3(0.02, 0.4, 0.17), Vector3(back_win_x, win_y, back_z - 0.02), window_frame))
 	root.add_child(_box(Vector3(0.32, 0.02, 0.17), Vector3(back_win_x, win_y, back_z - 0.02), window_frame))
-	# Porte sur le cote droit de la maison
-	var side_door_x := body_w / 2.0 + 0.01
-	var side_door_z := body_z
-	root.add_child(_box(Vector3(0.14, door_h * 0.85, door_w), Vector3(side_door_x, door_h * 0.425 + 0.08, side_door_z), door))
-	root.add_child(_box(Vector3(0.14, door_h * 0.15, door_top_w), Vector3(side_door_x, door_h * 0.85 + door_h * 0.075 + 0.08, side_door_z), door))
-	root.add_child(_sphere(Vector3(side_door_x + 0.05, door_h * 0.5 + 0.08, side_door_z - door_w * 0.3), 0.04, Vector3.ONE, door_handle))
+	root.add_child(_box(Vector3(door_w, door_h * 0.85, 0.14), Vector3(back_door_x, door_h * 0.425 + 0.08, back_z - 0.02), door))
+	root.add_child(_box(Vector3(door_top_w, door_h * 0.15, 0.14), Vector3(back_door_x, door_h * 0.85 + door_h * 0.075 + 0.08, back_z - 0.02), door))
+	root.add_child(_box(Vector3(0.08, 0.1, 0.14), Vector3(back_door_x - door_top_w / 2.0 - 0.04, door_h * 0.85 + 0.05 + 0.08, back_z - 0.02), door))
+	root.add_child(_box(Vector3(0.08, 0.1, 0.14), Vector3(back_door_x + door_top_w / 2.0 + 0.04, door_h * 0.85 + 0.05 + 0.08, back_z - 0.02), door))
+	root.add_child(_sphere(Vector3(back_door_x + door_w * 0.3, door_h * 0.5 + 0.08, back_z - 0.1), 0.04, Vector3.ONE, door_handle))
 	# Ombre douce sur le cote du batiment
 	root.add_child(_box(Vector3(0.05, body_h * 0.9, body_d * 0.9), Vector3(body_w / 2.0 + 0.01, body_h / 2.0 + 0.08, body_z), wall_shadow))
 
