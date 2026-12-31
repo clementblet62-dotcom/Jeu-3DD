@@ -1721,7 +1721,7 @@ func _spawn_car() -> void:
 		"from": start_cell,
 		"to": next_cell,
 		"progress": 0.0,
-		"speed": rng.randf_range(0.8, 1.5),
+		"speed": rng.randf_range(1.5, 2.5),
 		"is_car": true,
 		"free_roam": false,
 		"node": null
@@ -1809,8 +1809,7 @@ func _traffic_position(from_cell: Vector2i, to_cell: Vector2i, t: float) -> Vect
 	var p0 := build_cell_center(from_cell)
 	var p1 := build_cell_center(to_cell)
 	var pos := p0.lerp(p1, t)
-	var h: float = island.terrain_height_at(pos.x, pos.z)
-	return Vector3(pos.x, h + 0.05, pos.z)
+	return Vector3(pos.x, 0.05, pos.z)
 
 
 func _update_traffic(delta: float) -> void:
