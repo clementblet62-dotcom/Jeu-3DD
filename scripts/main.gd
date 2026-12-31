@@ -97,6 +97,7 @@ var cancel_road_button: Button
 var icon_cache: Dictionary = {}
 var buildings: Dictionary = {}
 var occupied: Dictionary = {}
+var cell_to_primary: Dictionary = {}
 var rng := RandomNumberGenerator.new()
 
 var mode := "explorer"
@@ -888,6 +889,7 @@ func _commit_item_move() -> void:
 	var original: Node3D = b["node"]
 	for c in _building_cells(old_cell, def):
 		occupied.erase(c)
+		cell_to_primary.erase(c)
 	buildings.erase(old_cell)
 	var size: int = def.get("size", 1)
 	var center := build_cell_center(new_cell)
@@ -898,6 +900,7 @@ func _commit_item_move() -> void:
 	b["node"] = original
 	for c in _building_cells(new_cell, def):
 		occupied[c] = true
+		cell_to_primary[c] = new_cell
 	buildings[new_cell] = b
 	if b["coin"] != null:
 		b["coin"].position = original.position + Vector3(0, _coin_height(b["type"], int(b["level"])) * original.scale.x, 0)
@@ -1523,11 +1526,30 @@ func world_to_build_cell(p: Vector3) -> Vector2i:
 
 func _road_neighbors(cell: Vector2i) -> Dictionary:
 	var result := {}
+	if not cell_to_primary.has(cell):
+		return result
+	var primary: Vector2i = cell_to_primary[cell]
+	if not buildings.has(primary):
+		return result
+	var b: Dictionary = buildings[primary]
+	if not _is_road_type(b["type"]):
+		return result
+	var def: Dictionary = DEFS[b["type"]]
+	var footprint := _building_cells(primary, def)
 	var directions := {"N": Vector2i(0, -1), "E": Vector2i(1, 0), "S": Vector2i(0, 1), "W": Vector2i(-1, 0)}
 	for direction in directions:
 		var offset: Vector2i = directions[direction]
-		var neighbor := cell + offset
-		if buildings.has(neighbor) and _is_road_type(buildings[neighbor]["type"]):
+		var connected := false
+		for fc in footprint:
+			var neighbor: Vector2i = fc + offset
+			if footprint.has(neighbor):
+				continue
+			if cell_to_primary.has(neighbor):
+				var n_primary: Vector2i = cell_to_primary[neighbor]
+				if n_primary != primary and buildings.has(n_primary) and _is_road_type(buildings[n_primary]["type"]):
+					connected = true
+					break
+		if connected:
 			result[direction] = true
 	return result
 
@@ -1624,19 +1646,31 @@ func _find_connected_roads(start_cell: Vector2i) -> Dictionary:
 		var cell: Vector2i = to_visit.pop_back()
 		if result.has(cell):
 			continue
-		if not buildings.has(cell) or not _is_road_type(buildings[cell]["type"]):
+		if not cell_to_primary.has(cell):
 			continue
-		result[cell] = true
-		for dir in ["N", "E", "S", "W"]:
-			var offset := Vector2i.ZERO
-			match dir:
-				"N": offset = Vector2i(0, -1)
-				"E": offset = Vector2i(1, 0)
-				"S": offset = Vector2i(0, 1)
-				"W": offset = Vector2i(-1, 0)
-			var neighbor := cell + offset
-			if buildings.has(neighbor) and _is_road_type(buildings[neighbor]["type"]) and not result.has(neighbor):
-				to_visit.append(neighbor)
+		var primary: Vector2i = cell_to_primary[cell]
+		if not buildings.has(primary) or not _is_road_type(buildings[primary]["type"]):
+			continue
+		if result.has(primary):
+			continue
+		result[primary] = true
+		var def: Dictionary = DEFS[buildings[primary]["type"]]
+		var footprint := _building_cells(primary, def)
+		for fc in footprint:
+			for dir in ["N", "E", "S", "W"]:
+				var offset := Vector2i.ZERO
+				match dir:
+					"N": offset = Vector2i(0, -1)
+					"E": offset = Vector2i(1, 0)
+					"S": offset = Vector2i(0, 1)
+					"W": offset = Vector2i(-1, 0)
+				var neighbor: Vector2i = fc + offset
+				if footprint.has(neighbor):
+					continue
+				if cell_to_primary.has(neighbor):
+					var n_primary: Vector2i = cell_to_primary[neighbor]
+					if n_primary != primary and buildings.has(n_primary) and _is_road_type(buildings[n_primary]["type"]) and not result.has(n_primary):
+						to_visit.append(n_primary)
 	return result
 
 
@@ -2021,6 +2055,7 @@ func _place_building(screen_pos: Vector2) -> void:
 	add_child(node)
 	for c in cells:
 		occupied[c] = true
+		cell_to_primary[c] = cell
 	buildings[cell] = {"type": mode, "node": node, "progress": 0.0, "pending": 0, "coin": null, "level": 1, "rotation": build_rotation}
 	if _is_road_type(mode):
 		buildings[cell]["auto_rotation"] = not build_rotation_manual
@@ -2638,6 +2673,7 @@ func load_game() -> void:
 		var cells := _building_cells(cell, def)
 		for c in cells:
 			occupied[c] = true
+			cell_to_primary[c] = cell
 		var b := {
 			"type": kind,
 			"node": node,
@@ -2764,6 +2800,7 @@ func _sell_building(cell: Vector2i) -> void:
 	var cells := _building_cells(cell, def)
 	for c in cells:
 		occupied.erase(c)
+		cell_to_primary.erase(c)
 	buildings.erase(cell)
 	if def["cat"] == "entreprise":
 		enterprises -= 1
@@ -2973,9 +3010,9 @@ func _setup_sizes() -> void:
 	for kind in DEFS:
 		var def: Dictionary = DEFS[kind]
 		if kind == "route":
-			def["size"] = 1
+			def["size"] = 2
 		elif kind == "chemin":
-			def["size"] = 1
+			def["size"] = 2
 		elif def["cat"] == "commodites":
 			var current: int = int(def.get("size", 1))
 			def["size"] = mini(current + 1, 4)
