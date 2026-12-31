@@ -1667,7 +1667,11 @@ func _refresh_road_network() -> void:
 		if bool(b.get("auto_rotation", true)):
 			rotation = _road_rotation_for_shape(cell, shape, rotation)
 			b["rotation"] = rotation
+		# Ne recrer le node que si la forme ou la rotation a change
+		if b.get("shape", "") == shape and int(b.get("_last_rotation", -1)) == rotation:
+			continue
 		b["shape"] = shape
+		b["_last_rotation"] = rotation
 		var old_node: Node3D = b["node"]
 		var new_node := city_graphics.make_route_shape(shape, buildings[cell]["type"])
 		new_node.position = old_node.position
