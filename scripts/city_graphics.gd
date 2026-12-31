@@ -3,29 +3,30 @@ extends RefCounted
 const BUILD_CELL := 2.0
 
 static var _material_cache: Dictionary = {}
+static var _mesh_cache: Dictionary = {}
 
 
 func make_building(kind: String, def: Dictionary, building_level: int = 1, dims: Dictionary = {}) -> Node3D:
 	var cat: String = def["cat"]
 	if kind == "petite_maison_classique":
-		return make_petite_maison_classique(building_level)
+		return _batch_static_model(make_petite_maison_classique(building_level), kind)
 	if cat == "habitation":
-		return make_housing(def, building_level, dims)
+		return _batch_static_model(make_housing(def, building_level, dims), kind)
 	if cat == "commodites":
-		return make_commodite(def)
+		return _batch_static_model(make_commodite(def), kind)
 	if kind == "route":
-		return make_route()
+		return _batch_static_model(make_route(), kind)
 	if kind == "chemin":
-		return make_route_shape("straight", "chemin")
+		return _batch_static_model(make_route_shape("straight", "chemin"), kind)
 	if kind == "trottoir":
-		return make_trottoir()
+		return _batch_static_model(make_trottoir(), kind)
 	if kind == "trottoir_2":
-		return make_trottoir_2()
+		return _batch_static_model(make_trottoir_2(), kind)
 	if kind == "parc":
-		return make_park_service()
+		return _batch_static_model(make_park_service(), kind)
 	if cat == "proximite":
-		return make_shop(kind)
-	return make_structure(kind, def)
+		return _batch_static_model(make_shop(kind), kind)
+	return _batch_static_model(make_structure(kind, def), kind)
 
 
 func make_petite_maison_classique(building_level: int = 1) -> Node3D:
@@ -244,9 +245,12 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 
 func _box(size: Vector3, pos: Vector3, color: Color) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	mi.mesh = mesh
+	var key := "box:%s" % str(size)
+	if not _mesh_cache.has(key):
+		var mesh := BoxMesh.new()
+		mesh.size = size
+		_mesh_cache[key] = mesh
+	mi.mesh = _mesh_cache[key]
 	mi.position = pos
 	mi.material_override = _material(color)
 	return mi
@@ -254,15 +258,18 @@ func _box(size: Vector3, pos: Vector3, color: Color) -> MeshInstance3D:
 
 func _cylinder(pos: Vector3, radius: float, height: float, color: Color, rot_deg: Vector3 = Vector3.ZERO, top_radius: float = -1.0) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var mesh := CylinderMesh.new()
-	mesh.bottom_radius = radius
-	if top_radius < 0.0:
-		mesh.top_radius = radius
-	else:
-		mesh.top_radius = top_radius
-	mesh.height = height
-	mesh.radial_segments = 10
-	mi.mesh = mesh
+	var key := "cylinder:%f:%f:%f" % [radius, height, top_radius]
+	if not _mesh_cache.has(key):
+		var mesh := CylinderMesh.new()
+		mesh.bottom_radius = radius
+		if top_radius < 0.0:
+			mesh.top_radius = radius
+		else:
+			mesh.top_radius = top_radius
+		mesh.height = height
+		mesh.radial_segments = 10
+		_mesh_cache[key] = mesh
+	mi.mesh = _mesh_cache[key]
 	mi.position = pos
 	mi.rotation_degrees = rot_deg
 	mi.material_override = _material(color)
@@ -271,12 +278,15 @@ func _cylinder(pos: Vector3, radius: float, height: float, color: Color, rot_deg
 
 func _sphere(pos: Vector3, radius: float, scale: Vector3, color: Color) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var mesh := SphereMesh.new()
-	mesh.radius = radius
-	mesh.height = radius * 2.0
-	mesh.radial_segments = 10
-	mesh.rings = 5
-	mi.mesh = mesh
+	var key := "sphere:%f" % radius
+	if not _mesh_cache.has(key):
+		var mesh := SphereMesh.new()
+		mesh.radius = radius
+		mesh.height = radius * 2.0
+		mesh.radial_segments = 10
+		mesh.rings = 5
+		_mesh_cache[key] = mesh
+	mi.mesh = _mesh_cache[key]
 	mi.position = pos
 	mi.scale = scale
 	mi.material_override = _material(color)
@@ -309,6 +319,68 @@ func _multi_mesh(transforms: Array, color: Color) -> MultiMeshInstance3D:
 	node.multimesh = multi
 	node.material_override = _material(color)
 	return node
+
+
+func _batch_static_model(model: Node3D, kind: String) -> Node3D:
+	if kind == "route" or kind == "chemin" or kind == "trottoir" or kind == "trottoir_2":
+		return model
+	_batch_static_meshes(model)
+	return model
+
+
+func _batch_static_meshes(root: Node3D) -> void:
+	var groups: Dictionary = {}
+	for child in root.get_children():
+		_collect_static_meshes(child, Transform3D.IDENTITY, groups)
+	for key in groups:
+		var group: Array = groups[key]
+		if group.size() < 2:
+			continue
+		var first: Dictionary = group[0]
+		var multi := MultiMesh.new()
+		multi.transform_format = MultiMesh.TRANSFORM_3D
+		multi.mesh = first["mesh"]
+		multi.instance_count = group.size()
+		for i in range(group.size()):
+			multi.set_instance_transform(i, group[i]["transform"])
+		var batch := MultiMeshInstance3D.new()
+		batch.multimesh = multi
+		batch.material_override = first["material"]
+		batch.cast_shadow = first["cast_shadow"]
+		batch.visible = first["visible"]
+		root.add_child(batch)
+		for item in group:
+			var node: MeshInstance3D = item["node"]
+			if node.get_parent() != null:
+				node.get_parent().remove_child(node)
+			node.queue_free()
+
+
+func _collect_static_meshes(node: Node, parent_transform: Transform3D, groups: Dictionary) -> void:
+	var local_transform := Transform3D.IDENTITY
+	if node is Node3D:
+		local_transform = node.transform
+	var world_transform := parent_transform * local_transform
+	if node is MeshInstance3D and node.get_child_count() == 0:
+		var mesh: Mesh = node.mesh
+		if mesh != null:
+			var material: Material = node.material_override
+			var material_id := 0
+			if material != null:
+				material_id = material.get_instance_id()
+			var key := "%d:%d:%d:%d" % [mesh.get_instance_id(), material_id, int(node.cast_shadow), int(node.visible)]
+			if not groups.has(key):
+				groups[key] = []
+			groups[key].append({
+				"node": node,
+				"transform": world_transform,
+				"mesh": mesh,
+				"material": material,
+				"cast_shadow": node.cast_shadow,
+				"visible": node.visible
+			})
+	for child in node.get_children():
+		_collect_static_meshes(child, world_transform, groups)
 
 
 func _door(pos: Vector3, color: Color) -> Node3D:
