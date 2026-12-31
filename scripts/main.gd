@@ -211,7 +211,16 @@ func _ready() -> void:
 func _setup_environment() -> void:
 	var environment := Environment.new()
 	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = Color(0.55, 0.75, 0.95)
+	environment.background_color = Color(0.62, 0.78, 0.95)
+	# Lumiere ambiante pour adoucir les ombres
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color = Color(0.75, 0.82, 0.95)
+	environment.ambient_light_energy = 0.4
+	# Brouillard legaer pour la profondeur
+	environment.fog_enabled = true
+	environment.fog_light_color = Color(0.72, 0.82, 0.92)
+	environment.fog_density = 0.002
+	environment.fog_sky_affect = 0.3
 	var world_environment := WorldEnvironment.new()
 	world_environment.environment = environment
 	add_child(world_environment)
@@ -219,7 +228,12 @@ func _setup_environment() -> void:
 
 func _setup_light() -> void:
 	var light := DirectionalLight3D.new()
-	light.rotation_degrees = Vector3(-50, -30, 0)
+	light.rotation_degrees = Vector3(-55, -35, 0)
+	light.light_color = Color(1.0, 0.96, 0.88)
+	light.light_energy = 1.1
+	light.shadow_enabled = true
+	light.directional_shadow_max_distance = 200.0
+	light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	add_child(light)
 
 
@@ -227,7 +241,7 @@ func _setup_camera() -> void:
 	pivot = Node3D.new()
 	add_child(pivot)
 	camera = Camera3D.new()
-	camera.fov = 60.0
+	camera.fov = 45.0
 	camera.far = 2000.0
 	pivot.add_child(camera)
 	camera.current = true
