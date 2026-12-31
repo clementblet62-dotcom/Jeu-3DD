@@ -1,6 +1,10 @@
 extends RefCounted
 
 const BUILD_CELL := 2.0
+const STONE_BLOCK_W := 0.30
+const STONE_BLOCK_H := 0.16
+const STONE_GAP := 0.018
+const STONE_THICKNESS := 0.015
 
 static var _material_cache: Dictionary = {}
 static var _mesh_cache: Dictionary = {}
@@ -87,6 +91,7 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 	var facade_h := body_h * 1.1
 	# Mur de facade
 	root.add_child(_box(Vector3(facade_w, facade_h, 0.12), Vector3(0, facade_h / 2.0 + 0.08, facade_z), wall))
+	_add_stone_cladding(root, Vector3(0, facade_h / 2.0 + 0.08, facade_z), Vector3(facade_w, facade_h, 0.12), ["front", "left", "right"])
 	# Porte en bois avec haut affiné et angle vers la facade
 	var door_w := 0.45
 	var door_h := 0.7
@@ -147,6 +152,7 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 	root.add_child(_sphere(Vector3(back_door_x + door_w * 0.3, door_h * 0.5 + 0.08, back_z - 0.1), 0.04, Vector3.ONE, door_handle))
 	# Ombre douce sur le cote du batiment
 	root.add_child(_box(Vector3(0.05, body_h * 0.9, body_d * 0.9), Vector3(body_w / 2.0 + 0.01, body_h / 2.0 + 0.08, body_z), wall_shadow))
+	_add_stone_cladding(root, Vector3(0, body_h / 2.0 + 0.08, body_z), Vector3(body_w, body_h, body_d), ["back", "left", "right"], 0.035)
 
 	# Toit a deux pans : 5 bandes de tuiles par cote, inclinees depuis la faire
 	var roof_y := body_h + 0.08
@@ -216,6 +222,7 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 		var extra_d := body_d * 0.85
 		var extra_y := body_h + 0.15 + extra_h / 2.0
 		root.add_child(_box(Vector3(extra_w, extra_h, extra_d), Vector3(0, extra_y, body_z), wall))
+		_add_stone_cladding(root, Vector3(0, extra_y, body_z), Vector3(extra_w, extra_h, extra_d), ["front", "back", "left", "right"])
 		# Fenetres a l'etage avec cadres
 		for side: float in [-1.0, 1.0]:
 			var wx2: float = side * extra_w * 0.25
@@ -237,6 +244,7 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 		var extra_d2 := body_d * 0.6
 		var base_y := body_h + 0.15 + 0.45
 		root.add_child(_box(Vector3(extra_w2, extra_h2, extra_d2), Vector3(0, base_y + extra_h2 / 2.0, body_z), wall))
+		_add_stone_cladding(root, Vector3(0, base_y + extra_h2 / 2.0, body_z), Vector3(extra_w2, extra_h2, extra_d2), ["front", "back", "left", "right"])
 		var roof2_y := base_y + extra_h2 + 0.02
 		root.add_child(_box(Vector3(extra_w2 + 0.15, 0.08, extra_d2 + 0.15), Vector3(0, roof2_y, body_z), roof))
 
@@ -291,6 +299,46 @@ func _sphere(pos: Vector3, radius: float, scale: Vector3, color: Color) -> MeshI
 	mi.scale = scale
 	mi.material_override = _material(color)
 	return mi
+
+
+func _add_stone_cladding(root: Node3D, center: Vector3, size: Vector3, faces: Array, right_offset: float = 0.0) -> void:
+	var colors := [
+		Color(0.78, 0.72, 0.60),
+		Color(0.84, 0.78, 0.66),
+		Color(0.72, 0.66, 0.54),
+		Color(0.88, 0.82, 0.70)
+	]
+	for face_index in range(faces.size()):
+		var face: String = faces[face_index]
+		var horizontal_size := size.z
+		if face == "front" or face == "back":
+			horizontal_size = size.x
+		var rows := maxi(1, floori(size.y / STONE_BLOCK_H))
+		var cols := maxi(1, floori(horizontal_size / STONE_BLOCK_W))
+		var grid_height := rows * STONE_BLOCK_H
+		var grid_width := cols * STONE_BLOCK_W
+		for row in range(rows):
+			var offset := STONE_BLOCK_W * 0.5 if row % 2 == 1 else 0.0
+			for col in range(cols + 1):
+				var horizontal := -grid_width / 2.0 + STONE_BLOCK_W / 2.0 + col * STONE_BLOCK_W + offset
+				if horizontal - STONE_BLOCK_W / 2.0 < -horizontal_size / 2.0 - 0.001:
+					continue
+				if horizontal + STONE_BLOCK_W / 2.0 > horizontal_size / 2.0 + 0.001:
+					continue
+				var y := center.y - grid_height / 2.0 + STONE_BLOCK_H / 2.0 + row * STONE_BLOCK_H
+				var color: Color = colors[(row + col + face_index) % colors.size()]
+				var block_size := Vector3(STONE_BLOCK_W - STONE_GAP, STONE_BLOCK_H - STONE_GAP, STONE_THICKNESS)
+				var block_position := Vector3(center.x + horizontal, y, center.z + size.z / 2.0 + STONE_THICKNESS / 2.0)
+				match face:
+					"back":
+						block_position = Vector3(center.x + horizontal, y, center.z - size.z / 2.0 - STONE_THICKNESS / 2.0)
+					"left":
+						block_size = Vector3(STONE_THICKNESS, STONE_BLOCK_H - STONE_GAP, STONE_BLOCK_W - STONE_GAP)
+						block_position = Vector3(center.x - size.x / 2.0 - STONE_THICKNESS / 2.0, y, center.z + horizontal)
+					"right":
+						block_size = Vector3(STONE_THICKNESS, STONE_BLOCK_H - STONE_GAP, STONE_BLOCK_W - STONE_GAP)
+						block_position = Vector3(center.x + size.x / 2.0 + STONE_THICKNESS / 2.0 + right_offset, y, center.z + horizontal)
+				root.add_child(_box(block_size, block_position, color))
 
 
 func _material(color: Color) -> StandardMaterial3D:
