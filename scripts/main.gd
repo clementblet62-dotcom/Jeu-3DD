@@ -46,7 +46,7 @@ var CATEGORIES := {
 var DEFS := {
 	"route": {"name": "Route", "cat": "voirie", "cost": 0, "xp": 5, "unlock": 1, "time": 0.0, "income": 0, "random": false},
 	"chemin": {"name": "Chemin", "cat": "voirie", "cost": 0, "xp": 3, "unlock": 1, "time": 0.0, "income": 0, "random": false},
-	"trottoir": {"name": "Trottoir", "cat": "voirie", "cost": 5, "xp": 2, "unlock": 1, "time": 0.0, "income": 0, "random": false, "size": 1},
+	"trottoir": {"name": "Trottoir", "cat": "voirie", "cost": 0, "xp": 2, "unlock": 1, "time": 0.0, "income": 0, "random": false, "size": 1},
 	"parc": {"name": "Parc", "cat": "service", "cost": 30, "xp": 10, "unlock": 2, "time": 0.0, "income": 0, "random": false},
 	"ecole": {"name": "École", "cat": "services_publics", "cost": 120, "xp": 25, "unlock": 5, "time": 0.0, "income": 0, "random": false},
 	"hopital": {"name": "Hôpital", "cat": "services_publics", "cost": 200, "xp": 30, "unlock": 10, "time": 0.0, "income": 0, "random": false},

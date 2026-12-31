@@ -755,21 +755,32 @@ func _make_route_curve() -> Node3D:
 	var full := BUILD_CELL * 2.0
 	var radius := full / 2.0
 	var road_w := full * 0.85
-	# Chaussee : arc de cercle epais connecting deux cotes adjacents
-	# Arc centré au coin opposé, rayon = full
-	for i in range(16):
-		var a0 := deg_to_rad(-90.0 - float(i) * 5.625)
-		var a1 := deg_to_rad(-90.0 - float(i + 1) * 5.625)
-		var p0 := Vector3(radius + cos(a0) * radius, 0, radius + sin(a0) * radius)
-		var p1 := Vector3(radius + cos(a1) * radius, 0, radius + sin(a1) * radius)
-		_route_segment(root, p0 - Vector3(radius, 0, radius), p1 - Vector3(radius, 0, radius), road_w, 0.1, 0.05, Color(0.2, 0.22, 0.25))
-	# Pointilles centraux le long de l'arc
-	for i in range(0, 16, 3):
-		var a := deg_to_rad(-90.0 - (float(i) + 0.5) * 5.625)
+	# Arc de cercle : segments le long du quart de cercle
+	# Centre de l'arc au coin (radius, 0, radius), on centre ensuite sur (0,0,0)
+	var segments := 16
+	for i in range(segments):
+		var a0 := deg_to_rad(-90.0 - float(i) * (90.0 / float(segments)))
+		var a1 := deg_to_rad(-90.0 - float(i + 1) * (90.0 / float(segments)))
+		# Points sur l'arc (centres sur 0,0,0)
+		var p0 := Vector3(cos(a0) * radius, 0, sin(a0) * radius)
+		var p1 := Vector3(cos(a1) * radius, 0, sin(a1) * radius)
+		var mid := (p0 + p1) * 0.5
+		var length := p0.distance_to(p1) * 1.3
+		# Angle de rotation : tangent a l'arc
+		var tangent := (p1 - p0).normalized()
+		var angle := atan2(tangent.x, tangent.z)
+		var seg := _box(Vector3(road_w, 0.1, length), Vector3(mid.x, 0.05, mid.z), Color(0.2, 0.22, 0.25))
+		seg.rotation.y = angle
+		root.add_child(seg)
+	# Pointilles centraux
+	for i in range(0, segments, 3):
+		var a := deg_to_rad(-90.0 - (float(i) + 0.5) * (90.0 / float(segments)))
 		var px := cos(a) * radius
 		var pz := sin(a) * radius
-		var dash := _box(Vector3(0.4, 0.025, 0.1), Vector3(px, 0.125, pz), Color(0.95, 0.95, 0.95))
-		dash.rotation_degrees.y = rad_to_deg(a) + 90.0
+		var tangent := Vector3(-sin(a), 0, cos(a))
+		var dash_angle := atan2(tangent.x, tangent.z)
+		var dash := _box(Vector3(0.1, 0.025, 0.4), Vector3(px, 0.125, pz), Color(0.95, 0.95, 0.95))
+		dash.rotation.y = dash_angle
 		root.add_child(dash)
 	return root
 
