@@ -59,7 +59,7 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 	var body_h := 1.2 + growth * 1.0
 
 	# Zone de propriete : beton clair avec bord arrondi
-	root.add_child(_box(Vector3(3.0, 0.08, 4.0), Vector3(0, 0.04, 0), concrete))
+	root.add_child(_box(Vector3(2.6, 0.06, 3.6), Vector3(0, 0.03, 0), concrete))
 	# Herbe verte douce au centre
 	root.add_child(_box(Vector3(2.7, 0.06, 3.7), Vector3(0, 0.09, 0), grass))
 
