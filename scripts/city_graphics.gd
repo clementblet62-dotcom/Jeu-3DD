@@ -128,46 +128,50 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 	# Ombre douce sur le cote du batiment
 	root.add_child(_box(Vector3(0.05, body_h * 0.9, body_d * 0.9), Vector3(body_w / 2.0 + 0.01, body_h / 2.0 + 0.08, body_z), wall_shadow))
 
-	# Toit : les tuiles partent directement du haut des murs, sans bande marron
-	# Le toit deborde legerement des murs pour l'ecoulement de l'eau
+	# Toit a deux pans (gable) : deux plans inclines qui se rejoignent a la faire
+	# Le toit deborde des murs pour l'ecoulement de l'eau
 	var roof_y := body_h + 0.08
-	var roof_w := body_w + 0.3
-	var roof_d := body_d + 0.3
-	# Toit a deux pans : rangees 1 et 3 inclinees, rangee 2 (milieu) plate et surelevee
-	var rows := 3
-	var cols := 5
-	for r in range(rows):
-		for c in range(cols):
-			var tx := -roof_w / 2.0 + (float(c) + 0.5) * roof_w / float(cols)
-			var tz := body_z - roof_d / 2.0 + (float(r) + 0.5) * roof_d / float(rows)
-			var tile_color := roof if (r + c) % 2 == 0 else roof_dark
-			var tile := _box(Vector3(roof_w / float(cols) * 0.95, 0.05, roof_d / float(rows) * 0.95), Vector3(tx, roof_y + 0.05, tz), tile_color)
-			# Rangee du milieu (r=1) : plate et surelevee (faite de toit)
-			if r == 1:
-				tile.position.y += 0.08
-			# Rangee 0 (avant) : inclinee vers le bas
-			elif r == 0:
-				tile.rotation.x = deg_to_rad(-20.0)
-				tile.position.y -= 0.03
-			# Rangee 2 (arriere) : inclinee vers le bas dans l'autre sens
-			elif r == 2:
-				tile.rotation.x = deg_to_rad(20.0)
-				tile.position.y -= 0.03
-			# Cotes gauche et droit : inclinaison laterale
-			if c == 0:
-				tile.rotation.z = deg_to_rad(20.0)
-			elif c == cols - 1:
-				tile.rotation.z = deg_to_rad(-20.0)
-			# Les 9 tuiles du centre (3x3) : levee legerement
-			if r == 1 and c >= 1 and c <= 3:
-				tile.position.y += 0.04
-			root.add_child(tile)
+	var roof_overhang := 0.2
+	var roof_w := body_w + roof_overhang * 2.0
+	var roof_d := body_d + roof_overhang * 2.0
+	var ridge_height := 0.35
+	var eave_height := 0.05
+	var slope_angle := atan2(ridge_height, roof_w / 2.0)
 
-	# Cheminee avec capot
+	# Pans de toit : gauche et droit, inclus vers la faire
+	var slope_len := sqrt(pow(roof_w / 2.0, 2.0) + pow(ridge_height, 2.0))
+	for side in [-1.0, 1.0]:
+		# Plan incline du pan
+		var slope := _box(Vector3(slope_len, 0.06, roof_d), Vector3(side * roof_w / 4.0, roof_y + ridge_height / 2.0, body_z), roof)
+		slope.rotation.z = deg_to_rad(-side * rad_to_deg(slope_angle))
+		root.add_child(slope)
+		# Tuiles individuelles sur le pan
+		var tile_cols := 6
+		var tile_rows := 4
+		for r in range(tile_rows):
+			for c in range(tile_cols):
+				var t := (float(r) + 0.5) / float(tile_rows)
+				var tx := side * (roof_w / 2.0) * (1.0 - t) + side * 0.05
+				var ty := roof_y + ridge_height * (1.0 - t) + 0.04
+				var tz := body_z - roof_d / 2.0 + (float(c) + 0.5) * roof_d / float(tile_cols)
+				var tc := roof if (r + c) % 2 == 0 else roof_dark
+				var tile := _box(Vector3(slope_len / float(tile_rows) * 0.85, 0.03, roof_d / float(tile_cols) * 0.9), Vector3(tx, ty, tz), tc)
+				tile.rotation.z = deg_to_rad(-side * rad_to_deg(slope_angle))
+				root.add_child(tile)
+
+	# Faire (ligne de faîtage) : barre au sommet
+	root.add_child(_box(Vector3(0.12, 0.08, roof_d + 0.1), Vector3(0, roof_y + ridge_height + 0.04, body_z), roof_dark))
+
+	# Planche de rive (fascia) sur les cotes pour la finition
+	for side in [-1.0, 1.0]:
+		root.add_child(_box(Vector3(0.06, 0.12, roof_d), Vector3(side * roof_w / 2.0, roof_y + 0.06, body_z), roof_dark))
+
+	# Cheminee posee sur le pan droit du toit
 	var chimney_x := body_w * 0.28
 	var chimney_z := body_z - body_d * 0.25
-	root.add_child(_box(Vector3(0.18, 0.45, 0.18), Vector3(chimney_x, roof_y + 0.3, chimney_z), chimney))
-	root.add_child(_box(Vector3(0.22, 0.05, 0.22), Vector3(chimney_x, roof_y + 0.55, chimney_z), Color(0.35, 0.35, 0.35)))
+	var roof_surface_y := roof_y + ridge_height * (1.0 - chimney_x / (roof_w / 2.0))
+	root.add_child(_box(Vector3(0.18, 0.5, 0.18), Vector3(chimney_x, roof_surface_y + 0.2, chimney_z), chimney))
+	root.add_child(_box(Vector3(0.22, 0.05, 0.22), Vector3(chimney_x, roof_surface_y + 0.47, chimney_z), Color(0.35, 0.35, 0.35)))
 
 	# Arbustes arrondis pres de la porte avec details de feuillage
 	var bush_positions := [
