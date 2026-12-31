@@ -39,6 +39,7 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 	var path := Color(0.82, 0.78, 0.70)
 	var chimney := Color(0.55, 0.40, 0.35)
 	var wood := Color(0.65, 0.45, 0.30)
+	var ridge_beige := Color(0.92, 0.88, 0.80)
 
 	var lvl := clampi(building_level, 1, 10)
 	var growth := float(lvl - 1) / 9.0
@@ -133,7 +134,7 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 	var roof_overhang := 0.2
 	var roof_w := body_w + roof_overhang * 2.0
 	var roof_d := body_d + roof_overhang * 2.0
-	var ridge_height := 0.35
+	var ridge_height := 0.55
 	var slope_angle := atan2(ridge_height, roof_w / 2.0)
 	var slope_len := sqrt(pow(roof_w / 2.0, 2.0) + pow(ridge_height, 2.0))
 
@@ -163,8 +164,8 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 				line.rotation.z = -side * slope_angle
 				root.add_child(line)
 
-	# Faire (ligne de faîtage) : barre au sommet
-	root.add_child(_box(Vector3(0.12, 0.08, roof_d + 0.1), Vector3(0, roof_y + ridge_height + 0.04, body_z), roof_dark))
+	# Faire (ligne de faîtage) : barre au sommet en blanc begé
+	root.add_child(_box(Vector3(0.14, 0.1, roof_d + 0.1), Vector3(0, roof_y + ridge_height + 0.05, body_z), ridge_beige))
 
 	# Planche de rive (fascia) sur les cotes pour la finition
 	for side: float in [-1.0, 1.0]:
