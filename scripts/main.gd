@@ -212,6 +212,8 @@ var road_ghost_materials: Dictionary = {}
 var current_category := "service"
 var current_public_subcategory := ""
 var current_utility_subcategory := ""
+var current_residence_subcategory := ""
+var current_urban_subcategory := ""
 var argent: int = Economy.STARTING_BALANCE
 var population := 0
 var bonheur := 100
@@ -2048,6 +2050,14 @@ func _select_category(cat: String) -> void:
 		_show_public_service_groups()
 		_set_selected("Services publics - choisis une catégorie")
 		return
+	if cat == "residences":
+		_show_residence_groups()
+		_set_selected("Résidences - choisis une catégorie")
+		return
+	if cat == "amenagement":
+		_show_urban_groups()
+		_set_selected("Aménagement urbain - choisis une catégorie")
+		return
 	if cat == "utilities":
 		_show_utility_groups()
 		_set_selected("Services urbains - choisis une ressource")
@@ -2063,6 +2073,58 @@ func _clear_building_grid() -> void:
 	for child in building_grid.get_children():
 		building_grid.remove_child(child)
 		child.queue_free()
+
+
+func _show_residence_groups() -> void:
+	current_residence_subcategory = ""
+	_clear_building_grid()
+	if building_grid == null:
+		return
+	for group in [["small", "Petites résidences"], ["intermediate", "Résidences intermédiaires"], ["large", "Grandes résidences"]]:
+		var button := _make_tool_button(str(group[1]), 18)
+		button.custom_minimum_size = Vector2(144, 96)
+		button.pressed.connect(_select_residence_group.bind(str(group[0])))
+		building_grid.add_child(button)
+
+
+func _select_residence_group(group: String) -> void:
+	current_residence_subcategory = group
+	_clear_building_grid()
+	if building_grid == null:
+		return
+	var back_button := _make_tool_button("RETOUR", 16)
+	back_button.pressed.connect(_show_residence_groups)
+	building_grid.add_child(back_button)
+	for kind in CATEGORIES["residences"]:
+		var variant := int(DEFS[kind].get("variant", 0))
+		var kind_group := "small" if variant < 5 else "intermediate" if variant < 10 else "large"
+		if kind_group == group:
+			_add_building_menu_button(kind)
+
+
+func _show_urban_groups() -> void:
+	current_urban_subcategory = ""
+	_clear_building_grid()
+	if building_grid == null:
+		return
+	for group in UrbanContent.URBAN_GROUPS:
+		var button := _make_tool_button(str(group[1]), 17)
+		button.custom_minimum_size = Vector2(144, 80)
+		button.pressed.connect(_select_urban_group.bind(str(group[0])))
+		building_grid.add_child(button)
+
+
+func _select_urban_group(group: String) -> void:
+	current_urban_subcategory = group
+	_clear_building_grid()
+	if building_grid == null:
+		return
+	var back_button := _make_tool_button("RETOUR", 16)
+	back_button.pressed.connect(_show_urban_groups)
+	building_grid.add_child(back_button)
+	for kind in CATEGORIES["amenagement"]:
+		if str(DEFS[kind].get("urban_group", "")) == group:
+			_add_building_menu_button(kind)
 
 
 func _show_public_service_groups() -> void:
@@ -2171,6 +2233,10 @@ func _refresh_unlocks() -> void:
 		_select_public_service_group(current_public_subcategory)
 	elif current_category == "utilities" and not current_utility_subcategory.is_empty():
 		_select_utility_group(current_utility_subcategory)
+	elif current_category == "residences" and not current_residence_subcategory.is_empty():
+		_select_residence_group(current_residence_subcategory)
+	elif current_category == "amenagement" and not current_urban_subcategory.is_empty():
+		_select_urban_group(current_urban_subcategory)
 	elif current_category != "explorer" and CATEGORIES.has(current_category):
 		_select_category(current_category)
 
