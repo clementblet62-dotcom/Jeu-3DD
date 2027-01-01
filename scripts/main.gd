@@ -11,6 +11,9 @@ const POP_TAX_PER_HABITANT := 1
 const HOUSE_BASE_POPULATION := 10
 const HOUSE_POPULATION_PER_LEVEL := 2
 const MAX_BUILDING_LEVEL := 10
+const MAX_CARS := 6
+const MAX_PEDESTRIANS := 10
+const PEDESTRIANS_PER_RESIDENT := 10.0
 const SERVICE_TYPES := ["pompiers", "commissariat", "eau", "electricite", "assainissement"]
 const SERVICE_CAPACITY := {"pompiers": 100, "commissariat": 150, "eau": 50, "electricite": 60, "assainissement": 50}
 const SERVICE_NAMES := {"pompiers": "Pompiers", "commissariat": "Police", "eau": "Eau", "electricite": "Électricité", "assainissement": "Assainissement"}
@@ -179,7 +182,12 @@ var moving_from_cell := Vector2i(-1, -1)
 var moving_to_cell := Vector2i(-1, -1)
 var moving_valid := false
 var hand_texture: ImageTexture
+var hand_texture_red: ImageTexture
 var hand_cursor: TextureRect
+var demolish_hover_cell := Vector2i(-1, -1)
+var demolish_click_cell := Vector2i(-1, -1)
+var demolish_last_pick_msec := -1000
+var demolish_last_pick_position := Vector2(-1000, -1000)
 var hover_panel: PanelContainer
 var hover_label: Label
 var hover_cell := Vector2i(-1, -1)
@@ -554,6 +562,7 @@ func _setup_ui() -> void:
 	layer.add_child(book_button)
 
 	hand_texture = _make_hand_icon()
+	hand_texture_red = _make_hand_icon(true)
 	hand_cursor = TextureRect.new()
 	hand_cursor.texture = hand_texture
 	hand_cursor.size = Vector2(48, 48)
@@ -571,7 +580,7 @@ func _setup_ui() -> void:
 	hover_label = _make_label(40)
 	hover_label.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
 	hover_panel.add_child(hover_label)
-	Input.set_custom_mouse_cursor(hand_texture, Input.CURSOR_ARROW, Vector2(12, 4))
+	_update_cursor_appearance()
 	_select_category("service")
 
 
@@ -608,12 +617,39 @@ func _make_label(font_size: int) -> Label:
 	return label
 
 
-func _update_hand_cursor(screen_pos: Vector2) -> void:
-	hover_position = screen_pos
-	hover_timer = 0.0
+func _cursor_texture() -> ImageTexture:
+	if mode == "demolish" and hand_texture_red != null:
+		return hand_texture_red
+	return hand_texture
+
+
+func _update_cursor_appearance() -> void:
+	var texture := _cursor_texture()
+	if texture == null:
+		return
+	Input.set_custom_mouse_cursor(texture, Input.CURSOR_ARROW, Vector2(12, 4))
+	Input.set_custom_mouse_cursor(texture, Input.CURSOR_POINTING_HAND, Vector2(12, 4))
 	if hand_cursor != null:
+		hand_cursor.texture = texture
+
+
+func _update_hand_cursor_position(screen_pos: Vector2) -> void:
+	hover_position = screen_pos
+	if hand_cursor != null:
+		hand_cursor.texture = _cursor_texture()
 		hand_cursor.position = screen_pos - Vector2(12, 4)
 		hand_cursor.visible = last_input_touch
+
+
+func _update_hand_cursor(screen_pos: Vector2) -> void:
+	_update_hand_cursor_position(screen_pos)
+	hover_timer = 0.0
+	if mode == "demolish":
+		hover_cell = Vector2i(-1, -1)
+		if hover_panel != null:
+			hover_panel.visible = false
+		_update_demolish_hover(screen_pos)
+		return
 	if mode != "explorer":
 		hover_cell = Vector2i(-1, -1)
 		if hover_panel != null:
@@ -703,23 +739,32 @@ func _refresh_unlocks() -> void:
 func _select_tool(kind: String) -> void:
 	_clear_item_actions()
 	_clear_ghost()
+	_clear_demolish_hover()
 	build_rotation_manual = false
 	if kind == "explorer":
 		mode = "explorer"
+		_update_cursor_appearance()
 		_set_selected("Mode : Explorer - touche un arbre ou une roche")
 		_update_road_controls()
 		return
 	if kind == "demolish":
+		if road_edit_mode:
+			_exit_road_edit_mode()
 		mode = "demolish"
-		_set_selected("Mode : Vendre - touche un batiment (50% rembourse)")
+		_update_cursor_appearance()
+		_set_selected("Mode suppression : survole un objet puis clique pour le vendre")
 		_toggle_menu(false)
 		_update_road_controls()
 		return
+	if not DEFS.has(kind):
+		return
 	if level < DEFS[kind]["unlock"]:
+		_update_cursor_appearance()
 		_update_road_controls()
 		return
 	build_rotation = 0
 	mode = kind
+	_update_cursor_appearance()
 	var cost_text := "gratuit"
 	if int(DEFS[kind]["cost"]) > 0:
 		cost_text = str(DEFS[kind]["cost"])
@@ -804,7 +849,7 @@ func _set_road_stroke_material(node: Node, valid: bool) -> void:
 
 
 func _road_stroke_cell_valid(cell: Vector2i) -> bool:
-	if not _is_road_type(mode) or not DEFS.has(mode):
+	if not _is_voirie_type(mode) or not DEFS.has(mode):
 		return false
 	var def: Dictionary = DEFS[mode]
 	for c in _building_cells(cell, def, build_rotation):
@@ -826,7 +871,7 @@ func _road_stroke_overlaps_planned(cell: Vector2i) -> bool:
 
 
 func _update_road_stroke_ghost(cell: Vector2i) -> void:
-	if not road_stroke_active or not _is_road_type(mode) or not DEFS.has(mode):
+	if not road_stroke_active or not _is_voirie_type(mode) or not DEFS.has(mode):
 		return
 	var valid := not road_stroke_invalid_cells.has(cell)
 	var planned: Dictionary = road_stroke_primary
@@ -834,10 +879,12 @@ func _update_road_stroke_ghost(cell: Vector2i) -> void:
 		planned = road_stroke_primary.duplicate()
 		for c in _building_cells(cell, DEFS[mode], build_rotation):
 			planned[c] = cell
-	var shape := _road_shape_for_cell(cell, planned)
+	var shape := "straight"
 	var rotation := build_rotation
-	if not build_rotation_manual:
-		rotation = _road_rotation_for_shape(cell, shape, build_rotation, planned)
+	if _is_road_type(mode):
+		shape = _road_shape_for_cell(cell, planned)
+		if not build_rotation_manual:
+			rotation = _road_rotation_for_shape(cell, shape, build_rotation, planned)
 	var old_node = road_stroke_ghosts.get(cell)
 	if old_node != null and is_instance_valid(old_node):
 		if str(old_node.get_meta("road_shape", "")) == shape and int(old_node.get_meta("rotation", -999)) == rotation and bool(old_node.get_meta("valid", true)) == valid:
@@ -874,7 +921,7 @@ func _refresh_road_stroke_neighbors(origin: Vector2i) -> void:
 
 
 func _add_road_stroke_cell(cell: Vector2i) -> void:
-	if not road_stroke_active or not _is_road_type(mode) or road_stroke_ghosts.has(cell):
+	if not road_stroke_active or not _is_voirie_type(mode) or road_stroke_ghosts.has(cell):
 		return
 	var valid := _road_stroke_cell_valid(cell)
 	if valid and _road_stroke_overlaps_planned(cell):
@@ -944,7 +991,7 @@ func _road_cells_between(from: Vector3, to: Vector3) -> Array:
 
 
 func _begin_road_stroke(screen_pos: Vector2) -> void:
-	if not _is_road_type(mode) or moving_ghost != null:
+	if not _is_voirie_type(mode) or moving_ghost != null:
 		return
 	_clear_single_ghost()
 	_clear_road_stroke()
@@ -1012,7 +1059,7 @@ func _update_ghost(screen_pos: Vector2) -> void:
 		ghost_cell = Vector2i(-1, -1)
 		return
 	var cell := world_to_build_cell(hit)
-	var ghost_shape := ""
+	var ghost_shape := "straight"
 	var ghost_rotation := build_rotation
 	if _is_road_type(mode):
 		ghost_shape = _road_shape_for_cell(cell)
@@ -1020,14 +1067,14 @@ func _update_ghost(screen_pos: Vector2) -> void:
 			ghost_rotation = build_rotation
 		else:
 			ghost_rotation = _road_rotation_for_shape(cell, ghost_shape, build_rotation)
-	if ghost_node == null or str(ghost_node.get_meta("kind", "")) != mode or ( _is_road_type(mode) and (str(ghost_node.get_meta("road_shape", "")) != ghost_shape or int(ghost_node.get_meta("rotation", -999)) != ghost_rotation)):
+	if ghost_node == null or str(ghost_node.get_meta("kind", "")) != mode or ( _is_voirie_type(mode) and (str(ghost_node.get_meta("road_shape", "")) != ghost_shape or int(ghost_node.get_meta("rotation", -999)) != ghost_rotation)):
 		_clear_single_ghost()
-		if _is_road_type(mode):
+		if _is_voirie_type(mode):
 			ghost_node = city_graphics.make_route_shape(ghost_shape, mode)
 		else:
 			ghost_node = make_building(mode)
 		ghost_node.set_meta("kind", mode)
-		if _is_road_type(mode):
+		if _is_voirie_type(mode):
 			ghost_node.set_meta("road_shape", ghost_shape)
 			ghost_node.set_meta("rotation", ghost_rotation)
 		_set_ghost_material(ghost_node)
@@ -1044,7 +1091,7 @@ func _update_ghost(screen_pos: Vector2) -> void:
 		var h: float = island.terrain_height_at(center.x, center.z)
 		if h < 1.0:
 			valid = false
-	if (_size_x(def) > 1 or _size_z(def) > 1) and not _is_road_type(mode):
+	if (_size_x(def) > 1 or _size_z(def) > 1) and not _is_voirie_type(mode):
 		ghost_node.scale = _building_scale(mode, def, 1, ghost_rotation, false)
 	if valid != ghost_node.get_meta("valid", true):
 		ghost_node.set_meta("valid", valid)
@@ -1308,6 +1355,8 @@ func _return_to_base() -> void:
 	mode = "explorer"
 	build_rotation = 0
 	build_rotation_manual = false
+	_clear_demolish_hover()
+	_update_cursor_appearance()
 	_clear_ghost()
 	if info_panel != null:
 		info_panel.visible = false
@@ -1688,6 +1737,7 @@ func _pan(delta_screen: Vector2) -> void:
 	pivot.position -= right * delta_screen.x * k
 	pivot.position += fwd * delta_screen.y * k
 	_clamp_pivot()
+	_update_camera()
 
 
 func _clamp_pivot() -> void:
@@ -1722,7 +1772,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if last_input_touch and Time.get_ticks_msec() - last_touch_msec < TOUCH_MOUSE_GUARD_MS:
 			return
 		last_input_touch = false
-	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE and road_stroke_active:
+	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE and (road_stroke_active or mode == "demolish"):
 		_cancel_road_mode()
 	if event is InputEventKey and event.pressed and event.keycode == KEY_R:
 		_rotate_build_item()
@@ -1732,24 +1782,25 @@ func _unhandled_input(event: InputEvent) -> void:
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 		else:
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
-	if event is InputEventMouseButton or event is InputEventMouseMotion:
-		_update_hand_cursor(event.position)
-	elif event is InputEventScreenTouch or event is InputEventScreenDrag:
+	if event is InputEventMouseButton or event is InputEventScreenTouch:
 		_update_hand_cursor(event.position)
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
 			mouse_down = true
 			tap_candidate = true
 			moved = 0.0
+			if mode == "demolish":
+				_update_demolish_hover(event.position, true)
+				demolish_click_cell = demolish_hover_cell
 			if moving_ghost == null:
-				press_active = not _is_road_type(mode)
+				press_active = mode != "demolish" and not _is_voirie_type(mode)
 				press_elapsed = 0.0
 				press_start = event.position
 				press_checked = false
 				press_target_cell = Vector2i(-1, -1)
 				long_press_done = false
 				pan_after_press = false
-				if _is_road_type(mode):
+				if _is_voirie_type(mode):
 					_begin_road_stroke(event.position)
 				else:
 					_update_ghost(event.position)
@@ -1776,6 +1827,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			_zoom(1.1)
 	elif event is InputEventMouseMotion:
+		if mode == "demolish":
+			_update_hand_cursor(event.position)
+			return
+		var camera_moved := false
 		if mouse_down and not long_press_done:
 			moved += event.relative.length()
 			if moved > TAP_MAX_MOVE:
@@ -1785,18 +1840,27 @@ func _unhandled_input(event: InputEvent) -> void:
 			_extend_road_stroke(event.position)
 		elif right_down:
 			_pan(event.relative)
+			camera_moved = true
 		elif moving_ghost != null:
 			_update_moving_ghost(event.position)
 		elif long_press_done:
 			if pan_after_press:
 				_pan(event.relative)
+				camera_moved = true
+		elif mouse_down and moved > TAP_MAX_MOVE:
+			if cam_dist < 184.0:
+				_pan(event.relative)
+			else:
+				_rotate_view(event.relative)
+			camera_moved = true
 		else:
 			_update_ghost(event.position)
-			if mouse_down and moved > TAP_MAX_MOVE:
-				if cam_dist < 184.0:
-					_pan(event.relative)
-				else:
-					_rotate_view(event.relative)
+		if camera_moved:
+			if ghost_node != null:
+				ghost_node.visible = false
+			_update_hand_cursor_position(event.position)
+		else:
+			_update_hand_cursor(event.position)
 	elif event is InputEventScreenTouch:
 		if event.pressed:
 			touches[event.index] = event.position
@@ -1804,15 +1868,21 @@ func _unhandled_input(event: InputEvent) -> void:
 				tap_candidate = true
 				moved = 0.0
 				pinch_dist = 0.0
+				if mode == "demolish":
+					_update_demolish_hover(event.position, true)
+					demolish_click_cell = demolish_hover_cell
 				if moving_ghost == null:
-					press_active = true
+					press_active = mode != "demolish" and not _is_voirie_type(mode)
 					press_elapsed = 0.0
 					press_start = event.position
 					press_checked = false
 					press_target_cell = Vector2i(-1, -1)
 					long_press_done = false
 					pan_after_press = false
-					_update_ghost(event.position)
+					if _is_voirie_type(mode):
+						_begin_road_stroke(event.position)
+					else:
+						_update_ghost(event.position)
 			else:
 				tap_candidate = false
 				press_active = false
@@ -1827,7 +1897,9 @@ func _unhandled_input(event: InputEvent) -> void:
 					var p2: Vector2 = touches[ids[1]]
 					pinch_dist = p1.distance_to(p2)
 		else:
-			if moving_ghost != null:
+			if road_stroke_active:
+				_finish_road_stroke(event.position)
+			elif moving_ghost != null:
 				if touches.size() == 1 and tap_candidate and moved <= TAP_MAX_MOVE:
 					handle_tap(event.position)
 			elif long_press_done and touches.size() == 1:
@@ -1850,13 +1922,22 @@ func _unhandled_input(event: InputEvent) -> void:
 			if moved > TAP_MAX_MOVE:
 				tap_candidate = false
 				press_active = false
+		if mode == "demolish":
+			_update_hand_cursor(event.position)
+			return
+		if road_stroke_active and touches.size() == 1:
+			_extend_road_stroke(event.position)
+			_update_hand_cursor_position(event.position)
+			return
+		var camera_moved := false
 		if moving_ghost != null:
 			_update_moving_ghost(event.position)
 		elif long_press_done:
 			if pan_after_press and touches.size() == 1:
 				_pan(delta)
+				camera_moved = true
 		else:
-			if touches.size() == 1:
+			if touches.size() == 1 and moved <= TAP_MAX_MOVE:
 				_update_ghost(event.position)
 			if touches.size() >= 2:
 				_clear_ghost()
@@ -1869,13 +1950,22 @@ func _unhandled_input(event: InputEvent) -> void:
 				elif absf(d - pinch_dist) > 4.0:
 					_zoom(clampf(pinch_dist / d, 0.9, 1.1))
 					pinch_dist = d
+					camera_moved = true
 				else:
 					_pan(delta * 0.5)
+					camera_moved = true
 			elif moved > TAP_MAX_MOVE:
 				if cam_dist < 184.0:
 					_pan(delta)
 				else:
 					_rotate_view(delta)
+				camera_moved = true
+		if camera_moved:
+			if ghost_node != null:
+				ghost_node.visible = false
+			_update_hand_cursor_position(event.position)
+		else:
+			_update_hand_cursor(event.position)
 
 
 func handle_tap(screen_pos: Vector2) -> void:
@@ -2130,14 +2220,25 @@ func _find_connected_roads(start_cell: Vector2i) -> Dictionary:
 	return result
 
 
+func _pedestrian_target() -> int:
+	if population <= 0:
+		return 0
+	return clampi(int(ceil(float(population) / PEDESTRIANS_PER_RESIDENT)), 1, MAX_PEDESTRIANS)
+
+
+func _traffic_count(is_car: bool) -> int:
+	var count := 0
+	for agent in traffic_agents:
+		if bool(agent.get("is_car", false)) == is_car:
+			count += 1
+	return count
+
+
 func _spawn_traffic_agent() -> void:
-	if traffic_agents.size() >= 10:
-		return
-	var is_car := rng.randf() < 0.4
-	if is_car:
-		_spawn_car()
-	else:
+	if _traffic_count(false) < _pedestrian_target():
 		_spawn_pedestrian()
+	elif _traffic_count(true) < MAX_CARS:
+		_spawn_car()
 
 
 func _spawn_car() -> void:
@@ -2177,12 +2278,7 @@ func _spawn_car() -> void:
 
 
 func _spawn_pedestrian() -> void:
-	var has_housing := false
-	for cell in buildings:
-		if DEFS[buildings[cell]["type"]]["cat"] == "habitation":
-			has_housing = true
-			break
-	if not has_housing:
+	if population <= 0 or _traffic_count(false) >= _pedestrian_target():
 		return
 	var half := MAP_CELLS * BUILD_CELL / 2.0 - 10.0
 	for attempt in range(10):
@@ -2255,7 +2351,24 @@ func _traffic_position(from_cell: Vector2i, to_cell: Vector2i, t: float) -> Vect
 	return Vector3(pos.x, 0.05, pos.z)
 
 
+func _reconcile_pedestrians() -> void:
+	var excess := _traffic_count(false) - _pedestrian_target()
+	if excess <= 0:
+		return
+	for i in range(traffic_agents.size() - 1, -1, -1):
+		if excess <= 0:
+			break
+		var agent: Dictionary = traffic_agents[i]
+		if not agent.get("free_roam", false):
+			continue
+		if agent["node"] != null and is_instance_valid(agent["node"]):
+			agent["node"].queue_free()
+		traffic_agents.remove_at(i)
+		excess -= 1
+
+
 func _update_traffic(delta: float) -> void:
+	_reconcile_pedestrians()
 	traffic_timer += delta
 	if traffic_timer >= 5.0:
 		traffic_timer = 0.0
@@ -2450,10 +2563,12 @@ func _cancel_road_mode() -> void:
 	press_active = false
 	long_press_done = false
 	pan_after_press = false
+	_clear_demolish_hover()
 	_clear_ghost()
 	mode = "explorer"
 	build_rotation = 0
 	build_rotation_manual = false
+	_update_cursor_appearance()
 	_set_selected("Mode Explorer - pose annulee")
 	_update_road_controls()
 
@@ -2462,11 +2577,13 @@ func _update_road_controls() -> void:
 	if road_edit_mode:
 		return
 	var placing_mode := mode != "explorer" and mode != "demolish"
+	var demolish_mode := mode == "demolish"
 	var menu_open := false
 	if menu_panel != null:
 		menu_open = menu_panel.visible
 	if cancel_road_button != null:
-		cancel_road_button.visible = placing_mode and not menu_open
+		cancel_road_button.visible = (placing_mode or demolish_mode) and not menu_open
+		cancel_road_button.tooltip_text = "Quitter le mode suppression" if demolish_mode else "Arreter la pose d'objets"
 	if rotation_button != null:
 		rotation_button.visible = placing_mode and not menu_open
 		rotation_button.offset_left = 94.0
@@ -2724,6 +2841,10 @@ func _toggle_menu(open: bool) -> void:
 	if open:
 		_clear_ghost()
 		_clear_item_actions()
+		if mode == "demolish":
+			mode = "explorer"
+			_clear_demolish_hover()
+			_update_cursor_appearance()
 	menu_panel.visible = open
 	_update_road_controls()
 
@@ -2832,11 +2953,11 @@ func _make_rotation_icon() -> ImageTexture:
 	return ImageTexture.create_from_image(img)
 
 
-func _make_hand_icon() -> ImageTexture:
+func _make_hand_icon(red: bool = false) -> ImageTexture:
 	var img := Image.create(48, 48, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
-	var outline := Color(0.25, 0.18, 0.12)
-	var skin := Color(0.95, 0.75, 0.55)
+	var outline := Color(0.45, 0.08, 0.06) if red else Color(0.25, 0.18, 0.12)
+	var skin := Color(0.95, 0.25, 0.20) if red else Color(0.95, 0.75, 0.55)
 	_icon_rect(img, 12, 20, 26, 22, outline)
 	_icon_rect(img, 15, 23, 20, 16, skin)
 	for x in [13, 20, 27, 34]:
@@ -3362,13 +3483,82 @@ func _ray_aabb_distance(origin: Vector3, direction: Vector3, box: AABB) -> float
 	return maxf(t_min, 0.0)
 
 
-func _sell_at_screen(screen_pos: Vector2) -> void:
-	var cell = _building_at_screen(screen_pos)
-	if cell == null:
-		_message("Touche un batiment a vendre !")
+func _restore_demolish_material(node: Node) -> void:
+	if node is GeometryInstance3D:
+		if node.has_meta("demolish_original_material"):
+			node.material_override = node.get_meta("demolish_original_material")
+			node.remove_meta("demolish_original_material")
+		if node.has_meta("demolish_original_shadow"):
+			node.cast_shadow = node.get_meta("demolish_original_shadow")
+			node.remove_meta("demolish_original_shadow")
+	for child in node.get_children():
+		_restore_demolish_material(child)
+
+
+func _set_demolish_material(node: Node) -> void:
+	if node is GeometryInstance3D:
+		if not node.has_meta("demolish_original_material"):
+			node.set_meta("demolish_original_material", node.material_override)
+			node.set_meta("demolish_original_shadow", node.cast_shadow)
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(1.0, 0.25, 0.20, 0.42)
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.roughness = 1.0
+		mat.emission_enabled = true
+		mat.emission = Color(0.35, 0.02, 0.01)
+		node.material_override = mat
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for child in node.get_children():
+		_set_demolish_material(child)
+
+
+func _restore_demolish_hover_node() -> void:
+	if demolish_hover_cell.x >= 0 and buildings.has(demolish_hover_cell):
+		var node = buildings[demolish_hover_cell]["node"]
+		if node != null and is_instance_valid(node):
+			_restore_demolish_material(node)
+	demolish_hover_cell = Vector2i(-1, -1)
+
+
+func _clear_demolish_hover() -> void:
+	_restore_demolish_hover_node()
+	demolish_click_cell = Vector2i(-1, -1)
+	demolish_last_pick_msec = -1000
+	demolish_last_pick_position = Vector2(-1000, -1000)
+
+
+func _update_demolish_hover(screen_pos: Vector2, force: bool = false) -> void:
+	if mode != "demolish" or camera == null:
 		return
+	var now := Time.get_ticks_msec()
+	if not force and now - demolish_last_pick_msec < 40 and screen_pos.distance_to(demolish_last_pick_position) < 6.0:
+		return
+	demolish_last_pick_msec = now
+	demolish_last_pick_position = screen_pos
+	var cell = _building_at_screen(screen_pos, 0.0, true)
+	if cell == null:
+		cell = Vector2i(-1, -1)
+	if cell == demolish_hover_cell:
+		return
+	_restore_demolish_hover_node()
+	demolish_hover_cell = cell
+	if demolish_hover_cell.x >= 0 and buildings.has(demolish_hover_cell):
+		var node = buildings[demolish_hover_cell]["node"]
+		if node != null and is_instance_valid(node):
+			_set_demolish_material(node)
+
+
+func _sell_at_screen(screen_pos: Vector2) -> void:
+	var cell := demolish_click_cell
+	if cell.x < 0 or not buildings.has(cell):
+		_update_demolish_hover(screen_pos, true)
+		cell = demolish_hover_cell
+	if cell.x < 0 or not buildings.has(cell):
+		_message("Survole un objet pour le selectionner avant de cliquer.")
+		return
+	_clear_demolish_hover()
 	_sell_building(cell)
-	_return_to_base()
+	_set_selected("Mode suppression : survole un objet puis clique pour le vendre")
 
 
 func _sell_building(cell: Vector2i) -> void:
@@ -3395,7 +3585,7 @@ func _sell_building(cell: Vector2i) -> void:
 		enterprises -= 1
 	if kind == "ecole":
 		schools -= 1
-	if kind == "route":
+	if _is_road_type(kind):
 		_refresh_road_network()
 	_message("%s vendue : +%d d'argent" % [building_display_name(kind, int(b["level"])), refund])
 
@@ -3643,6 +3833,10 @@ func _is_road_type(type: String) -> bool:
 	return type == "route" or type == "chemin"
 
 
+func _is_voirie_type(type: String) -> bool:
+	return DEFS.has(type) and str(DEFS[type].get("cat", "")) == "voirie"
+
+
 func _setup_sizes() -> void:
 	for kind in DEFS:
 		var def: Dictionary = DEFS[kind]
@@ -3701,6 +3895,21 @@ func make_building(kind: String, building_level: int = 1) -> Node3D:
 
 func _add_housing_defs() -> void:
 	CATEGORIES["habitation"] = []
+	DEFS["petite_maison_classique"] = {
+		"name": "Maison classique",
+		"cat": "habitation",
+		"cost": 50,
+		"xp": 15,
+		"unlock": 1,
+		"time": 300.0,
+		"income": 10,
+		"random": false,
+		"capacity": HOUSE_BASE_POPULATION,
+		"hcat": "petite_maison",
+		"style": "classique",
+		"coin_h": 2.2
+	}
+	CATEGORIES["habitation"].append("petite_maison_classique")
 	for hcat in HOUSING_CATS:
 		var base: Dictionary = HOUSING_CATS[hcat]
 		for style in STYLES:

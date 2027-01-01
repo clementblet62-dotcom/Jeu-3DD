@@ -705,6 +705,21 @@ func make_structure(kind: String, _def: Dictionary) -> Node3D:
 	return root
 
 
+func _add_mairie_window(root: Node3D, center: Vector3, window_size: Vector2, axis: String, direction: float, black: Color, glass: Color) -> void:
+	var w := window_size.x
+	var h := window_size.y
+	if axis == "z":
+		root.add_child(_box(Vector3(w, h, 0.10), center, black))
+		root.add_child(_box(Vector3(w - 0.10, h - 0.10, 0.12), center + Vector3(0, 0, direction * 0.02), glass))
+		root.add_child(_box(Vector3(0.035, h - 0.10, 0.13), center + Vector3(0, 0, direction * 0.03), black))
+		root.add_child(_box(Vector3(w - 0.10, 0.035, 0.13), center + Vector3(0, 0, direction * 0.03), black))
+	else:
+		root.add_child(_box(Vector3(0.10, h, w), center, black))
+		root.add_child(_box(Vector3(0.12, h - 0.10, w - 0.10), center + Vector3(direction * 0.02, 0, 0), glass))
+		root.add_child(_box(Vector3(0.13, h - 0.10, 0.035), center + Vector3(direction * 0.03, 0, 0), black))
+		root.add_child(_box(Vector3(0.13, 0.035, w - 0.10), center + Vector3(direction * 0.03, 0, 0), black))
+
+
 func make_mairie(building_level: int = 1) -> Node3D:
 	var root := Node3D.new()
 	var lvl := clampi(building_level, 1, 10)
@@ -756,29 +771,23 @@ func make_mairie(building_level: int = 1) -> Node3D:
 	var window_h := floor_height * 0.62
 	for floor_index in range(3):
 		var window_y := stair_height + (float(floor_index) + 0.5) * floor_height
-		var current_window_w := window_w
-		var side_border := 0.05
-		var mullion_w := 0.035
-		if floor_index == 0:
-			current_window_w = 0.40
-			side_border = 0.03
-			mullion_w = 0.025
 		for wx in [-0.82, 0.82]:
-			root.add_child(_box(Vector3(current_window_w, window_h, 0.10), Vector3(wx, window_y, window_z), black))
-			root.add_child(_box(Vector3(current_window_w - side_border * 2.0, window_h - 0.10, 0.12), Vector3(wx, window_y, window_z + 0.02), glass))
-			root.add_child(_box(Vector3(mullion_w, window_h - 0.10, 0.13), Vector3(wx, window_y, window_z + 0.03), black))
-			root.add_child(_box(Vector3(current_window_w - side_border * 2.0, 0.035, 0.13), Vector3(wx, window_y, window_z + 0.03), black))
+			_add_mairie_window(root, Vector3(wx, window_y, window_z), Vector2(window_w, window_h), "z", 1.0, black, glass)
+		for side: float in [-1.0, 1.0]:
+			for i in range(3):
+				var wz := body_z + (float(i) - 1.0) * body_d / 4.0
+				_add_mairie_window(root, Vector3(side * (width / 2.0 + 0.09), window_y, wz), Vector2(window_w, window_h), "x", side, black, glass)
 	for floor_index in range(1, 3):
 		var band_y := stair_height + float(floor_index) * floor_height
 		root.add_child(_box(Vector3(width + 0.06, 0.04, body_d + 0.06), Vector3(0, band_y, body_z), frame))
 
 	var facade_band_y := wall_h - 0.12
 	var facade_band_z := facade_z + 0.10
-	root.add_child(_box(Vector3(width + 0.12, 0.08, 0.12), Vector3(0, facade_band_y, facade_band_z), frame))
+	root.add_child(_box(Vector3(width + 0.12, 0.025, 0.06), Vector3(0, facade_band_y, facade_band_z), black))
 	for side: float in [-1.0, 1.0]:
-		root.add_child(_box(Vector3(0.08, facade_band_y, 0.12), Vector3(side * (width / 2.0 + 0.02), facade_band_y / 2.0, facade_band_z), frame))
+		root.add_child(_box(Vector3(0.025, facade_band_y, 0.06), Vector3(side * (width / 2.0 + 0.02), facade_band_y / 2.0, facade_band_z), black))
 
-	var balcony_y := wall_h - floor_height
+	var balcony_y := stair_height
 	var balcony_z := facade_z + 0.18
 	var balcony_w := width + 0.40
 	var balcony_d := 0.36
@@ -788,8 +797,10 @@ func make_mairie(building_level: int = 1) -> Node3D:
 		root.add_child(_box(Vector3(0.025, 0.12, 0.025), Vector3(x, balcony_y + 0.06, facade_z + balcony_d), frame))
 	for side: float in [-1.0, 1.0]:
 		root.add_child(_box(Vector3(0.04, 0.03, balcony_d), Vector3(side * balcony_w / 2.0, balcony_y + 0.12, balcony_z), frame))
-	for x in [-1.34, -1.18, 1.18, 1.34]:
-		root.add_child(_cylinder(Vector3(x, balcony_y / 2.0, facade_z + 0.32), 0.055, balcony_y, frame))
+	for side: float in [-1.0, 1.0]:
+		var column_x := side * (stair_width / 2.0 + 0.12)
+		var column_height := maxf(0.12, balcony_y - 0.06)
+		root.add_child(_cylinder(Vector3(column_x, column_height / 2.0, facade_z + 0.32), 0.07, column_height, stone_dark))
 
 	var roof_y := wall_h
 	var roof_overhang := 0.2
@@ -1020,6 +1031,16 @@ func make_route_shape(shape: String, kind: String = "route") -> Node3D:
 				return _with_pick_aabb(_make_chemin_intersection())
 			_:
 				return _with_pick_aabb(_make_chemin_straight())
+	if kind == "trottoir":
+		var trottoir_model := make_trottoir()
+		_with_pick_aabb(trottoir_model)
+		_batch_static_meshes(trottoir_model)
+		return trottoir_model
+	if kind == "trottoir_2":
+		var paved_model := make_trottoir_2()
+		_with_pick_aabb(paved_model)
+		_batch_static_meshes(paved_model)
+		return paved_model
 	match shape:
 		"curve":
 			return _with_pick_aabb(_make_route_curve())
