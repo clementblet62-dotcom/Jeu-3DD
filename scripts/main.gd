@@ -5,6 +5,7 @@ const Economy = preload("res://scripts/economy_config.gd")
 const UrbanContent = preload("res://scripts/urban_content.gd")
 const Construction = preload("res://scripts/construction_config.gd")
 const CoastalContent = preload("res://scripts/coastal_content.gd")
+const BuildingInfo = preload("res://scripts/building_info.gd")
 const TUTORIAL_STEPS := [
 	{"title": "Bienvenue dans ta ville", "text": "Ce didacticiel t'accompagne pour découvrir l'interface et construire ta première maison."},
 	{"title": "Barre supérieure", "text": "Habitants, solde en W, bonheur et niveau sont affichés en haut de l'écran."},
@@ -245,7 +246,11 @@ var build_info_panel: PanelContainer
 var build_info_title: Label
 var build_info_details: Label
 var build_info_icon: TextureRect
+var build_info_action_button: Button
+var build_info_return_button: Button
 var build_info_kind := ""
+var build_info_placed_mode := false
+var build_info_placed_cell := Vector2i(-1, -1)
 var settings_panel: PanelContainer
 var mail_button: Button
 var mail_badge: Label
@@ -1553,6 +1558,8 @@ func _update_utility_services(delta: float) -> void:
 				_open_public_services_info()
 			else:
 				_update_building_charges_info(buildings[info_cell], DEFS[buildings[info_cell]["type"]])
+		if build_info_panel != null and build_info_panel.visible and build_info_placed_mode and (buildings.has(build_info_placed_cell) or rivers.has(build_info_placed_cell)):
+			_refresh_placed_info(report)
 	if clock_label != null:
 		clock_label.text = Utilities.format_game_time(utility_services.minute)
 	_update_mail_badge()
@@ -1735,15 +1742,21 @@ func _create_build_info_panel(layer: CanvasLayer) -> void:
 	build_info_details = _make_label(18)
 	build_info_details.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	build_info_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	build_info_details.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	build_info_details.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	build_info_details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	build_info_details.add_theme_color_override("font_color", Color.BLACK)
 	if rubik_medium != null:
 		build_info_details.add_theme_font_override("font", rubik_medium)
-	title_box.add_child(build_info_details)
+	var details_scroll := ScrollContainer.new()
+	details_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	details_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	title_box.add_child(details_scroll)
+	details_scroll.add_child(build_info_details)
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 10)
 	box.add_child(actions)
 	var place_button := _make_tool_button("PLACER", 20)
+	build_info_action_button = place_button
 	place_button.custom_minimum_size = Vector2(0, 56)
 	place_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var green := StyleBoxFlat.new()
@@ -1760,9 +1773,10 @@ func _create_build_info_panel(layer: CanvasLayer) -> void:
 		place_button.add_theme_color_override(color_name, Color.WHITE)
 	if rubik_bold != null:
 		place_button.add_theme_font_override("font", rubik_bold)
-	place_button.pressed.connect(_confirm_build_placement)
+	place_button.pressed.connect(_on_build_info_action_pressed)
 	actions.add_child(place_button)
 	var return_button := _make_tool_button("RETOUR", 18)
+	build_info_return_button = return_button
 	return_button.custom_minimum_size = Vector2(0, 56)
 	return_button.flat = true
 	return_button.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
@@ -1781,6 +1795,15 @@ func _show_build_info(kind: String) -> void:
 	if DEFS[kind]["cat"] == "habitation" and not DEFS[kind].get("collective_residence", false):
 		_tutorial_action("house")
 	build_info_kind = kind
+	build_info_placed_mode = false
+	build_info_placed_cell = Vector2i(-1, -1)
+	if build_info_action_button != null:
+		build_info_action_button.visible = true
+		build_info_action_button.text = "PLACER"
+	if build_info_return_button != null:
+		build_info_return_button.text = "RETOUR"
+	if info_panel != null:
+		info_panel.visible = false
 	mode = "explorer"
 	_clear_ghost()
 	_clear_demolish_hover()
@@ -1791,6 +1814,104 @@ func _show_build_info(kind: String) -> void:
 		menu_panel.visible = true
 	build_info_panel.visible = true
 	_update_road_controls()
+
+
+func _on_build_info_action_pressed() -> void:
+	if not build_info_placed_mode:
+		_confirm_build_placement()
+		return
+	if rivers.has(build_info_placed_cell) or not buildings.has(build_info_placed_cell):
+		return
+	var cell := build_info_placed_cell
+	var kind := str(buildings[cell]["type"])
+	_close_build_info()
+	info_cell = cell
+	if _is_road_type(kind):
+		_enter_road_edit_mode(cell)
+	elif kind == "mairie":
+		_open_public_services_info()
+	else:
+		_open_building_info(cell)
+
+
+func _open_placed_info(cell: Vector2i, report_override: Dictionary = {}) -> void:
+	var river_mode := rivers.has(cell)
+	if not river_mode and not buildings.has(cell):
+		return
+	build_info_placed_mode = true
+	build_info_placed_cell = cell
+	build_info_kind = ""
+	info_cell = cell
+	mode = "explorer"
+	_clear_ghost()
+	_clear_demolish_hover()
+	if info_panel != null:
+		info_panel.visible = false
+	if menu_panel != null:
+		menu_panel.visible = false
+	if river_mode:
+		build_info_title.text = "Rivière"
+		build_info_icon.texture = _icon_for("riviere")
+		if build_info_action_button != null:
+			build_info_action_button.visible = false
+	else:
+		var b: Dictionary = buildings[cell]
+		var kind := str(b["type"])
+		build_info_title.text = building_display_name(kind, int(b.get("level", 1)))
+		build_info_icon.texture = _icon_for(kind)
+		if build_info_action_button != null:
+			build_info_action_button.visible = true
+			if _is_road_type(kind):
+				build_info_action_button.text = "MODIFIER LA VOIRIE"
+			elif kind == "mairie":
+				build_info_action_button.text = "TABLEAU DE BORD"
+			else:
+				build_info_action_button.text = "GESTION"
+	if build_info_return_button != null:
+		build_info_return_button.text = "FERMER"
+	_refresh_placed_info(report_override)
+	build_info_panel.visible = true
+	_update_road_controls()
+
+
+func _refresh_placed_info(report_override: Dictionary = {}) -> void:
+	if not build_info_placed_mode:
+		return
+	if not buildings.has(build_info_placed_cell) and not rivers.has(build_info_placed_cell):
+		return
+	build_info_details.text = _placed_info_text(build_info_placed_cell, report_override)
+
+
+func _placed_info_text(cell: Vector2i, report_override: Dictionary = {}) -> String:
+	if rivers.has(cell):
+		return _river_info_text(cell, report_override)
+	if not buildings.has(cell):
+		return ""
+	var b: Dictionary = buildings[cell]
+	var kind := str(b["type"])
+	if not DEFS.has(kind):
+		return ""
+	var def: Dictionary = DEFS[kind]
+	var category_key := str(def.get("menu_cat", def.get("cat", "")))
+	var category_name := str(CAT_NAMES.get(category_key, category_key))
+	return BuildingInfo.text_for_building(cell, b, buildings, DEFS, utility_services, population, bonheur, level, _current_game_minute(), category_name, report_override)
+
+
+func _river_info_text(cell: Vector2i, report_override: Dictionary = {}) -> String:
+	if not rivers.has(cell):
+		return ""
+	var river: Dictionary = rivers[cell]
+	var pseudo_building := {
+		"type": "riviere", "level": 1, "progress": 0.0, "pending": 0, "coin": null,
+		"construction_start": _current_game_minute(), "construction_duration": 0.0,
+		"construction_complete": true, "construction_notified": true, "bridge": false
+	}
+	var report: Dictionary = report_override
+	if report.is_empty():
+		report = utility_services.calculate_report(buildings, DEFS, population, level)
+	var text := BuildingInfo.text_for_building(cell, pseudo_building, buildings, DEFS, utility_services, population, bonheur, level, _current_game_minute(), "Voirie", report)
+	var occupied_cells: Array = river.get("cells", [])
+	return text + "\n\nRivière tracée : %d cases occupées." % occupied_cells.size()
 
 
 func _format_payback_hours(hours: float) -> String:
@@ -1864,11 +1985,14 @@ func _confirm_build_placement() -> void:
 
 
 func _close_build_info() -> void:
+	var was_placed := build_info_placed_mode
 	if build_info_panel != null:
 		build_info_panel.visible = false
 	build_info_kind = ""
+	build_info_placed_mode = false
+	build_info_placed_cell = Vector2i(-1, -1)
 	if menu_panel != null:
-		menu_panel.visible = true
+		menu_panel.visible = not was_placed
 
 
 func _create_xp_popup(layer: CanvasLayer) -> void:
@@ -2083,6 +2207,8 @@ func _select_category(cat: String) -> void:
 	if build_info_panel != null:
 		build_info_panel.visible = false
 	build_info_kind = ""
+	build_info_placed_mode = false
+	build_info_placed_cell = Vector2i(-1, -1)
 	if cat == "utilities":
 		cat = "services_publics"
 	if cat != "explorer" and not CATEGORIES.has(cat):
@@ -2326,6 +2452,8 @@ func _select_tool(kind: String) -> void:
 	if build_info_panel != null:
 		build_info_panel.visible = false
 	build_info_kind = ""
+	build_info_placed_mode = false
+	build_info_placed_cell = Vector2i(-1, -1)
 	_clear_item_actions()
 	_clear_ghost()
 	_clear_demolish_hover()
@@ -3162,6 +3290,10 @@ func _return_to_base() -> void:
 	_clear_ghost()
 	if info_panel != null:
 		info_panel.visible = false
+	if build_info_panel != null:
+		build_info_panel.visible = false
+	build_info_placed_mode = false
+	build_info_placed_cell = Vector2i(-1, -1)
 	if menu_panel != null:
 		menu_panel.visible = false
 	_set_selected("Mode Explorer")
@@ -3984,6 +4116,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func handle_tap(screen_pos: Vector2) -> void:
+	if build_info_panel != null and build_info_panel.visible:
+		return
 	if road_edit_mode:
 		var road_cell = _building_at_screen(screen_pos)
 		if road_cell != null and _is_road_type(buildings[road_cell]["type"]) and road_edit_cells.has(road_cell):
@@ -4013,30 +4147,49 @@ func handle_tap(screen_pos: Vector2) -> void:
 		return
 	var coin_cell = _coin_at_screen(screen_pos)
 	if coin_cell != null:
+		last_tap_cell = coin_cell
+		last_tap_time = Time.get_ticks_msec() / 1000.0
 		_collect_building(coin_cell)
 		_update_stats()
 		return
 	var info_cell_tapped = _building_at_screen(screen_pos)
+	if info_cell_tapped == null:
+		var river_tapped = _river_primary_at_screen(screen_pos)
+		if river_tapped != null:
+			info_cell_tapped = river_tapped
 	if info_cell_tapped != null:
+		if rivers.has(info_cell_tapped):
+			var now_river := Time.get_ticks_msec() / 1000.0
+			if info_cell_tapped == last_tap_cell and now_river - last_tap_time < 0.5:
+				_open_placed_info(info_cell_tapped)
+				last_tap_cell = Vector2i(-1, -1)
+				last_tap_time = 0.0
+			else:
+				last_tap_cell = info_cell_tapped
+				last_tap_time = now_river
+				_message("Double-clic pour ouvrir la fiche de la rivière !")
+			return
 		var b: Dictionary = buildings[info_cell_tapped]
 		if _is_road_type(b["type"]):
 			var now_route := Time.get_ticks_msec() / 1000.0
 			if info_cell_tapped == last_tap_cell and now_route - last_tap_time < 0.5:
-				_enter_road_edit_mode(info_cell_tapped)
+				_open_placed_info(info_cell_tapped)
 				last_tap_cell = Vector2i(-1, -1)
 				last_tap_time = 0.0
 			else:
 				last_tap_cell = info_cell_tapped
 				last_tap_time = now_route
-				_message("Double-clic sur la route pour la modifier !")
+				_message("Double-clic pour ouvrir la fiche de la voirie !")
 			return
 		if DEFS[b["type"]]["cat"] != "habitation" and b["pending"] > 0 and b["coin"] != null and b["coin"].visible:
+			last_tap_cell = info_cell_tapped
+			last_tap_time = Time.get_ticks_msec() / 1000.0
 			_collect_building(info_cell_tapped)
 			_update_stats()
 			return
 		var now := Time.get_ticks_msec() / 1000.0
 		if info_cell_tapped == last_tap_cell and now - last_tap_time < 0.5:
-			_open_building_info(info_cell_tapped)
+			_open_placed_info(info_cell_tapped)
 			last_tap_cell = Vector2i(-1, -1)
 			last_tap_time = 0.0
 		else:
@@ -5548,6 +5701,8 @@ func _toggle_menu(open: bool) -> void:
 	if build_info_panel != null:
 		build_info_panel.visible = false
 	build_info_kind = ""
+	build_info_placed_mode = false
+	build_info_placed_cell = Vector2i(-1, -1)
 	if open:
 		_clear_ghost()
 		_clear_item_actions()
@@ -6677,6 +6832,8 @@ func _sell_at_screen(screen_pos: Vector2) -> void:
 func _remove_river(cell: Vector2i) -> bool:
 	if not rivers.has(cell):
 		return false
+	if build_info_placed_mode and build_info_placed_cell == cell:
+		_close_build_info()
 	var river: Dictionary = rivers[cell]
 	var river_cells_to_remove: Array = river.get("cells", [])
 	for other_cell in buildings:
@@ -6710,6 +6867,8 @@ func _remove_river(cell: Vector2i) -> bool:
 
 
 func _sell_building(cell: Vector2i) -> void:
+	if build_info_placed_mode and build_info_placed_cell == cell:
+		_close_build_info()
 	var b: Dictionary = buildings[cell]
 	var def: Dictionary = DEFS[b["type"]]
 	var invested := int(def["cost"])
