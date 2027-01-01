@@ -43,6 +43,23 @@ const ARCHITECTURE_HOUSES := {
 	"maison_bourgeoise": {"name": "Maison bourgeoise", "base": "grand_appart", "unlock": 6, "architecture": "bourgeoise"},
 	"maison_mediterraneenne": {"name": "Maison méditerranéenne", "base": "grande_maison", "unlock": 4, "architecture": "mediterraneenne"}
 }
+const PUBLIC_SERVICE_GROUPS := {
+	"pompiers": "Pompiers",
+	"police": "Police",
+	"sante": "Santé",
+	"education": "Éducation"
+}
+const PUBLIC_SERVICE_DEFS := {
+	"caserne_pompiers": {"name": "Caserne de pompiers", "group": "pompiers", "size": 5, "cost": 250, "xp": 25, "unlock": 3},
+	"centre_secours_principal": {"name": "Centre de secours principal", "group": "pompiers", "size": 7, "cost": 500, "xp": 40, "unlock": 8},
+	"commissariat_police": {"name": "Commissariat de police", "group": "police", "size": 5, "cost": 250, "xp": 25, "unlock": 4},
+	"hotel_de_police": {"name": "Hôtel de police", "group": "police", "size": 7, "cost": 500, "xp": 40, "unlock": 9},
+	"clinique": {"name": "Clinique", "group": "sante", "size": 5, "cost": 200, "xp": 25, "unlock": 5},
+	"hopital_central": {"name": "Hôpital", "group": "sante", "size": 7, "cost": 500, "xp": 40, "unlock": 10},
+	"ecole_primaire": {"name": "École primaire", "group": "education", "size": 5, "cost": 150, "xp": 20, "unlock": 3},
+	"college_public": {"name": "Collège", "group": "education", "size": 7, "cost": 300, "xp": 35, "unlock": 7},
+	"lycee_moderne": {"name": "Lycée", "group": "education", "size": 7, "cost": 450, "xp": 45, "unlock": 10}
+}
 const HOUSING_LEVEL_NAMES := [
 	"Bungalow", "Maison", "Maison", "Appartement", "Appartement",
 	"Immeuble", "Immeuble", "Gratte-ciel", "Gratte-ciel", "Ville"
@@ -171,6 +188,7 @@ var road_stroke_lock_axis := "none"
 var road_stroke_lock_point := Vector3.ZERO
 var road_ghost_materials: Dictionary = {}
 var current_category := "service"
+var current_public_subcategory := ""
 var argent := 500
 var population := 0
 var bonheur := 100
@@ -262,6 +280,7 @@ func _ready() -> void:
 	rng.randomize()
 	_add_housing_defs()
 	_add_commodite_defs()
+	_add_public_service_defs()
 	_setup_sizes()
 	_filter_defs()
 	_setup_fonts()
@@ -918,6 +937,9 @@ func _build_info_text(kind: String) -> String:
 	lines.append("Coût : %s" % ("gratuit" if int(def["cost"]) == 0 else str(def["cost"])))
 	lines.append("XP à la construction : %d" % int(def["xp"]))
 	lines.append("Emprise : %d × %d cases" % [_size_x(def), _size_z(def)])
+	if def.get("public_service", false):
+		lines.append("Service : %s" % PUBLIC_SERVICE_GROUPS.get(def["public_group"], def["public_group"]))
+		lines.append("Service public : +30 bonheur")
 	if def["cat"] == "habitation":
 		lines.append("Capacité : %d habitants" % _housing_population(1))
 		lines.append("Revenus : %d par cycle" % int(def["income"]))
@@ -1151,42 +1173,95 @@ func _select_category(cat: String) -> void:
 	if cat != "explorer" and not CATEGORIES.has(cat):
 		return
 	current_category = cat
-	for child in building_grid.get_children():
-		building_grid.remove_child(child)
-		child.queue_free()
+	if cat != "services_publics":
+		current_public_subcategory = ""
+	_clear_building_grid()
 	if cat == "explorer":
 		_select_tool("explorer")
 		_toggle_menu(false)
 		return
+	if cat == "services_publics":
+		_show_public_service_groups()
+		_set_selected("Services publics - choisis une catégorie")
+		return
 	for kind in CATEGORIES[cat]:
-		var def: Dictionary = DEFS[kind]
-		var button := _make_tool_button("", 16)
-		button.custom_minimum_size = Vector2(144, 144)
-		button.expand_icon = true
-		button.add_theme_constant_override("icon_max_width", 72)
-		button.icon = _icon_for(kind)
-		var unlocked: bool = level >= def["unlock"]
-		button.disabled = not unlocked
-		var count_text := ""
-		if SHOP_TYPES.has(kind):
-			count_text = " | %d/%d" % [_shop_count(kind), MAX_SHOPS_PER_CATEGORY]
-		if unlocked:
-			var cost_text := "gratuit"
-			if int(def["cost"]) > 0:
-				cost_text = str(def["cost"])
-			if def["cat"] == "habitation" and def.has("capacity"):
-				button.text = "%s\n%d hab. (%s)" % [def["name"], _housing_population(1), cost_text]
-			else:
-				button.text = "%s (%s%s)" % [def["name"], cost_text, count_text]
-		else:
-			button.text = "%s niv.%d%s" % [def["name"], def["unlock"], count_text]
-		button.pressed.connect(_show_build_info.bind(kind))
-		building_grid.add_child(button)
+		_add_building_menu_button(kind)
 	_set_selected("Catégorie : %s - choisis un bâtiment" % CAT_NAMES[cat])
 
 
+func _clear_building_grid() -> void:
+	if building_grid == null:
+		return
+	for child in building_grid.get_children():
+		building_grid.remove_child(child)
+		child.queue_free()
+
+
+func _show_public_service_groups() -> void:
+	current_public_subcategory = ""
+	_clear_building_grid()
+	if building_grid == null:
+		return
+	for group in PUBLIC_SERVICE_GROUPS:
+		var button := _make_tool_button(PUBLIC_SERVICE_GROUPS[group], 18)
+		button.custom_minimum_size = Vector2(144, 144)
+		var group_keys: Array = CATEGORIES["services_publics"][group]
+		if not group_keys.is_empty():
+			button.icon = _icon_for(group_keys[0])
+		button.pressed.connect(_select_public_service_group.bind(group))
+		building_grid.add_child(button)
+
+
+func _select_public_service_group(group: String) -> void:
+	if not CATEGORIES.has("services_publics") or not CATEGORIES["services_publics"].has(group):
+		return
+	current_public_subcategory = group
+	_clear_building_grid()
+	if building_grid == null:
+		return
+	var back_button := _make_tool_button("RETOUR", 16)
+	back_button.custom_minimum_size = Vector2(144, 72)
+	back_button.pressed.connect(_show_public_service_groups)
+	building_grid.add_child(back_button)
+	for kind in CATEGORIES["services_publics"][group]:
+		_add_building_menu_button(kind)
+	_set_selected("%s - choisis un bâtiment" % PUBLIC_SERVICE_GROUPS[group])
+
+
+func _add_building_menu_button(kind: String) -> void:
+	var def: Dictionary = DEFS[kind]
+	var button := _make_tool_button("", 16)
+	var is_public_service: bool = def.get("public_service", false)
+	button.custom_minimum_size = Vector2(160, 160) if is_public_service else Vector2(144, 144)
+	button.expand_icon = true
+	button.add_theme_constant_override("icon_max_width", 72)
+	button.icon = _icon_for(kind)
+	var unlocked: bool = level >= def["unlock"]
+	button.disabled = not unlocked
+	var count_text := ""
+	if SHOP_TYPES.has(kind):
+		count_text = " | %d/%d" % [_shop_count(kind), MAX_SHOPS_PER_CATEGORY]
+	var footprint_text := ""
+	if is_public_service:
+		footprint_text = "\n%d × %d cases" % [_size_x(def), _size_z(def)]
+	if unlocked:
+		var cost_text := "gratuit"
+		if int(def["cost"]) > 0:
+			cost_text = str(def["cost"])
+		if def["cat"] == "habitation" and def.has("capacity"):
+			button.text = "%s\n%d hab. (%s)%s" % [def["name"], _housing_population(1), cost_text, footprint_text]
+		else:
+			button.text = "%s (%s%s)%s" % [def["name"], cost_text, count_text, footprint_text]
+	else:
+		button.text = "%s niv.%d%s%s" % [def["name"], def["unlock"], count_text, footprint_text]
+	button.pressed.connect(_show_build_info.bind(kind))
+	building_grid.add_child(button)
+
+
 func _refresh_unlocks() -> void:
-	if current_category != "explorer" and CATEGORIES.has(current_category):
+	if current_category == "services_publics" and not current_public_subcategory.is_empty():
+		_select_public_service_group(current_public_subcategory)
+	elif current_category != "explorer" and CATEGORIES.has(current_category):
 		_select_category(current_category)
 
 
@@ -3513,7 +3588,9 @@ func _toggle_menu(open: bool) -> void:
 		if mode == "demolish":
 			mode = "explorer"
 			_clear_demolish_hover()
-		if current_category != "explorer" and CATEGORIES.has(current_category):
+		if current_category == "services_publics" and not current_public_subcategory.is_empty():
+			_select_public_service_group(current_public_subcategory)
+		elif current_category != "explorer" and CATEGORIES.has(current_category):
 			_select_category(current_category)
 	menu_panel.visible = open
 	_update_road_controls()
@@ -3795,6 +3872,61 @@ func _icon_for(kind: String) -> ImageTexture:
 				_icon_rect(img, 16, 6, 16, 38, body)
 				_icon_rect(img, 14, 3, 20, 3, roof)
 				_icon_rect(img, 23, 0, 2, 5, roof)
+	elif DEFS.has(kind) and DEFS[kind].get("public_service", false):
+		match kind:
+			"caserne_pompiers":
+				_icon_rect(img, 7, 18, 34, 24, Color(0.78, 0.25, 0.22))
+				_icon_rect(img, 11, 25, 10, 14, Color(0.18, 0.22, 0.28))
+				_icon_rect(img, 27, 25, 10, 14, Color(0.18, 0.22, 0.28))
+				_icon_circle(img, 24, 12, 4, Color(0.98, 0.80, 0.20))
+			"centre_secours_principal":
+				_icon_rect(img, 5, 20, 38, 22, Color(0.65, 0.20, 0.20))
+				_icon_rect(img, 18, 5, 12, 35, Color(0.82, 0.30, 0.24))
+				for x in [9, 20, 31]:
+					_icon_rect(img, x, 27, 7, 12, Color(0.16, 0.20, 0.26))
+				_icon_rect(img, 22, 8, 4, 8, Color(0.98, 0.85, 0.30))
+			"commissariat_police":
+				_icon_rect(img, 8, 17, 32, 25, Color(0.25, 0.38, 0.65))
+				_icon_rect(img, 20, 25, 8, 17, Color(0.15, 0.20, 0.32))
+				_icon_circle(img, 24, 14, 6, Color(0.95, 0.95, 0.90))
+			"hotel_de_police":
+				_icon_rect(img, 5, 20, 12, 22, Color(0.30, 0.42, 0.68))
+				_icon_rect(img, 31, 20, 12, 22, Color(0.30, 0.42, 0.68))
+				_icon_rect(img, 15, 12, 18, 30, Color(0.38, 0.50, 0.76))
+				_icon_rect(img, 21, 25, 6, 17, Color(0.16, 0.20, 0.32))
+				_icon_rect(img, 23, 2, 2, 10, Color(0.60, 0.60, 0.60))
+				_icon_rect(img, 25, 2, 8, 5, Color(0.85, 0.25, 0.25))
+			"clinique":
+				_icon_rect(img, 8, 17, 32, 25, Color(0.92, 0.95, 0.96))
+				_icon_rect(img, 12, 23, 10, 9, Color(0.45, 0.72, 0.84))
+				_icon_rect(img, 21, 20, 6, 18, Color(0.85, 0.20, 0.22))
+				_icon_rect(img, 15, 26, 18, 6, Color(0.85, 0.20, 0.22))
+			"hopital_central":
+				_icon_rect(img, 5, 22, 12, 20, Color(0.88, 0.92, 0.94))
+				_icon_rect(img, 31, 22, 12, 20, Color(0.88, 0.92, 0.94))
+				_icon_rect(img, 15, 10, 18, 32, Color(0.95, 0.97, 0.98))
+				_icon_rect(img, 21, 14, 6, 18, Color(0.85, 0.20, 0.22))
+				_icon_rect(img, 15, 20, 18, 6, Color(0.85, 0.20, 0.22))
+			"ecole_primaire":
+				_icon_rect(img, 8, 19, 32, 23, Color(0.96, 0.76, 0.32))
+				_icon_triangle(img, 24, 19, 18, 11, Color(0.72, 0.42, 0.24))
+				_icon_circle(img, 14, 27, 3, Color(0.85, 0.30, 0.30))
+				_icon_circle(img, 24, 27, 3, Color(0.25, 0.55, 0.75))
+				_icon_circle(img, 34, 27, 3, Color(0.35, 0.65, 0.35))
+			"college_public":
+				_icon_rect(img, 7, 17, 9, 25, Color(0.35, 0.52, 0.72))
+				_icon_rect(img, 32, 17, 9, 25, Color(0.35, 0.52, 0.72))
+				_icon_rect(img, 14, 12, 20, 12, Color(0.45, 0.62, 0.80))
+				_icon_rect(img, 14, 29, 20, 13, Color(0.35, 0.65, 0.40))
+				_icon_rect(img, 22, 23, 4, 8, Color(0.95, 0.95, 0.90))
+			"lycee_moderne":
+				_icon_rect(img, 6, 14, 10, 28, Color(0.55, 0.62, 0.70))
+				_icon_rect(img, 32, 9, 10, 33, Color(0.45, 0.55, 0.65))
+				_icon_rect(img, 16, 18, 16, 24, Color(0.65, 0.82, 0.90))
+				for x in [9, 35]:
+					for y in [19, 27, 35]:
+						_icon_rect(img, x, y, 4, 4, Color(0.90, 0.95, 1.0))
+				_icon_rect(img, 20, 25, 8, 17, Color(0.25, 0.35, 0.45))
 	else:
 		match kind:
 			"eau":
@@ -4635,6 +4767,12 @@ func _filter_defs() -> void:
 	for key in ARCHITECTURE_HOUSES:
 		CATEGORIES["habitation"].append(key)
 	CATEGORIES["proximite"] = SHOP_TYPES.duplicate()
+	CATEGORIES["services_publics"] = {}
+	for group in PUBLIC_SERVICE_GROUPS:
+		CATEGORIES["services_publics"][group] = []
+	for key in PUBLIC_SERVICE_DEFS:
+		var public_def: Dictionary = PUBLIC_SERVICE_DEFS[key]
+		CATEGORIES["services_publics"][public_def["group"]].append(key)
 	CATEGORIES["gouvernement"] = ["mairie"]
 
 
@@ -4664,6 +4802,8 @@ func _setup_sizes() -> void:
 		elif def["cat"] == "commodites":
 			var current: int = int(def.get("size", 1))
 			def["size"] = mini(current + 1, 4)
+		elif def.get("public_service", false):
+			def["size"] = maxi(_size_x(def), _size_z(def))
 		elif kind == "parc":
 			def["size"] = 3
 		elif kind == "commerce" or SHOP_TYPES.has(kind):
@@ -4682,6 +4822,27 @@ func _setup_sizes() -> void:
 			def["size_z"] = 7
 		else:
 			def["size"] = 4
+
+
+func _add_public_service_defs() -> void:
+	for key in PUBLIC_SERVICE_DEFS:
+		var public_def: Dictionary = PUBLIC_SERVICE_DEFS[key]
+		var footprint: int = int(public_def["size"])
+		DEFS[key] = {
+			"name": public_def["name"],
+			"cat": "services_publics",
+			"cost": public_def["cost"],
+			"xp": public_def["xp"],
+			"unlock": public_def["unlock"],
+			"time": 0.0,
+			"income": 0,
+			"random": false,
+			"size": footprint,
+			"size_x": footprint,
+			"size_z": footprint,
+			"public_service": true,
+			"public_group": public_def["group"]
+		}
 
 
 func _add_commodite_defs() -> void:

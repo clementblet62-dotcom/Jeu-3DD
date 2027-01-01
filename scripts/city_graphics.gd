@@ -19,6 +19,8 @@ func make_building(kind: String, def: Dictionary, building_level: int = 1, dims:
 	var pick_key := "%s:%d:%s" % [kind, building_level, str(dims)]
 	if kind == "petite_maison_classique":
 		return _batch_static_model(make_petite_maison_classique(building_level), kind, pick_key)
+	if def.get("public_service", false):
+		return _batch_static_model(make_public_service(kind, def), kind, pick_key)
 	if def.has("architecture"):
 		return _batch_static_model(make_custom_house(def["architecture"]), kind, pick_key)
 	if cat == "habitation":
@@ -1199,6 +1201,410 @@ func make_custom_house(architecture: String) -> Node3D:
 			root = _make_family_house()
 	root.set_meta("reserved_footprint", Vector2(4, 4))
 	root.set_meta("custom_architecture", architecture)
+	return root
+
+
+func _new_public_building(group: String, cells: int) -> Node3D:
+	var root := Node3D.new()
+	var grounds := {
+		"pompiers": Color(0.55, 0.58, 0.55),
+		"police": Color(0.52, 0.57, 0.62),
+		"sante": Color(0.62, 0.68, 0.65),
+		"education": Color(0.38, 0.58, 0.32)
+	}
+	root.add_child(_box(Vector3(4.0, 0.08, 4.0), Vector3(0, 0.04, 0), grounds.get(group, Color(0.55, 0.58, 0.55))))
+	root.set_meta("reserved_footprint", Vector2(4, 4))
+	root.set_meta("public_group", group)
+	root.set_meta("public_footprint_cells", Vector2i(cells, cells))
+	root.set_meta("front_direction", Vector3(0, 0, 1))
+	return root
+
+
+func _public_sign(root: Node3D, text: String, pos: Vector3, board_color: Color, text_color: Color = Color(0.08, 0.10, 0.12)) -> void:
+	var width := minf(2.8, 0.22 * float(text.length()) + 0.25)
+	root.add_child(_box(Vector3(width, 0.30, 0.08), pos, board_color))
+	var label := Label3D.new()
+	label.text = text
+	label.font_size = 36
+	label.pixel_size = 0.0035
+	label.position = pos + Vector3(0, 0, 0.055)
+	label.modulate = text_color
+	var font := load("res://assets/fonts/Rubik-Bold.ttf") as Font
+	if font != null:
+		label.font = font
+	root.add_child(label)
+
+
+func _public_garage_door(root: Node3D, center: Vector3, width: float, height: float, frame: Color, door_color: Color) -> void:
+	root.add_child(_box(Vector3(width + 0.12, height + 0.12, 0.10), center, frame))
+	root.add_child(_box(Vector3(width, height, 0.06), center + Vector3(0, 0, 0.07), door_color))
+	for index in range(1, 4):
+		var y := center.y - height / 2.0 + height * float(index) / 4.0
+		root.add_child(_box(Vector3(width, 0.025, 0.025), Vector3(center.x, y, center.z + 0.11), frame))
+
+
+func _public_vehicle(root: Node3D, pos: Vector3, color: Color, kind: String = "car") -> void:
+	root.add_child(_box(Vector3(0.58, 0.22, 0.30), pos + Vector3(0, 0.20, 0), color))
+	root.add_child(_box(Vector3(0.30, 0.18, 0.26), pos + Vector3(-0.06, 0.36, 0), color.lightened(0.12)))
+	root.add_child(_box(Vector3(0.20, 0.10, 0.025), pos + Vector3(-0.06, 0.37, 0.14), Color(0.30, 0.55, 0.68)))
+	for x in [-0.18, 0.18]:
+		for z in [-0.15, 0.15]:
+			root.add_child(_cylinder(pos + Vector3(x, 0.12, z), 0.07, 0.05, Color(0.10, 0.11, 0.13), Vector3(90, 0, 0)))
+	if kind == "police":
+		root.add_child(_box(Vector3(0.24, 0.06, 0.08), pos + Vector3(-0.06, 0.49, 0), Color(0.20, 0.40, 0.90)))
+		root.add_child(_box(Vector3(0.12, 0.06, 0.08), pos + Vector3(0.08, 0.49, 0), Color(0.90, 0.20, 0.20)))
+	elif kind == "fire":
+		root.add_child(_box(Vector3(0.30, 0.06, 0.08), pos + Vector3(-0.06, 0.49, 0), Color(0.98, 0.75, 0.15)))
+	elif kind == "ambulance":
+		root.add_child(_box(Vector3(0.60, 0.07, 0.31), pos + Vector3(0, 0.25, 0), Color(0.95, 0.95, 0.92)))
+		root.add_child(_box(Vector3(0.16, 0.06, 0.32), pos + Vector3(0, 0.25, 0), Color(0.85, 0.20, 0.22)))
+
+
+func _public_parking(root: Node3D, z: float, xs: Array, color: Color, kind: String = "car") -> void:
+	if xs.is_empty():
+		return
+	var first := float(xs[0]) - 0.36
+	var last := float(xs[xs.size() - 1]) + 0.36
+	var center_x := (first + last) / 2.0
+	_add_paved_surface(root, Vector2(last - first + 0.72, 0.82), Vector3(center_x, 0.11, z), 0.06, 0.75, false)
+	for x in xs:
+		_public_vehicle(root, Vector3(float(x), 0.12, z), color, kind)
+	for index in range(xs.size() + 1):
+		var x := first + (last - first) * float(index) / float(xs.size())
+		root.add_child(_box(Vector3(0.025, 0.015, 0.72), Vector3(x, 0.16, z), Color(0.95, 0.95, 0.88)))
+
+
+func _public_barrier(root: Node3D, pos: Vector3, color: Color = Color(0.85, 0.25, 0.20)) -> void:
+	for x in [-0.28, 0.28]:
+		root.add_child(_box(Vector3(0.06, 0.52, 0.06), pos + Vector3(x, 0.26, 0), Color(0.30, 0.32, 0.34)))
+	root.add_child(_box(Vector3(0.68, 0.13, 0.08), pos + Vector3(0, 0.43, 0), color))
+	for x in [-0.20, 0.0, 0.20]:
+		root.add_child(_box(Vector3(0.08, 0.14, 0.09), pos + Vector3(x, 0.43, 0.005), Color(0.95, 0.95, 0.90)))
+
+
+func _public_bench(root: Node3D, pos: Vector3, color: Color = Color(0.48, 0.32, 0.20)) -> void:
+	root.add_child(_box(Vector3(0.62, 0.08, 0.24), pos + Vector3(0, 0.25, 0), color))
+	root.add_child(_box(Vector3(0.62, 0.28, 0.06), pos + Vector3(0, 0.43, -0.10), color))
+	for x in [-0.23, 0.23]:
+		root.add_child(_box(Vector3(0.06, 0.25, 0.20), pos + Vector3(x, 0.12, 0), Color(0.25, 0.27, 0.28)))
+
+
+func _public_cross(root: Node3D, pos: Vector3, color: Color = Color(0.85, 0.20, 0.22)) -> void:
+	root.add_child(_box(Vector3(0.16, 0.58, 0.08), pos, color))
+	root.add_child(_box(Vector3(0.52, 0.16, 0.08), pos, color))
+
+
+func _public_flag(root: Node3D, pos: Vector3, color: Color) -> void:
+	root.add_child(_cylinder(pos + Vector3(0, 0.45, 0), 0.025, 0.90, Color(0.55, 0.57, 0.60)))
+	root.add_child(_box(Vector3(0.38, 0.22, 0.035), pos + Vector3(0.19, 0.78, 0), color))
+
+
+func make_public_service(kind: String, def: Dictionary) -> Node3D:
+	var cells := int(def.get("size", 5))
+	var root: Node3D
+	match kind:
+		"caserne_pompiers":
+			root = _make_caserne_pompiers(cells)
+		"centre_secours_principal":
+			root = _make_centre_secours(cells)
+		"commissariat_police":
+			root = _make_commissariat_police(cells)
+		"hotel_de_police":
+			root = _make_hotel_de_police(cells)
+		"clinique":
+			root = _make_clinique(cells)
+		"hopital_central":
+			root = _make_hopital_central(cells)
+		"ecole_primaire":
+			root = _make_ecole_primaire(cells)
+		"college_public":
+			root = _make_college_public(cells)
+		"lycee_moderne":
+			root = _make_lycee_moderne(cells)
+		_:
+			root = _make_caserne_pompiers(cells)
+	root.name = "Public_" + kind
+	root.set_meta("public_service_kind", kind)
+	return root
+
+
+func _make_caserne_pompiers(cells: int) -> Node3D:
+	var root := _new_public_building("pompiers", cells)
+	var wall := Color(0.82, 0.30, 0.25)
+	var dark := Color(0.25, 0.28, 0.32)
+	var roof := Color(0.48, 0.16, 0.15)
+	var frame := Color(0.16, 0.18, 0.21)
+	root.add_child(_box(Vector3(3.0, 1.75, 1.75), Vector3(0, 1.0, -0.55), wall))
+	root.add_child(_box(Vector3(3.15, 0.12, 1.90), Vector3(0, 1.93, -0.55), roof))
+	for x in [-0.72, 0.72]:
+		_public_garage_door(root, Vector3(x, 0.68, 0.36), 0.82, 1.05, frame, dark)
+		_public_vehicle(root, Vector3(x, 0.12, 0.50), Color(0.85, 0.25, 0.20), "fire")
+		_add_window(root, Vector3(x, 1.52, 0.34), Vector2(0.58, 0.42), "z", 1.0, frame, Color(0.45, 0.70, 0.82), 0.08, 0.04)
+	_public_sign(root, "POMPIERS", Vector3(0, 1.82, 0.40), Color(0.96, 0.91, 0.80), roof)
+	root.add_child(_box(Vector3(0.55, 2.60, 0.55), Vector3(1.15, 1.45, -1.15), wall))
+	root.add_child(_cylinder(Vector3(1.15, 2.88, -1.15), 0.42, 0.35, roof, Vector3.ZERO, 0.0))
+	_public_parking(root, 1.35, [-0.75, 0.75], Color(0.85, 0.25, 0.20), "fire")
+	_public_barrier(root, Vector3(-1.45, 0.08, 1.58))
+	_public_barrier(root, Vector3(1.45, 0.08, 1.58))
+	_add_custom_lamp(root, Vector3(-1.65, 0.08, 1.25))
+	_add_flower_pot(root, Vector3(1.58, 0.08, 1.35), Color(0.55, 0.30, 0.20), Color(0.25, 0.55, 0.25))
+	return root
+
+
+func _make_centre_secours(cells: int) -> Node3D:
+	var root := _new_public_building("pompiers", cells)
+	var wall := Color(0.72, 0.25, 0.22)
+	var roof := Color(0.40, 0.14, 0.14)
+	var frame := Color(0.16, 0.18, 0.22)
+	root.add_child(_box(Vector3(3.20, 2.35, 1.90), Vector3(0, 1.30, -0.50), wall))
+	root.add_child(_box(Vector3(3.35, 0.14, 2.05), Vector3(0, 2.52, -0.50), roof))
+	for x in [-1.0, 0.0, 1.0]:
+		_public_garage_door(root, Vector3(x, 0.68, 0.46), 0.68, 1.05, frame, Color(0.20, 0.23, 0.28))
+		for y in [1.55, 2.10]:
+			_add_window(root, Vector3(x, y, 0.46), Vector2(0.48, 0.38), "z", 1.0, frame, Color(0.45, 0.70, 0.82), 0.08, 0.04)
+	root.add_child(_box(Vector3(0.75, 3.60, 0.70), Vector3(0, 1.90, -1.20), wall))
+	root.add_child(_cylinder(Vector3(0, 3.82, -1.20), 0.52, 0.40, roof, Vector3.ZERO, 0.0))
+	_public_sign(root, "SECOURS", Vector3(0, 2.30, 0.52), Color(0.96, 0.91, 0.80), roof)
+	_public_cross(root, Vector3(0, 3.20, -0.84), Color(0.98, 0.85, 0.25))
+	_public_parking(root, 1.40, [-1.20, -0.40, 0.40, 1.20], Color(0.85, 0.25, 0.20), "fire")
+	_public_barrier(root, Vector3(-1.55, 0.08, 1.68))
+	_public_barrier(root, Vector3(1.55, 0.08, 1.68))
+	_add_custom_lamp(root, Vector3(-1.70, 0.08, 1.15))
+	_add_custom_lamp(root, Vector3(1.70, 0.08, 1.15))
+	return root
+
+
+func _make_commissariat_police(cells: int) -> Node3D:
+	var root := _new_public_building("police", cells)
+	var wall := Color(0.32, 0.45, 0.68)
+	var frame := Color(0.14, 0.18, 0.26)
+	var roof := Color(0.20, 0.28, 0.45)
+	root.add_child(_box(Vector3(2.90, 1.75, 1.80), Vector3(0, 1.0, -0.50), wall))
+	root.add_child(_box(Vector3(3.05, 0.12, 1.95), Vector3(0, 1.93, -0.50), roof))
+	root.add_child(_box(Vector3(0.55, 0.95, 0.09), Vector3(0, 0.58, 0.43), frame))
+	root.add_child(_box(Vector3(0.40, 0.78, 0.05), Vector3(0, 0.58, 0.49), Color(0.18, 0.25, 0.36)))
+	for x in [-0.90, 0.90]:
+		_add_window(root, Vector3(x, 0.72, 0.41), Vector2(0.62, 0.62), "z", 1.0, frame, Color(0.48, 0.72, 0.84), 0.08, 0.04)
+	for x in [-0.90, 0.0, 0.90]:
+		_add_window(root, Vector3(x, 1.48, 0.41), Vector2(0.52, 0.42), "z", 1.0, frame, Color(0.48, 0.72, 0.84), 0.08, 0.04)
+	for side: float in [-1.0, 1.0]:
+		for z in [-0.85, 0.0]:
+			_add_window(root, Vector3(side * 1.46, 1.10, z), Vector2(0.50, 0.55), "x", side, frame, Color(0.48, 0.72, 0.84), 0.08, 0.04)
+	root.add_child(_box(Vector3(0.95, 0.08, 0.45), Vector3(0, 1.12, 0.65), roof))
+	_public_sign(root, "POLICE", Vector3(0, 1.78, 0.46), Color(0.90, 0.94, 0.98), roof)
+	_public_parking(root, 1.35, [0.85], Color(0.25, 0.40, 0.72), "police")
+	_public_bench(root, Vector3(-1.05, 0.08, 1.35))
+	_public_barrier(root, Vector3(-1.48, 0.08, 1.65), Color(0.25, 0.40, 0.72))
+	_add_custom_lamp(root, Vector3(1.60, 0.08, 1.55))
+	_add_flower_pot(root, Vector3(-1.55, 0.08, 1.20), Color(0.35, 0.35, 0.38), Color(0.25, 0.55, 0.30))
+	return root
+
+
+func _make_hotel_de_police(cells: int) -> Node3D:
+	var root := _new_public_building("police", cells)
+	var wall := Color(0.38, 0.50, 0.74)
+	var wing := Color(0.30, 0.42, 0.66)
+	var frame := Color(0.13, 0.17, 0.25)
+	var roof := Color(0.20, 0.28, 0.44)
+	root.add_child(_box(Vector3(1.75, 2.45, 1.95), Vector3(0, 1.35, -0.50), wall))
+	for side: float in [-1.0, 1.0]:
+		root.add_child(_box(Vector3(0.75, 1.75, 1.75), Vector3(side * 1.15, 1.0, -0.55), wing))
+		root.add_child(_box(Vector3(0.88, 0.12, 1.88), Vector3(side * 1.15, 1.93, -0.55), roof))
+		for y in [0.72, 1.40]:
+			_add_window(root, Vector3(side * 1.15, y, 0.34), Vector2(0.46, 0.48), "z", 1.0, frame, Color(0.48, 0.72, 0.84), 0.08, 0.04)
+		_add_window(root, Vector3(side * 1.54, 1.10, -0.55), Vector2(0.60, 0.62), "x", side, frame, Color(0.48, 0.72, 0.84), 0.08, 0.04)
+	root.add_child(_box(Vector3(1.90, 0.14, 2.10), Vector3(0, 2.62, -0.50), roof))
+	root.add_child(_box(Vector3(1.00, 3.40, 0.70), Vector3(0, 1.80, -1.15), wall))
+	root.add_child(_box(Vector3(1.15, 0.14, 0.85), Vector3(0, 3.55, -1.15), roof))
+	_public_flag(root, Vector3(0, 3.62, -1.15), Color(0.20, 0.35, 0.75))
+	root.add_child(_box(Vector3(0.70, 1.15, 0.09), Vector3(0, 0.68, 0.51), frame))
+	root.add_child(_box(Vector3(0.52, 0.95, 0.05), Vector3(0, 0.68, 0.57), Color(0.16, 0.23, 0.36)))
+	for x in [-0.45, 0.45]:
+		for y in [1.55, 2.15]:
+			_add_window(root, Vector3(x, y, 0.49), Vector2(0.42, 0.42), "z", 1.0, frame, Color(0.48, 0.72, 0.84), 0.08, 0.04)
+	root.add_child(_box(Vector3(1.10, 0.09, 0.55), Vector3(0, 1.32, 0.76), roof))
+	_public_sign(root, "POLICE", Vector3(0, 2.28, 0.54), Color(0.92, 0.95, 0.98), roof)
+	_public_parking(root, 1.40, [-1.10, 0.0, 1.10], Color(0.25, 0.40, 0.72), "police")
+	_public_barrier(root, Vector3(-1.55, 0.08, 1.70), Color(0.25, 0.40, 0.72))
+	_public_barrier(root, Vector3(1.55, 0.08, 1.70), Color(0.25, 0.40, 0.72))
+	_add_custom_lamp(root, Vector3(-1.70, 0.08, 1.10))
+	_add_custom_lamp(root, Vector3(1.70, 0.08, 1.10))
+	return root
+
+
+func _make_clinique(cells: int) -> Node3D:
+	var root := _new_public_building("sante", cells)
+	var wall := Color(0.92, 0.95, 0.96)
+	var upper := Color(0.82, 0.90, 0.93)
+	var frame := Color(0.20, 0.28, 0.34)
+	var glass := Color(0.42, 0.72, 0.84)
+	var roof := Color(0.45, 0.62, 0.70)
+	root.add_child(_box(Vector3(2.90, 1.65, 1.80), Vector3(0, 0.95, -0.50), wall))
+	root.add_child(_box(Vector3(2.10, 0.65, 1.50), Vector3(0.35, 2.05, -0.55), upper))
+	root.add_child(_box(Vector3(3.05, 0.12, 1.95), Vector3(0, 1.83, -0.50), roof))
+	root.add_child(_box(Vector3(2.25, 0.10, 1.65), Vector3(0.35, 2.42, -0.55), roof))
+	for x in [-0.90, 0.90]:
+		_add_window(root, Vector3(x, 0.78, 0.41), Vector2(0.75, 0.72), "z", 1.0, frame, glass, 0.08, 0.04)
+	for x in [-0.35, 0.75]:
+		_add_window(root, Vector3(x, 2.05, 0.21), Vector2(0.62, 0.45), "z", 1.0, frame, glass, 0.08, 0.04)
+	root.add_child(_box(Vector3(0.55, 1.00, 0.09), Vector3(0, 0.58, 0.43), frame))
+	root.add_child(_box(Vector3(0.40, 0.82, 0.05), Vector3(0, 0.58, 0.49), Color(0.25, 0.42, 0.52)))
+	root.add_child(_box(Vector3(1.05, 0.09, 0.52), Vector3(0, 1.16, 0.68), roof))
+	_public_sign(root, "CLINIQUE", Vector3(0, 1.55, 0.46), Color(0.96, 0.98, 0.98), Color(0.75, 0.20, 0.22))
+	_public_cross(root, Vector3(1.15, 2.05, 0.23), Color(0.85, 0.20, 0.22))
+	for side: float in [-1.0, 1.0]:
+		_add_window(root, Vector3(side * 1.46, 1.0, -0.55), Vector2(0.58, 0.62), "x", side, frame, glass, 0.08, 0.04)
+	_public_parking(root, 1.40, [0.75], Color(0.92, 0.94, 0.94), "ambulance")
+	_public_bench(root, Vector3(-1.05, 0.08, 1.35), Color(0.35, 0.55, 0.65))
+	_add_custom_lamp(root, Vector3(-1.60, 0.08, 1.60))
+	_add_flower_pot(root, Vector3(1.58, 0.08, 1.30), Color(0.50, 0.55, 0.58), Color(0.25, 0.58, 0.32))
+	return root
+
+
+func _make_hopital_central(cells: int) -> Node3D:
+	var root := _new_public_building("sante", cells)
+	var wall := Color(0.94, 0.96, 0.97)
+	var wing := Color(0.84, 0.91, 0.94)
+	var frame := Color(0.20, 0.28, 0.34)
+	var glass := Color(0.40, 0.70, 0.84)
+	var roof := Color(0.40, 0.58, 0.68)
+	root.add_child(_box(Vector3(1.80, 2.75, 1.95), Vector3(0, 1.50, -0.50), wall))
+	for side: float in [-1.0, 1.0]:
+		root.add_child(_box(Vector3(0.75, 2.10, 1.80), Vector3(side * 1.15, 1.18, -0.55), wing))
+		root.add_child(_box(Vector3(0.88, 0.12, 1.95), Vector3(side * 1.15, 2.27, -0.55), roof))
+		for y in [0.80, 1.55]:
+			_add_window(root, Vector3(side * 1.15, y, 0.36), Vector2(0.46, 0.48), "z", 1.0, frame, glass, 0.08, 0.04)
+		_add_window(root, Vector3(side * 1.54, 1.35, -0.55), Vector2(0.64, 0.68), "x", side, frame, glass, 0.08, 0.04)
+	root.add_child(_box(Vector3(1.95, 0.14, 2.10), Vector3(0, 2.92, -0.50), roof))
+	root.add_child(_box(Vector3(1.20, 3.40, 0.70), Vector3(0, 1.80, -1.20), wall))
+	root.add_child(_box(Vector3(1.35, 0.14, 0.85), Vector3(0, 3.55, -1.20), roof))
+	root.add_child(_box(Vector3(0.65, 1.10, 0.09), Vector3(0, 0.65, 0.51), frame))
+	root.add_child(_box(Vector3(0.48, 0.90, 0.05), Vector3(0, 0.65, 0.57), Color(0.24, 0.40, 0.50)))
+	for x in [-0.45, 0.45]:
+		for y in [1.55, 2.25]:
+			_add_window(root, Vector3(x, y, 0.49), Vector2(0.42, 0.44), "z", 1.0, frame, glass, 0.08, 0.04)
+	root.add_child(_box(Vector3(1.15, 0.10, 0.58), Vector3(0, 1.28, 0.78), roof))
+	root.add_child(_box(Vector3(0.08, 0.85, 0.55), Vector3(1.55, 0.58, 0.65), frame))
+	root.add_child(_box(Vector3(0.05, 0.70, 0.42), Vector3(1.60, 0.58, 0.65), Color(0.24, 0.40, 0.50)))
+	root.add_child(_box(Vector3(0.45, 0.07, 0.65), Vector3(1.40, 1.05, 0.65), roof))
+	root.add_child(_box(Vector3(0.03, 0.18, 0.18), Vector3(1.63, 0.75, 0.65), Color(0.85, 0.20, 0.22)))
+	root.set_meta("ambulance_entrance", true)
+	_public_sign(root, "HOPITAL", Vector3(0, 1.92, 0.54), Color(0.96, 0.98, 0.98), Color(0.75, 0.20, 0.22))
+	_public_cross(root, Vector3(0, 2.55, 0.54), Color(0.85, 0.20, 0.22))
+	_public_cross(root, Vector3(0, 3.05, -0.84), Color(0.85, 0.20, 0.22))
+	_public_parking(root, 1.40, [-1.10, 0.0], Color(0.92, 0.94, 0.94), "car")
+	_public_vehicle(root, Vector3(1.15, 0.12, 1.40), Color(0.92, 0.94, 0.94), "ambulance")
+	root.add_child(_box(Vector3(0.75, 0.03, 0.90), Vector3(1.15, 0.17, 1.40), Color(0.85, 0.25, 0.25)))
+	_public_barrier(root, Vector3(-1.55, 0.08, 1.70), Color(0.85, 0.25, 0.25))
+	_add_custom_lamp(root, Vector3(-1.70, 0.08, 1.10))
+	_add_custom_lamp(root, Vector3(1.70, 0.08, 1.10))
+	_add_flower_pot(root, Vector3(-1.55, 0.08, 1.25), Color(0.50, 0.55, 0.58), Color(0.25, 0.58, 0.32))
+	return root
+
+
+func _make_ecole_primaire(cells: int) -> Node3D:
+	var root := _new_public_building("education", cells)
+	var wall := Color(0.96, 0.76, 0.32)
+	var accent := Color(0.85, 0.38, 0.28)
+	var roof := Color(0.62, 0.34, 0.22)
+	var frame := Color(0.25, 0.25, 0.28)
+	root.add_child(_box(Vector3(2.90, 1.55, 1.75), Vector3(0, 0.925, -0.55), wall))
+	_add_gable_roof(root, 3.05, 1.90, 1.72, -0.55, roof, Color(0.85, 0.65, 0.35))
+	root.add_child(_box(Vector3(0.55, 0.95, 0.09), Vector3(0, 0.58, 0.36), frame))
+	root.add_child(_box(Vector3(0.40, 0.78, 0.05), Vector3(0, 0.58, 0.42), Color(0.35, 0.48, 0.58)))
+	for x in [-0.90, 0.90]:
+		_add_window(root, Vector3(x, 0.68, 0.34), Vector2(0.62, 0.58), "z", 1.0, frame, Color(0.45, 0.72, 0.84), 0.08, 0.04)
+		_add_window(root, Vector3(x, 1.30, 0.34), Vector2(0.52, 0.42), "z", 1.0, frame, Color(0.45, 0.72, 0.84), 0.08, 0.04)
+	for x in [-1.15, 1.15]:
+		root.add_child(_box(Vector3(0.18, 0.55, 0.06), Vector3(x, 0.85, 0.37), accent if x < 0 else Color(0.30, 0.60, 0.75)))
+	root.add_child(_box(Vector3(0.95, 0.08, 0.42), Vector3(0, 1.12, 0.55), accent))
+	_public_sign(root, "ECOLE", Vector3(0, 1.58, 0.39), Color(0.98, 0.94, 0.80), accent)
+	_add_paved_surface(root, Vector2(3.40, 0.85), Vector3(0, 0.11, 1.35), 0.06, 0.85, false)
+	root.add_child(_box(Vector3(1.20, 0.05, 0.65), Vector3(-0.70, 0.17, 1.35), Color(0.35, 0.65, 0.38)))
+	root.add_child(_cylinder(Vector3(-1.05, 0.55, 1.35), 0.035, 0.75, Color(0.35, 0.38, 0.40)))
+	var slide := _box(Vector3(0.32, 0.06, 0.70), Vector3(-0.82, 0.42, 1.48), Color(0.85, 0.35, 0.25))
+	slide.rotation.x = deg_to_rad(25)
+	root.add_child(slide)
+	for x in [0.35, 0.95]:
+		root.add_child(_box(Vector3(0.05, 0.65, 0.05), Vector3(x, 0.43, 1.35), Color(0.30, 0.40, 0.50)))
+	root.add_child(_box(Vector3(0.65, 0.05, 0.05), Vector3(0.65, 0.75, 1.35), Color(0.30, 0.40, 0.50)))
+	for x in [0.48, 0.82]:
+		root.add_child(_box(Vector3(0.20, 0.04, 0.18), Vector3(x, 0.42, 1.35), Color(0.85, 0.35, 0.25)))
+	_add_fence(root, 1.82, Color(0.75, 0.68, 0.55))
+	_add_custom_tree(root, Vector3(-1.45, 0.08, 0.85), 1)
+	_add_custom_tree(root, Vector3(1.45, 0.08, 0.85), 3)
+	_public_bench(root, Vector3(1.20, 0.08, 1.35), Color(0.55, 0.38, 0.22))
+	_add_custom_lamp(root, Vector3(-1.65, 0.08, 1.55))
+	_add_flower_pot(root, Vector3(1.58, 0.08, 1.60), Color(0.60, 0.32, 0.20), Color(0.25, 0.60, 0.25))
+	return root
+
+
+func _make_college_public(cells: int) -> Node3D:
+	var root := _new_public_building("education", cells)
+	var wall := Color(0.45, 0.62, 0.80)
+	var wing := Color(0.35, 0.52, 0.72)
+	var frame := Color(0.16, 0.22, 0.30)
+	var glass := Color(0.45, 0.75, 0.86)
+	var roof := Color(0.25, 0.38, 0.55)
+	root.add_child(_box(Vector3(1.60, 2.25, 1.65), Vector3(0, 1.25, -0.75), wall))
+	for side: float in [-1.0, 1.0]:
+		root.add_child(_box(Vector3(0.65, 1.75, 1.65), Vector3(side * 1.20, 1.0, -0.55), wing))
+		root.add_child(_box(Vector3(0.78, 0.12, 1.80), Vector3(side * 1.20, 1.93, -0.55), roof))
+		for y in [0.75, 1.40]:
+			_add_window(root, Vector3(side * 1.20, y, 0.29), Vector2(0.42, 0.46), "z", 1.0, frame, glass, 0.08, 0.04)
+		_add_window(root, Vector3(side * 1.54, 1.10, -0.55), Vector2(0.58, 0.62), "x", side, frame, glass, 0.08, 0.04)
+	root.add_child(_box(Vector3(1.75, 0.14, 1.80), Vector3(0, 2.42, -0.75), roof))
+	root.add_child(_box(Vector3(0.55, 1.00, 0.09), Vector3(0, 0.58, 0.10), frame))
+	root.add_child(_box(Vector3(0.40, 0.82, 0.05), Vector3(0, 0.58, 0.16), Color(0.20, 0.35, 0.48)))
+	for x in [-0.40, 0.40]:
+		_add_window(root, Vector3(x, 1.55, 0.09), Vector2(0.42, 0.44), "z", 1.0, frame, glass, 0.08, 0.04)
+	root.add_child(_box(Vector3(1.00, 0.09, 0.48), Vector3(0, 1.15, 0.34), roof))
+	_public_sign(root, "COLLEGE", Vector3(0, 1.92, 0.13), Color(0.94, 0.96, 0.98), roof)
+	root.add_child(_box(Vector3(1.25, 0.05, 0.75), Vector3(0, 0.17, 1.25), Color(0.35, 0.65, 0.40)))
+	for x in [-0.58, 0.58]:
+		root.add_child(_box(Vector3(0.025, 0.02, 0.70), Vector3(x, 0.21, 1.25), Color(0.95, 0.95, 0.88)))
+	for z in [0.92, 1.58]:
+		root.add_child(_box(Vector3(1.20, 0.02, 0.025), Vector3(0, 0.21, z), Color(0.95, 0.95, 0.88)))
+	_public_bench(root, Vector3(-1.20, 0.08, 1.25), Color(0.45, 0.35, 0.25))
+	_public_bench(root, Vector3(1.20, 0.08, 1.25), Color(0.45, 0.35, 0.25))
+	_add_custom_tree(root, Vector3(-1.45, 0.08, 0.75), 2)
+	_add_custom_tree(root, Vector3(1.45, 0.08, 0.75), 4)
+	_add_custom_lamp(root, Vector3(-1.65, 0.08, 1.60))
+	_add_custom_lamp(root, Vector3(1.65, 0.08, 1.60))
+	return root
+
+
+func _make_lycee_moderne(cells: int) -> Node3D:
+	var root := _new_public_building("education", cells)
+	var left := Color(0.55, 0.62, 0.70)
+	var right := Color(0.45, 0.55, 0.65)
+	var atrium := Color(0.65, 0.82, 0.90)
+	var frame := Color(0.18, 0.24, 0.30)
+	var roof := Color(0.30, 0.38, 0.46)
+	root.add_child(_box(Vector3(0.75, 2.50, 2.10), Vector3(-1.15, 1.375, -0.45), left))
+	root.add_child(_box(Vector3(0.75, 1.95, 2.10), Vector3(1.15, 1.15, -0.45), right))
+	root.add_child(_box(Vector3(1.45, 2.20, 1.35), Vector3(0, 1.25, -0.25), atrium))
+	root.add_child(_box(Vector3(0.88, 0.14, 2.25), Vector3(-1.15, 2.67, -0.45), roof))
+	root.add_child(_box(Vector3(0.88, 0.14, 2.25), Vector3(1.15, 2.12, -0.45), roof))
+	root.add_child(_box(Vector3(1.60, 0.14, 1.50), Vector3(0, 2.42, -0.25), roof))
+	for side: float in [-1.0, 1.0]:
+		var heights := [0.75, 1.45, 2.10] if side < 0 else [0.75, 1.45]
+		for y in heights:
+			_add_window(root, Vector3(side * 1.15, y, 0.61), Vector2(0.46, 0.46), "z", 1.0, frame, Color(0.45, 0.75, 0.86), 0.08, 0.04)
+		_add_window(root, Vector3(side * 1.54, 1.35, -0.45), Vector2(0.70, 0.70), "x", side, frame, Color(0.45, 0.75, 0.86), 0.08, 0.04)
+	for x in [-0.50, 0.0, 0.50]:
+		root.add_child(_box(Vector3(0.055, 1.55, 0.08), Vector3(x, 1.35, 0.44), frame))
+	root.add_child(_box(Vector3(0.70, 1.10, 0.09), Vector3(0, 0.65, 0.45), frame))
+	root.add_child(_box(Vector3(0.52, 0.90, 0.05), Vector3(0, 0.65, 0.51), Color(0.20, 0.38, 0.50)))
+	root.add_child(_box(Vector3(1.10, 0.10, 0.55), Vector3(0, 1.28, 0.72), roof))
+	_public_sign(root, "LYCEE", Vector3(0, 1.88, 0.48), Color(0.94, 0.97, 0.98), roof)
+	_add_paved_surface(root, Vector2(3.40, 0.75), Vector3(0, 0.11, 1.40), 0.06, 0.85, false)
+	_public_bench(root, Vector3(-0.90, 0.08, 1.35), Color(0.40, 0.45, 0.50))
+	_public_bench(root, Vector3(0.90, 0.08, 1.35), Color(0.40, 0.45, 0.50))
+	_add_flower_pot(root, Vector3(-1.55, 0.08, 1.35), Color(0.40, 0.42, 0.45), Color(0.25, 0.58, 0.32))
+	_add_flower_pot(root, Vector3(1.55, 0.08, 1.35), Color(0.40, 0.42, 0.45), Color(0.25, 0.58, 0.32))
+	_add_custom_lamp(root, Vector3(-1.65, 0.08, 1.65))
+	_add_custom_lamp(root, Vector3(1.65, 0.08, 1.65))
 	return root
 
 

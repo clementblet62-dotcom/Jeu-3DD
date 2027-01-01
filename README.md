@@ -16,7 +16,7 @@ La prochaine ouverture creera une nouvelle ile plate et presque vide.
 
 ## Menu de construction
 
-Un **bouton livre en bas a droite de l'ecran** ouvre une **fenetre** avec tous les menus. Choisis une categorie, puis un element : une **fiche d'information** s'ouvre avec son nom, son icône, son coût, son emprise et ses informations utiles. **PLACER** (vert, texte blanc et gras) active le mode de construction ; **RETOUR** ferme la fiche et conserve le menu précédent. Aucun bâtiment n'est placé avant l'appui sur **PLACER**. Le bouton **Fermer** ferme le menu sans changer de mode.
+Un **bouton livre en bas a droite de l'ecran** ouvre une **fenetre** avec tous les menus. Choisis une categorie, puis un element : une **fiche d'information** s'ouvre avec son nom, son icône, son coût, son emprise et ses informations utiles. **PLACER** (vert, texte blanc et gras) active le mode de construction ; **RETOUR** ferme la fiche et conserve le menu précédent. Aucun bâtiment n'est placé avant l'appui sur **PLACER**. Le bouton **Fermer** ferme le menu sans changer de mode. La catégorie **Services publics** propose quatre sous-catégories : **Pompiers**, **Police**, **Santé** et **Éducation**.
 
 ## Sauvegarde, vente et objectifs
 
@@ -79,7 +79,7 @@ Les anciens modèles 3D ont été remplacés par un **nouveau module graphique**
 
 En haut de l'écran, des **cadres blancs compacts de hauteur uniforme** affichent **Habitants**, **Argent**, **Bonheur** et **Niveau**. Le cadre Argent conserve sa hauteur de référence et ne montre que le billet et le montant. Le cadre Niveau affiche le niveau en permanence ; un appui maintenu ouvre les XP. Les largeurs restent compactes, le fond est blanc et le texte noir en gras.
 
-La typographie utilise exclusivement **Rubik**, intégré au projet en **Regular**, **Medium**, **SemiBold** et **Bold** (licence OFL dans `assets/fonts/`). Les boutons du menu de construction sont **agrandis a 144×144 pixels** pour une meilleure lisibilité. Les **habitations** affichent leur **capacite en habitants** (ex : « 2 hab. »).
+La typographie utilise exclusivement **Rubik**, intégré au projet en **Regular**, **Medium**, **SemiBold** et **Bold** (licence OFL dans `assets/fonts/`). Les boutons du menu de construction sont **agrandis a 144×144 pixels** (**160×160 pour les services publics**) pour une meilleure lisibilité. Les **habitations** affichent leur **capacite en habitants** (ex : « 2 hab. »).
 
 ## Commandes
 
@@ -130,7 +130,7 @@ Les anciens types de bâtiments conservés dans les sauvegardes restent lisibles
 |---|---|
 | Services | Route, Parc |
 | Voirie | Route, Chemin, Trottoir, Trottoir pavé fin, **Voirie pavée** — surfaces continues et connexions automatiques |
-| Services publics | École, Collège/Lycée, Université, Commissariat, Caserne de pompiers, Hôpital —avec designs 3D uniques et icônes dans le menu |
+| Services publics | **Pompiers** : Caserne 5×5, Centre de secours 7×7 ; **Police** : Commissariat 5×5, Hôtel de police 7×7 ; **Santé** : Clinique 5×5, Hôpital 7×7 ; **Éducation** : École primaire 5×5, Collège 7×7, Lycée 7×7 |
 | Habitations | Petite maison classique + Maison familiale, contemporaine, de campagne, bourgeoise et méditerranéenne —emprise **4 × 4 cases** pour les cinq nouvelles architectures |
 | Commerce de proximité | Épicerie, Boucherie, Poissonnerie, Fleuriste, Primeur, Café, Restaurant —maximum 5 de chaque catégorie |
 | Commercial | Centre commercial (grand batiment, 4 cases) —cycles moyens |
@@ -139,6 +139,24 @@ Les anciens types de bâtiments conservés dans les sauvegardes restent lisibles
 | Gouvernement | **Mairie 8 × 7 cases** —beffroi arrière droit, collecte de l'impôt des habitants et services publics |
 
 Chaque commerce de proximité a son **design 3D unique** selon sa spécialité.
+
+## Services publics
+
+La catégorie **Services publics** contient neuf architectures indépendantes, avec leur aperçu, leur nom et leur emprise dans le menu. Chaque modèle respecte sa zone de construction et conserve sa façade vers l'avant :
+
+| Sous-catégorie | Bâtiment | Emprise | Architecture |
+|---|---|---:|---|
+| Pompiers | Caserne de pompiers | 5×5 | Deux niveaux, deux portes de garage avec véhicules, tour de séchage et parking |
+| Pompiers | Centre de secours principal | 7×7 | Trois portes de garage, tour identifiable, plusieurs niveaux et grand parking |
+| Police | Commissariat de police | 5×5 | Accueil central, signalétique, fenêtres latérales et place pour véhicule de police |
+| Police | Hôtel de police | 7×7 | Façade symétrique, ailes latérales, tour, drapeau et parking |
+| Santé | Clinique | 5×5 | Façade claire, grandes vitres, auvent, croix médicale et accès ambulance |
+| Santé | Hôpital | 7×7 | Ailes multiples, entrée principale avec auvent, accès ambulance et grand parking |
+| Éducation | École primaire | 5×5 | Façade colorée, cour de récréation, jeux, clôture et végétation |
+| Éducation | Collège | 7×7 | Volumes en U, cour aménagée et espace sportif compact |
+| Éducation | Lycée | 7×7 | Ailes contemporaines, atrium vitré, entrée monumentale et cour paysagère |
+
+Les neuf bâtiments utilisent le système existant d'aperçu fantôme, de grille, de validation, de déplacement, de suppression et de sauvegarde. Les anciennes définitions de services publics restent conservées pour lire les parties existantes.
 
 ## Habitations et améliorations
 
@@ -176,7 +194,7 @@ Cinq architectures originales sont disponibles en plus de la Petite maison class
 - Choisis une **catégorie**, puis un **batiment**, puis touche une case d'**herbe libre**.
 - Tu commences avec **500** d'argent.
 - Les habitants **arrivent** si le bonheur est d'au moins 50 ; s'il passe sous 40, des habitants **partent**.
-- **Taille des objets** : les **routes**, **chemins** et la **voirie pavée** occupent **2x2 cases**, les **trottoirs** **1x1**, les **decorations** (arbres, rochers, fontaines) **2x2**, les **parcs** **3x3**, les **commerces** reservent **3x3 cases** avec un batiment **2x3** et une terrasse pavee **1x3** a l'avant, les **cinq nouvelles maisons** **4x4**, la **mairie 8x7**, et les autres **batiments** **4x4** (le centre commercial aussi **4x4**).
+- **Taille des objets** : les **routes**, **chemins** et la **voirie pavée** occupent **2x2 cases**, les **trottoirs** **1x1**, les **decorations** (arbres, rochers, fontaines) **2x2**, les **parcs** **3x3**, les **commerces** reservent **3x3 cases** avec un batiment **2x3** et une terrasse pavee **1x3** a l'avant, les **cinq nouvelles maisons** **4x4**, la **mairie 8x7**, les **services publics** **5x5 ou 7x7**, et les autres **batiments** **4x4** (le centre commercial aussi **4x4**).
 - **Limite des commerces** : au maximum **5 commerces par categorie**, independamment des autres. Le compteur est affiche dans le menu et verifie une nouvelle fois lors de la pose ; vendre un commerce libere une place.
 - **Pas d'empilement** : tu ne peux pas poser un objet sur une case deja occupee. Le fantome devient **rouge** quand la position est invalide.
 - **Socle en beton** : les batiments ont un socle en beton (gris clair, comme les trottoirs) qui remplit leur empreinte et joint parfaitement les routes voisines.
