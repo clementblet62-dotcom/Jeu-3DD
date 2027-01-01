@@ -36,6 +36,13 @@ const HOUSING_CATS := {
 	"grand_appart": {"name": "Grand appartement", "cost": 500, "time": 1200.0, "income": 100, "capacity": 25, "unlock": 10, "xp": 45, "coin_h": 4.2},
 	"gratte_ciel": {"name": "Gratte-ciel", "cost": 1000, "time": 1800.0, "income": 200, "capacity": 60, "unlock": 15, "xp": 60, "coin_h": 6.0}
 }
+const ARCHITECTURE_HOUSES := {
+	"maison_familiale": {"name": "Maison familiale", "base": "petite_maison", "unlock": 1, "architecture": "familiale"},
+	"maison_contemporaine": {"name": "Maison contemporaine", "base": "grande_maison", "unlock": 3, "architecture": "contemporaine"},
+	"maison_campagne": {"name": "Maison de campagne", "base": "grande_maison", "unlock": 2, "architecture": "campagne"},
+	"maison_bourgeoise": {"name": "Maison bourgeoise", "base": "grand_appart", "unlock": 6, "architecture": "bourgeoise"},
+	"maison_mediterraneenne": {"name": "Maison méditerranéenne", "base": "grande_maison", "unlock": 4, "architecture": "mediterraneenne"}
+}
 const HOUSING_LEVEL_NAMES := [
 	"Bungalow", "Maison", "Maison", "Appartement", "Appartement",
 	"Immeuble", "Immeuble", "Gratte-ciel", "Gratte-ciel", "Ville"
@@ -52,7 +59,7 @@ const COMMODITE_GROUPS := {
 	"parc": {"label": "Parc", "size": 2, "cost": 50, "happy": 15, "xp": 5, "keys": ["fleuri", "zen", "japonais", "aventure", "aquatique", "romantique", "sportif", "ecologique", "medieval", "futuriste"], "names": ["Fleuri", "Zen", "Japonais", "Aventure", "Aquatique", "Romantique", "Sportif", "Écologique", "Médiéval", "Futuriste"]}
 }
 var CATEGORIES := {
-	"voirie": ["route", "chemin", "trottoir", "trottoir_2"],
+	"voirie": ["route", "chemin", "trottoir", "trottoir_2", "pave"],
 	"service": ["parc"],
 	"services_publics": ["ecole", "college", "universite", "commissariat", "pompiers", "hopital", "eau", "electricite", "assainissement"],
 	"proximite": ["epicerie", "boucherie", "poissonnerie", "fleuriste", "primeur", "cafe", "restaurant"],
@@ -66,6 +73,7 @@ var DEFS := {
 	"chemin": {"name": "Chemin", "cat": "voirie", "cost": 0, "xp": 3, "unlock": 1, "time": 0.0, "income": 0, "random": false},
 	"trottoir": {"name": "Trottoir", "cat": "voirie", "cost": 0, "xp": 2, "unlock": 1, "time": 0.0, "income": 0, "random": false, "size": 1},
 	"trottoir_2": {"name": "Trottoir pavé fin", "cat": "voirie", "cost": 0, "xp": 2, "unlock": 1, "time": 0.0, "income": 0, "random": false, "size": 1},
+	"pave": {"name": "Voirie pavée", "cat": "voirie", "cost": 0, "xp": 2, "unlock": 1, "time": 0.0, "income": 0, "random": false, "size": 2},
 	"parc": {"name": "Parc", "cat": "service", "cost": 30, "xp": 10, "unlock": 2, "time": 0.0, "income": 0, "random": false},
 	"ecole": {"name": "École", "cat": "services_publics", "cost": 120, "xp": 25, "unlock": 5, "time": 0.0, "income": 0, "random": false},
 	"hopital": {"name": "Hôpital", "cat": "services_publics", "cost": 200, "xp": 30, "unlock": 10, "time": 0.0, "income": 0, "random": false},
@@ -177,6 +185,12 @@ var total_collected := 0
 var objectives: Array = []
 var obj_label: Label
 var info_panel: PanelContainer
+var info_header: PanelContainer
+var build_info_panel: PanelContainer
+var build_info_title: Label
+var build_info_details: Label
+var build_info_icon: TextureRect
+var build_info_kind := ""
 var settings_panel: PanelContainer
 var grid_overlay: Node3D
 var grid_visible := false
@@ -408,17 +422,45 @@ func _setup_ui() -> void:
 	layer.add_child(obj_label)
 
 	info_panel = PanelContainer.new()
-	info_panel.anchor_left = 0.15
-	info_panel.anchor_top = 0.25
-	info_panel.anchor_right = 0.85
-	info_panel.anchor_bottom = 0.75
+	info_panel.anchor_left = 0.08
+	info_panel.anchor_top = 0.12
+	info_panel.anchor_right = 0.92
+	info_panel.anchor_bottom = 0.88
 	info_panel.visible = false
 	layer.add_child(info_panel)
 	var info_vbox := VBoxContainer.new()
-	info_vbox.add_theme_constant_override("separation", 6)
+	info_vbox.add_theme_constant_override("separation", 8)
 	info_panel.add_child(info_vbox)
+	info_header = PanelContainer.new()
+	var header_style := StyleBoxFlat.new()
+	header_style.bg_color = Color.WHITE
+	header_style.corner_radius_top_left = 5
+	header_style.corner_radius_top_right = 5
+	header_style.corner_radius_bottom_left = 5
+	header_style.corner_radius_bottom_right = 5
+	header_style.content_margin_left = 10.0
+	header_style.content_margin_right = 10.0
+	header_style.content_margin_top = 7.0
+	header_style.content_margin_bottom = 7.0
+	info_header.add_theme_stylebox_override("panel", header_style)
+	info_vbox.add_child(info_header)
+	var header_row := HBoxContainer.new()
+	header_row.add_theme_constant_override("separation", 8)
+	info_header.add_child(header_row)
 	info_title = _make_label(26)
-	info_vbox.add_child(info_title)
+	info_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	info_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info_title.add_theme_color_override("font_color", Color.BLACK)
+	if rubik_bold != null:
+		info_title.add_theme_font_override("font", rubik_bold)
+	header_row.add_child(info_title)
+	info_countdown = _make_label(18)
+	info_countdown.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	info_countdown.size_flags_horizontal = Control.SIZE_SHRINK_END
+	info_countdown.add_theme_color_override("font_color", Color.BLACK)
+	if rubik_bold != null:
+		info_countdown.add_theme_font_override("font", rubik_bold)
+	header_row.add_child(info_countdown)
 	info_level = _make_label(20)
 	info_vbox.add_child(info_level)
 	info_cost = _make_label(20)
@@ -427,22 +469,23 @@ func _setup_ui() -> void:
 	info_vbox.add_child(info_income)
 	info_next = _make_label(20)
 	info_vbox.add_child(info_next)
-	info_countdown = _make_label(20)
-	info_countdown.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
-	info_vbox.add_child(info_countdown)
 	upgrade_button = _make_tool_button("Améliorer", 18)
+	upgrade_button.custom_minimum_size = Vector2(0, 48)
 	upgrade_button.pressed.connect(_on_upgrade_pressed)
 	info_vbox.add_child(upgrade_button)
 	services_box = VBoxContainer.new()
 	services_box.visible = false
 	info_vbox.add_child(services_box)
 	info_rotate_button = _make_tool_button("Tourner 90°", 18)
+	info_rotate_button.custom_minimum_size = Vector2(0, 48)
 	info_rotate_button.pressed.connect(_on_info_rotate_pressed)
 	info_vbox.add_child(info_rotate_button)
 	info_move_button = _make_tool_button("Déplacer", 18)
+	info_move_button.custom_minimum_size = Vector2(0, 48)
 	info_move_button.pressed.connect(_on_info_move_pressed)
 	info_vbox.add_child(info_move_button)
 	var info_close := _make_tool_button("Fermer", 18)
+	info_close.custom_minimum_size = Vector2(0, 48)
 	info_close.pressed.connect(_close_info)
 	info_vbox.add_child(info_close)
 
@@ -665,6 +708,7 @@ func _setup_ui() -> void:
 	notification_stack.add_theme_constant_override("separation", 4)
 	notification_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(notification_stack)
+	_create_build_info_panel(layer)
 	_select_category("service")
 
 
@@ -713,29 +757,31 @@ func _make_cadre(title: String, with_small: bool, icon: Texture2D = null) -> Dic
 		icon_rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(icon_rect)
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 1)
-	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(vbox)
+	var text_container: Container = VBoxContainer.new()
+	if not title.is_empty() and not with_small:
+		text_container = HBoxContainer.new()
+	text_container.add_theme_constant_override("separation", 4 if text_container is HBoxContainer else 1)
+	text_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(text_container)
 	if not title.is_empty():
 		var title_label := _make_label(16)
 		title_label.text = title
 		title_label.add_theme_color_override("font_color", Color.BLACK)
 		if rubik_bold != null:
 			title_label.add_theme_font_override("font", rubik_bold)
-		vbox.add_child(title_label)
+		text_container.add_child(title_label)
 	var value_label := _make_label(22)
 	value_label.add_theme_color_override("font_color", Color.BLACK)
 	if rubik_bold != null:
 		value_label.add_theme_font_override("font", rubik_bold)
-	vbox.add_child(value_label)
+	text_container.add_child(value_label)
 	var small_label: Label = null
 	if with_small:
 		small_label = _make_label(16)
 		small_label.add_theme_color_override("font_color", Color.BLACK)
 		if rubik_bold != null:
 			small_label.add_theme_font_override("font", rubik_bold)
-		vbox.add_child(small_label)
+		text_container.add_child(small_label)
 	return {"panel": panel, "value": value_label, "small": small_label}
 
 
@@ -765,6 +811,140 @@ func _make_label(font_size: int) -> Label:
 		label.add_theme_font_override("font", rubik_regular)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label
+
+
+func _create_build_info_panel(layer: CanvasLayer) -> void:
+	build_info_panel = PanelContainer.new()
+	build_info_panel.anchor_left = 0.22
+	build_info_panel.anchor_top = 0.18
+	build_info_panel.anchor_right = 0.78
+	build_info_panel.anchor_bottom = 0.82
+	build_info_panel.visible = false
+	var panel_style := StyleBoxFlat.new()
+	panel_style.bg_color = Color(1.0, 1.0, 1.0, 0.97)
+	panel_style.border_color = Color(0.75, 0.78, 0.82)
+	panel_style.set_border_width_all(1)
+	panel_style.set_corner_radius_all(7)
+	panel_style.content_margin_left = 14.0
+	panel_style.content_margin_right = 14.0
+	panel_style.content_margin_top = 12.0
+	panel_style.content_margin_bottom = 12.0
+	build_info_panel.add_theme_stylebox_override("panel", panel_style)
+	layer.add_child(build_info_panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	build_info_panel.add_child(box)
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 12)
+	box.add_child(header)
+	build_info_icon = TextureRect.new()
+	build_info_icon.custom_minimum_size = Vector2(96, 96)
+	build_info_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	build_info_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	header.add_child(build_info_icon)
+	var title_box := VBoxContainer.new()
+	title_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_box.add_theme_constant_override("separation", 4)
+	header.add_child(title_box)
+	build_info_title = _make_label(26)
+	build_info_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	build_info_title.add_theme_color_override("font_color", Color.BLACK)
+	if rubik_bold != null:
+		build_info_title.add_theme_font_override("font", rubik_bold)
+	title_box.add_child(build_info_title)
+	build_info_details = _make_label(18)
+	build_info_details.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	build_info_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	build_info_details.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	build_info_details.add_theme_color_override("font_color", Color.BLACK)
+	if rubik_medium != null:
+		build_info_details.add_theme_font_override("font", rubik_medium)
+	title_box.add_child(build_info_details)
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 10)
+	box.add_child(actions)
+	var place_button := _make_tool_button("PLACER", 20)
+	place_button.custom_minimum_size = Vector2(0, 56)
+	place_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var green := StyleBoxFlat.new()
+	green.bg_color = Color(0.12, 0.55, 0.25)
+	green.set_corner_radius_all(5)
+	var green_hover := green.duplicate() as StyleBoxFlat
+	green_hover.bg_color = Color(0.18, 0.68, 0.32)
+	var green_pressed := green.duplicate() as StyleBoxFlat
+	green_pressed.bg_color = Color(0.08, 0.42, 0.18)
+	place_button.add_theme_stylebox_override("normal", green)
+	place_button.add_theme_stylebox_override("hover", green_hover)
+	place_button.add_theme_stylebox_override("pressed", green_pressed)
+	for color_name in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		place_button.add_theme_color_override(color_name, Color.WHITE)
+	if rubik_bold != null:
+		place_button.add_theme_font_override("font", rubik_bold)
+	place_button.pressed.connect(_confirm_build_placement)
+	actions.add_child(place_button)
+	var return_button := _make_tool_button("RETOUR", 18)
+	return_button.custom_minimum_size = Vector2(0, 56)
+	return_button.flat = true
+	return_button.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	return_button.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
+	return_button.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
+	return_button.add_theme_color_override("font_color", Color.BLACK)
+	return_button.add_theme_color_override("font_hover_color", Color.BLACK)
+	return_button.add_theme_color_override("font_pressed_color", Color.BLACK)
+	return_button.pressed.connect(_close_build_info)
+	actions.add_child(return_button)
+
+
+func _show_build_info(kind: String) -> void:
+	if not DEFS.has(kind) or level < int(DEFS[kind]["unlock"]):
+		return
+	build_info_kind = kind
+	mode = "explorer"
+	_clear_ghost()
+	_clear_demolish_hover()
+	build_info_title.text = DEFS[kind]["name"]
+	build_info_icon.texture = _icon_for(kind)
+	build_info_details.text = _build_info_text(kind)
+	if menu_panel != null:
+		menu_panel.visible = true
+	build_info_panel.visible = true
+	_update_road_controls()
+
+
+func _build_info_text(kind: String) -> String:
+	var def: Dictionary = DEFS[kind]
+	var lines: Array[String] = []
+	lines.append("Catégorie : %s" % CAT_NAMES.get(def["cat"], def["cat"]))
+	lines.append("Coût : %s" % ("gratuit" if int(def["cost"]) == 0 else str(def["cost"])))
+	lines.append("XP à la construction : %d" % int(def["xp"]))
+	lines.append("Emprise : %d × %d cases" % [_size_x(def), _size_z(def)])
+	if def["cat"] == "habitation":
+		lines.append("Capacité : %d habitants" % _housing_population(1))
+		lines.append("Revenus : %d par cycle" % int(def["income"]))
+	if SHOP_TYPES.has(kind):
+		lines.append("Commerces construits : %d / %d" % [_shop_count(kind), MAX_SHOPS_PER_CATEGORY])
+	if _is_voirie_type(kind):
+		lines.append("Maintiens le clic ou le doigt et glisse pour tracer.")
+	if level < int(def["unlock"]):
+		lines.append("Disponible au niveau %d." % int(def["unlock"]))
+	return "\n".join(lines)
+
+
+func _confirm_build_placement() -> void:
+	if build_info_kind.is_empty():
+		return
+	var kind := build_info_kind
+	build_info_panel.visible = false
+	build_info_kind = ""
+	_select_tool(kind)
+
+
+func _close_build_info() -> void:
+	if build_info_panel != null:
+		build_info_panel.visible = false
+	build_info_kind = ""
+	if menu_panel != null:
+		menu_panel.visible = true
 
 
 func _create_xp_popup(layer: CanvasLayer) -> void:
@@ -965,6 +1145,9 @@ func _update_hover(delta: float) -> void:
 
 
 func _select_category(cat: String) -> void:
+	if build_info_panel != null:
+		build_info_panel.visible = false
+	build_info_kind = ""
 	if cat != "explorer" and not CATEGORIES.has(cat):
 		return
 	current_category = cat
@@ -997,7 +1180,7 @@ func _select_category(cat: String) -> void:
 				button.text = "%s (%s%s)" % [def["name"], cost_text, count_text]
 		else:
 			button.text = "%s niv.%d%s" % [def["name"], def["unlock"], count_text]
-		button.pressed.connect(_select_tool.bind(kind))
+		button.pressed.connect(_show_build_info.bind(kind))
 		building_grid.add_child(button)
 	_set_selected("Catégorie : %s - choisis un bâtiment" % CAT_NAMES[cat])
 
@@ -1008,6 +1191,9 @@ func _refresh_unlocks() -> void:
 
 
 func _select_tool(kind: String) -> void:
+	if build_info_panel != null:
+		build_info_panel.visible = false
+	build_info_kind = ""
 	_clear_item_actions()
 	_clear_ghost()
 	_clear_demolish_hover()
@@ -2004,7 +2190,7 @@ func _coin_height(kind: String, building_level: int = 1) -> float:
 			return height + 1.8
 		return height + 1.2
 	if kind == "mairie":
-		return 3.6 + float(building_level - 1) * 0.06
+		return 5.0
 	if def.has("coin_h"):
 		return def["coin_h"]
 	var csize: int = def.get("size", 1)
@@ -3318,6 +3504,9 @@ func housing_dimensions(hcat: String, building_level: int) -> Dictionary:
 
 
 func _toggle_menu(open: bool) -> void:
+	if build_info_panel != null:
+		build_info_panel.visible = false
+	build_info_kind = ""
 	if open:
 		_clear_ghost()
 		_clear_item_actions()
@@ -3540,6 +3729,41 @@ func _icon_for(kind: String) -> ImageTexture:
 		_icon_circle(img, 20, 20, 11, Color(0.3, 0.3, 0.35))
 		_icon_circle(img, 20, 20, 6, Color(0, 0, 0, 0))
 		_icon_rect(img, 28, 28, 14, 5, Color(0.3, 0.3, 0.35))
+	elif ARCHITECTURE_HOUSES.has(kind):
+		match kind:
+			"maison_familiale":
+				_icon_rect(img, 12, 20, 24, 20, Color(0.93, 0.88, 0.76))
+				_icon_triangle(img, 24, 20, 16, 12, Color(0.65, 0.30, 0.24))
+				_icon_rect(img, 21, 28, 6, 12, Color(0.42, 0.25, 0.15))
+				_icon_circle(img, 10, 34, 4, Color(0.25, 0.55, 0.25))
+				_icon_circle(img, 38, 34, 4, Color(0.25, 0.55, 0.25))
+			"maison_contemporaine":
+				_icon_rect(img, 9, 22, 30, 18, Color(0.72, 0.74, 0.72))
+				_icon_rect(img, 17, 10, 22, 14, Color(0.48, 0.32, 0.20))
+				_icon_rect(img, 12, 25, 10, 9, Color(0.35, 0.62, 0.72))
+				_icon_rect(img, 27, 13, 9, 8, Color(0.35, 0.62, 0.72))
+				_icon_rect(img, 7, 18, 34, 3, Color(0.72, 0.74, 0.72))
+			"maison_campagne":
+				_icon_rect(img, 11, 20, 26, 20, Color(0.72, 0.66, 0.54))
+				_icon_triangle(img, 24, 20, 17, 13, Color(0.55, 0.25, 0.18))
+				_icon_rect(img, 33, 5, 5, 13, Color(0.40, 0.30, 0.24))
+				_icon_rect(img, 21, 28, 6, 12, Color(0.35, 0.20, 0.12))
+				_icon_rect(img, 13, 24, 4, 8, Color(0.30, 0.42, 0.25))
+				_icon_rect(img, 31, 24, 4, 8, Color(0.30, 0.42, 0.25))
+			"maison_bourgeoise":
+				_icon_rect(img, 10, 17, 28, 23, Color(0.91, 0.86, 0.72))
+				_icon_triangle(img, 24, 17, 17, 11, Color(0.24, 0.27, 0.32))
+				_icon_rect(img, 8, 25, 32, 3, Color(0.72, 0.62, 0.42))
+				_icon_rect(img, 21, 27, 6, 13, Color(0.30, 0.18, 0.12))
+				_icon_rect(img, 13, 21, 5, 7, Color(0.45, 0.65, 0.78))
+				_icon_rect(img, 30, 21, 5, 7, Color(0.45, 0.65, 0.78))
+			"maison_mediterraneenne":
+				_icon_rect(img, 11, 20, 26, 20, Color(0.95, 0.72, 0.48))
+				_icon_triangle(img, 24, 20, 17, 12, Color(0.72, 0.25, 0.16))
+				_icon_rect(img, 21, 28, 6, 12, Color(0.35, 0.22, 0.14))
+				_icon_rect(img, 13, 23, 4, 8, Color(0.20, 0.42, 0.55))
+				_icon_rect(img, 31, 23, 4, 8, Color(0.20, 0.42, 0.55))
+				_icon_circle(img, 37, 35, 4, Color(0.65, 0.30, 0.16))
 	elif DEFS.has(kind) and DEFS[kind]["cat"] == "habitation":
 		var def: Dictionary = DEFS[kind]
 		var body: Color
@@ -3614,6 +3838,12 @@ func _icon_for(kind: String) -> ImageTexture:
 				_icon_triangle(img, 24, 20, 18, 10, Color(0.7, 0.65, 0.55))
 				_icon_rect(img, 23, 2, 2, 10, Color(0.6, 0.6, 0.6))
 				_icon_rect(img, 25, 2, 8, 5, Color(0.85, 0.2, 0.2))
+			"pave":
+				_icon_rect(img, 5, 8, 38, 32, Color(0.76, 0.72, 0.64))
+				for x in [14, 24, 34]:
+					_icon_rect(img, x, 8, 1, 32, Color(0.55, 0.53, 0.48))
+				for y in [16, 24, 32]:
+					_icon_rect(img, 5, y, 38, 1, Color(0.55, 0.53, 0.48))
 			"route":
 				_icon_rect(img, 4, 20, 40, 10, Color(0.25, 0.25, 0.28))
 				_icon_rect(img, 8, 24, 6, 2, Color(0.95, 0.95, 0.95))
@@ -3759,6 +3989,27 @@ func save_game() -> void:
 		file.close()
 
 
+func _load_cells_are_free(cell: Vector2i, def: Dictionary, rotation: int) -> bool:
+	for c in _building_cells(cell, def, rotation):
+		if c.x < 0 or c.x >= MAP_CELLS or c.y < 0 or c.y >= MAP_CELLS or occupied.has(c):
+			return false
+	return true
+
+
+func _find_available_load_cell(origin: Vector2i, def: Dictionary, rotation: int) -> Vector2i:
+	if _load_cells_are_free(origin, def, rotation):
+		return origin
+	for radius in range(1, MAP_CELLS):
+		for dy in range(-radius, radius + 1):
+			for dx in range(-radius, radius + 1):
+				if maxi(absi(dx), absi(dy)) != radius:
+					continue
+				var candidate := origin + Vector2i(dx, dy)
+				if _load_cells_are_free(candidate, def, rotation):
+					return candidate
+	return Vector2i(-1, -1)
+
+
 func load_game() -> void:
 	if not FileAccess.file_exists(SAVE_PATH):
 		return
@@ -3789,6 +4040,7 @@ func load_game() -> void:
 	schools = 0
 	enterprises = 0
 	var skipped_outside := 0
+	var relocated_count := 0
 	for entry in parsed.get("buildings", []):
 		var cell := Vector2i(int(entry["x"]), int(entry["y"]))
 		var kind: String = entry["type"]
@@ -3806,6 +4058,19 @@ func load_game() -> void:
 		if not inside_map:
 			skipped_outside += 1
 			continue
+		var has_overlap := false
+		for c in cells:
+			if occupied.has(c):
+				has_overlap = true
+				break
+		if has_overlap:
+			var available_cell := _find_available_load_cell(cell, def, rotation)
+			if available_cell.x < 0:
+				skipped_outside += 1
+				continue
+			cell = available_cell
+			cells = _building_cells(cell, def, rotation)
+			relocated_count += 1
 		var node := make_building(kind, lvl)
 		var center := _building_center(cell, def, rotation)
 		var h: float = island.terrain_height_at(center.x, center.z)
@@ -3855,6 +4120,8 @@ func load_game() -> void:
 		if backup_saved:
 			warning += " Sauvegarde originale conservee."
 		_message(warning)
+	if relocated_count > 0:
+		_message("%d batiment(s) repositionne(s) pour liberer les nouvelles emprises." % relocated_count)
 	_refresh_road_network()
 	var done: Dictionary = parsed.get("objectives_done", {})
 	for obj in objectives:
@@ -4214,9 +4481,9 @@ func _update_countdown_label(b: Dictionary) -> void:
 	var mins := int(remaining) / 60
 	var secs := int(remaining) % 60
 	if mins > 0:
-		info_countdown.text = "Prochain paiement dans %d min %02d s" % [mins, secs]
+		info_countdown.text = "%d min %02d s" % [mins, secs]
 	else:
-		info_countdown.text = "Prochain paiement dans %d s" % secs
+		info_countdown.text = "%d s" % secs
 
 
 func _open_public_services_info() -> void:
@@ -4363,8 +4630,10 @@ func _service_coverage(kind: String) -> float:
 
 func _filter_defs() -> void:
 	CATEGORIES.clear()
-	CATEGORIES["voirie"] = ["route", "chemin", "trottoir", "trottoir_2"]
+	CATEGORIES["voirie"] = ["route", "chemin", "trottoir", "trottoir_2", "pave"]
 	CATEGORIES["habitation"] = ["petite_maison_classique"]
+	for key in ARCHITECTURE_HOUSES:
+		CATEGORIES["habitation"].append(key)
 	CATEGORIES["proximite"] = SHOP_TYPES.duplicate()
 	CATEGORIES["gouvernement"] = ["mairie"]
 
@@ -4388,9 +4657,7 @@ func _is_building_placement_mode() -> bool:
 func _setup_sizes() -> void:
 	for kind in DEFS:
 		var def: Dictionary = DEFS[kind]
-		if kind == "route":
-			def["size"] = 2
-		elif kind == "chemin":
+		if kind == "route" or kind == "chemin" or kind == "pave":
 			def["size"] = 2
 		elif kind == "trottoir" or kind == "trottoir_2":
 			def["size"] = 1
@@ -4403,12 +4670,16 @@ func _setup_sizes() -> void:
 			def["size"] = 3
 			def["size_x"] = 3
 			def["size_z"] = 3
+		elif ARCHITECTURE_HOUSES.has(kind):
+			def["size"] = 4
+			def["size_x"] = 4
+			def["size_z"] = 4
 		elif kind == "centre_commercial":
 			def["size"] = 4
 		elif kind == "mairie":
-			def["size"] = 4
-			def["size_x"] = 3
-			def["size_z"] = 5
+			def["size"] = 8
+			def["size_x"] = 8
+			def["size_z"] = 7
 		else:
 			def["size"] = 4
 
@@ -4483,6 +4754,30 @@ func _add_housing_defs() -> void:
 				"coin_h": base["coin_h"]
 			}
 			CATEGORIES["habitation"].append(key)
+	for key in ARCHITECTURE_HOUSES:
+		var custom: Dictionary = ARCHITECTURE_HOUSES[key]
+		var base: Dictionary = HOUSING_CATS[custom["base"]]
+		var style := "classique"
+		if custom["architecture"] == "contemporaine":
+			style = "moderne"
+		elif custom["architecture"] == "bourgeoise":
+			style = "luxe"
+		DEFS[key] = {
+			"name": custom["name"],
+			"cat": "habitation",
+			"cost": base["cost"],
+			"xp": base["xp"],
+			"unlock": custom["unlock"],
+			"time": base["time"],
+			"income": base["income"],
+			"random": false,
+			"capacity": base["capacity"],
+			"hcat": custom["base"],
+			"style": style,
+			"coin_h": base["coin_h"],
+			"architecture": custom["architecture"]
+		}
+		CATEGORIES["habitation"].append(key)
 
 
 func _upgrade_at_screen(screen_pos: Vector2) -> Variant:

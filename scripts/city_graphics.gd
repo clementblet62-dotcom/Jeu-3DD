@@ -5,6 +5,8 @@ const STONE_BLOCK_W := 0.30
 const STONE_BLOCK_H := 0.16
 const STONE_GAP := 0.018
 const STONE_THICKNESS := 0.015
+const PAVING_BASE_COLOR := Color(0.76, 0.72, 0.64)
+const PAVING_JOINT_COLOR := Color(0.55, 0.53, 0.48)
 
 static var _material_cache: Dictionary = {}
 static var _mesh_cache: Dictionary = {}
@@ -17,6 +19,8 @@ func make_building(kind: String, def: Dictionary, building_level: int = 1, dims:
 	var pick_key := "%s:%d:%s" % [kind, building_level, str(dims)]
 	if kind == "petite_maison_classique":
 		return _batch_static_model(make_petite_maison_classique(building_level), kind, pick_key)
+	if def.has("architecture"):
+		return _batch_static_model(make_custom_house(def["architecture"]), kind, pick_key)
 	if cat == "habitation":
 		return _batch_static_model(make_housing(def, building_level, dims), kind, pick_key)
 	if cat == "commodites":
@@ -29,6 +33,8 @@ func make_building(kind: String, def: Dictionary, building_level: int = 1, dims:
 		return _batch_static_model(make_trottoir(), kind, pick_key)
 	if kind == "trottoir_2":
 		return _batch_static_model(make_trottoir_2(), kind, pick_key)
+	if kind == "pave":
+		return _batch_static_model(make_route_shape("straight", kind), kind, pick_key)
 	if kind == "parc":
 		return _batch_static_model(make_park_service(), kind, pick_key)
 	if cat == "proximite":
@@ -740,121 +746,113 @@ func _add_mairie_window(root: Node3D, center: Vector3, window_size: Vector2, axi
 func make_mairie(building_level: int = 1) -> Node3D:
 	building_level = 1
 	var root := Node3D.new()
-	var lvl := clampi(building_level, 1, 10)
-	var width := 2.4
-	var body_d := 3.2
-	var body_z := -0.4
-	var facade_z := 1.2
-	var front_z := 2.0
+	root.name = "Mairie_8x7"
+	var reserved_w := 4.0
+	var reserved_d := 3.5
+	var width := 3.4
+	var body_d := 2.2
+	var body_z := -0.35
+	var facade_z := 0.78
+	var front_z := 1.65
+	var base_y := 0.12
 	var stair_height := 0.6
-	var floor_height := 0.7 + float(lvl - 1) * 0.02
+	var floor_height := 0.78
 	var wall_h := stair_height + floor_height * 3.0
-	var stone := Color(0.42, 0.44, 0.46)
-	var stone_dark := Color(0.32, 0.34, 0.37)
+	var stone := Color(0.62, 0.60, 0.54)
+	var stone_dark := Color(0.38, 0.40, 0.42)
 	var black := Color(0.055, 0.06, 0.07)
 	var frame := Color(0.12, 0.13, 0.15)
 	var glass := Color(0.18, 0.48, 0.72)
 	var roof := Color(0.25, 0.27, 0.30)
 	var roof_dark := Color(0.16, 0.18, 0.21)
 	var ridge := Color(0.35, 0.37, 0.40)
-
-	root.add_child(_box(Vector3(width, wall_h, body_d), Vector3(0, wall_h / 2.0, body_z), stone_dark))
-	_add_mairie_stone_cladding(root, Vector3(0, wall_h / 2.0, body_z), Vector3(width, wall_h, body_d), ["back", "left", "right"], 0.035)
-	root.add_child(_box(Vector3(width, wall_h, 0.12), Vector3(0, wall_h / 2.0, facade_z), stone))
-	_add_mairie_stone_cladding(root, Vector3(0, wall_h / 2.0, facade_z), Vector3(width, wall_h, 0.12), ["front", "left", "right"])
-
+	root.add_child(_box(Vector3(reserved_w, 0.12, reserved_d), Vector3(0, 0.06, 0), stone_dark))
+	root.set_meta("reserved_footprint", Vector2(reserved_w, reserved_d))
+	root.set_meta("mairie_footprint_cells", Vector2i(8, 7))
+	root.add_child(_box(Vector3(width, wall_h, body_d), Vector3(0, base_y + wall_h / 2.0, body_z), stone_dark))
+	_add_mairie_stone_cladding(root, Vector3(0, base_y + wall_h / 2.0, body_z), Vector3(width, wall_h, body_d), ["back", "left", "right"], 0.025)
+	root.add_child(_box(Vector3(width, wall_h, 0.12), Vector3(0, base_y + wall_h / 2.0, facade_z), stone))
+	_add_mairie_stone_cladding(root, Vector3(0, base_y + wall_h / 2.0, facade_z), Vector3(width, wall_h, 0.12), ["front", "left", "right"])
 	var steps := 5
-	var stair_width := 0.84
+	var stair_width := 1.0
 	var stair_depth := front_z - facade_z
 	var step_depth := stair_depth / float(steps)
 	for i in range(steps):
 		var step_h := stair_height * float(i + 1) / float(steps)
 		var step_z := front_z - (float(i) + 0.5) * step_depth
-		root.add_child(_box(Vector3(stair_width, step_h, step_depth + 0.01), Vector3(0, step_h / 2.0, step_z), stone if i % 2 == 0 else stone_dark))
-	root.add_child(_box(Vector3(stair_width, 0.08, 0.20), Vector3(0, stair_height - 0.04, facade_z + 0.10), stone))
-
-	var door_h := 0.60
-	var door_y := stair_height + door_h / 2.0
+		root.add_child(_box(Vector3(stair_width, step_h, step_depth + 0.01), Vector3(0, base_y + step_h / 2.0, step_z), stone if i % 2 == 0 else stone_dark))
+	var door_h := 0.58
+	var door_y := base_y + stair_height + door_h / 2.0
 	var door_z := facade_z + 0.09
-	root.add_child(_box(Vector3(0.40, door_h, 0.10), Vector3(-0.22, door_y, door_z), black))
-	root.add_child(_box(Vector3(0.40, door_h, 0.10), Vector3(0.22, door_y, door_z), black))
-	root.add_child(_box(Vector3(0.94, 0.08, 0.12), Vector3(0, stair_height + door_h + 0.04, door_z), frame))
-	root.add_child(_box(Vector3(0.06, door_h + 0.08, 0.12), Vector3(-0.47, stair_height + (door_h + 0.08) / 2.0, door_z), frame))
-	root.add_child(_box(Vector3(0.06, door_h + 0.08, 0.12), Vector3(0.47, stair_height + (door_h + 0.08) / 2.0, door_z), frame))
-	root.add_child(_sphere(Vector3(-0.06, door_y, door_z + 0.07), 0.025, Vector3.ONE, Color(0.85, 0.72, 0.35)))
-	root.add_child(_sphere(Vector3(0.06, door_y, door_z + 0.07), 0.025, Vector3.ONE, Color(0.85, 0.72, 0.35)))
-
+	root.add_child(_box(Vector3(0.42, door_h, 0.10), Vector3(-0.23, door_y, door_z), black))
+	root.add_child(_box(Vector3(0.42, door_h, 0.10), Vector3(0.23, door_y, door_z), black))
+	root.add_child(_box(Vector3(1.0, 0.08, 0.12), Vector3(0, base_y + stair_height + door_h + 0.04, door_z), frame))
+	for side: float in [-1.0, 1.0]:
+		root.add_child(_box(Vector3(0.06, door_h + 0.08, 0.12), Vector3(side * 0.50, base_y + stair_height + (door_h + 0.08) / 2.0, door_z), frame))
+		root.add_child(_sphere(Vector3(side * 0.07, door_y, door_z + 0.07), 0.025, Vector3.ONE, Color(0.85, 0.72, 0.35)))
 	var window_z := facade_z + 0.09
-	var window_w := 0.54
-	var window_h := floor_height * 0.62
-	var facade_window_x := 0.82
+	var window_w := 0.48
+	var window_h := floor_height * 0.58
+	var facade_window_x := 0.85
 	for floor_index in range(3):
-		var window_y := stair_height + (float(floor_index) + 0.5) * floor_height
-		for wx in [-facade_window_x, facade_window_x]:
-			_add_mairie_window(root, Vector3(wx, window_y, window_z), Vector2(window_w, window_h), "z", 1.0, black, glass)
+		var window_y := base_y + stair_height + (float(floor_index) + 0.5) * floor_height
+		if floor_index != 1:
+			for wx in [-facade_window_x, facade_window_x]:
+				_add_mairie_window(root, Vector3(wx, window_y, window_z), Vector2(window_w, window_h), "z", 1.0, black, glass)
 		for side: float in [-1.0, 1.0]:
 			for i in range(3):
 				var wz := body_z + (float(i) - 1.0) * body_d / 4.0
-				_add_mairie_window(root, Vector3(side * (width / 2.0 + 0.09), window_y, wz), Vector2(window_w, window_h), "x", side, black, glass)
+				_add_mairie_window(root, Vector3(side * (width / 2.0 + 0.06), window_y, wz), Vector2(window_w, window_h), "x", side, black, glass)
+		for wx in [-0.95, 0.0, 0.95]:
+			_add_mairie_window(root, Vector3(wx, window_y, body_z - body_d / 2.0 - 0.06), Vector2(window_w, window_h), "z", -1.0, black, glass)
 	for floor_index in range(1, 3):
-		var band_y := stair_height + float(floor_index) * floor_height
-		root.add_child(_box(Vector3(width + 0.06, 0.04, body_d + 0.06), Vector3(0, band_y, body_z), frame))
-
-	var facade_band_y := wall_h - 0.12
-	var facade_band_z := facade_z + 0.10
-	root.add_child(_box(Vector3(width + 0.12, 0.025, 0.06), Vector3(0, facade_band_y, facade_band_z), black))
+		var band_y := base_y + stair_height + float(floor_index) * floor_height
+		root.add_child(_box(Vector3(width + 0.04, 0.04, body_d + 0.04), Vector3(0, band_y, body_z), frame))
+	var facade_band_y := base_y + wall_h - 0.12
+	root.add_child(_box(Vector3(width + 0.08, 0.025, 0.06), Vector3(0, facade_band_y, facade_z + 0.10), black))
 	for side: float in [-1.0, 1.0]:
-		root.add_child(_box(Vector3(0.025, facade_band_y, 0.06), Vector3(side * (width / 2.0 + 0.02), facade_band_y / 2.0, facade_band_z), black))
-
-	var balcony_y := stair_height + door_h + 0.06
+		root.add_child(_box(Vector3(0.025, facade_band_y, 0.06), Vector3(side * (width / 2.0 + 0.02), base_y + facade_band_y / 2.0, facade_z + 0.10), black))
+	var balcony_y := base_y + stair_height + floor_height * 0.85
 	var balcony_d := stair_depth * 0.75
 	var balcony_z := facade_z + balcony_d / 2.0
 	var balcony_w := width
 	var balcony_front_z := facade_z + balcony_d
 	root.add_child(_box(Vector3(balcony_w, 0.06, balcony_d), Vector3(0, balcony_y - 0.03, balcony_z), stone_dark))
 	root.add_child(_box(Vector3(balcony_w, 0.03, 0.03), Vector3(0, balcony_y + 0.12, balcony_front_z), frame))
-	for i in range(7):
-		var x := -balcony_w / 2.0 + (float(i) + 0.5) * balcony_w / 7.0
+	for i in range(9):
+		var x := -balcony_w / 2.0 + (float(i) + 0.5) * balcony_w / 9.0
 		root.add_child(_box(Vector3(0.025, 0.12, 0.025), Vector3(x, balcony_y + 0.06, balcony_front_z), frame))
 	for side: float in [-1.0, 1.0]:
 		root.add_child(_box(Vector3(0.04, 0.03, balcony_d), Vector3(side * balcony_w / 2.0, balcony_y + 0.12, balcony_z), frame))
-	for side: float in [-1.0, 1.0]:
-		var column_x := side * facade_window_x
 		var column_height := maxf(0.12, balcony_y - 0.06)
-		root.add_child(_cylinder(Vector3(column_x, column_height / 2.0, balcony_z), 0.07, column_height, stone_dark))
-
-	var roof_y := wall_h
-	var roof_overhang := 0.2
-	var roof_w := width + roof_overhang * 2.0
-	var roof_d := body_d + roof_overhang * 2.0
-	var ridge_height := 0.5
+		root.add_child(_cylinder(Vector3(side * facade_window_x, column_height / 2.0, balcony_z), 0.07, column_height, stone_dark))
+	root.set_meta("balcony_height", balcony_y)
+	var roof_y := base_y + wall_h
+	var roof_w := width + 0.20
+	var roof_d := body_d + 0.20
+	var ridge_height := 0.45
 	var slope_angle := atan2(ridge_height, roof_w / 2.0)
 	var slope_len := sqrt(pow(roof_w / 2.0, 2.0) + pow(ridge_height, 2.0))
-	var num_bands := 5
-	var band_len := slope_len / float(num_bands)
 	for side: float in [-1.0, 1.0]:
-		for band in range(num_bands):
-			var t_mid := (float(band) + 0.5) / float(num_bands)
-			var band_x := side * (roof_w / 2.0) * t_mid
-			var band_y := roof_y + ridge_height * (1.0 - t_mid)
-			var band_color := roof if band % 2 == 0 else roof_dark
-			var band_w := band_len * 0.95
-			if band == num_bands - 1:
-				band_w = band_len * 1.1
-			var b := _box(Vector3(band_w, 0.04, roof_d), Vector3(band_x, band_y + 0.02, body_z), band_color)
-			b.rotation.z = -side * slope_angle
-			root.add_child(b)
-			for tl in range(3):
-				var tl_t := (float(band) + (float(tl) + 0.5) / 3.0) / float(num_bands)
-				var tl_x := side * (roof_w / 2.0) * tl_t
-				var tl_y := roof_y + ridge_height * (1.0 - tl_t) + 0.045
-				var lc := roof_dark if band % 2 == 0 else roof
-				var line := _box(Vector3(band_len / 3.0 * 0.85, 0.02, roof_d * 0.98), Vector3(tl_x, tl_y, body_z), lc)
-				line.rotation.z = -side * slope_angle
-				root.add_child(line)
-	root.add_child(_box(Vector3(0.14, 0.1, roof_d + 0.1), Vector3(0, roof_y + ridge_height + 0.05, body_z), ridge))
+		var panel := _box(Vector3(slope_len, 0.08, roof_d), Vector3(side * roof_w / 4.0, roof_y + ridge_height / 2.0, body_z), roof if side < 0.0 else roof_dark)
+		panel.rotation.z = -side * slope_angle
+		root.add_child(panel)
+	root.add_child(_box(Vector3(0.14, 0.10, roof_d + 0.08), Vector3(0, roof_y + ridge_height + 0.04, body_z), ridge))
+	var tower_x := 1.15
+	var tower_z := -1.0
+	var tower_w := 0.62
+	var tower_h := 4.3
+	root.add_child(_box(Vector3(tower_w, tower_h, tower_w), Vector3(tower_x, base_y + tower_h / 2.0, tower_z), stone))
+	root.add_child(_box(Vector3(tower_w + 0.14, 0.16, tower_w + 0.14), Vector3(tower_x, base_y + tower_h, tower_z), frame))
+	root.add_child(_box(Vector3(tower_w + 0.10, 0.12, tower_w + 0.10), Vector3(tower_x, base_y + 2.75, tower_z), frame))
 	for side: float in [-1.0, 1.0]:
-		root.add_child(_box(Vector3(0.06, 0.12, roof_d), Vector3(side * roof_w / 2.0, roof_y + 0.06, body_z), roof_dark))
+		root.add_child(_box(Vector3(0.28, 0.55, 0.04), Vector3(tower_x, base_y + 3.45, tower_z + side * (tower_w / 2.0 + 0.01)), black))
+		root.add_child(_box(Vector3(0.04, 0.55, 0.28), Vector3(tower_x + side * (tower_w / 2.0 + 0.01), base_y + 3.45, tower_z), black))
+	root.add_child(_cylinder(Vector3(tower_x, base_y + tower_h + 0.52, tower_z), 0.48, 0.72, roof, Vector3.ZERO, 0.0))
+	root.add_child(_cylinder(Vector3(tower_x, base_y + tower_h + 1.02, tower_z), 0.04, 0.45, ridge))
+	root.add_child(_sphere(Vector3(tower_x, base_y + 3.45, tower_z + tower_w / 2.0 + 0.05), 0.12, Vector3.ONE, Color(0.85, 0.72, 0.35)))
+	root.set_meta("bell_tower_position", Vector3(tower_x, base_y + tower_h, tower_z))
+	root.set_meta("front_first_floor_windows_removed", true)
 	return root
 
 
@@ -949,6 +947,23 @@ func _make_commerce_shop() -> Node3D:
 	return root
 
 
+func _add_paved_surface(root: Node3D, size: Vector2, center: Vector3, base_height: float = 0.07, spacing: float = 1.0, include_edges: bool = false) -> void:
+	root.add_child(_box(Vector3(size.x, base_height, size.y), center, PAVING_BASE_COLOR))
+	var joint_y := center.y + base_height / 2.0 + 0.006
+	var columns := maxi(1, ceili(size.x / spacing))
+	var rows := maxi(1, ceili(size.y / spacing))
+	var first_column := 0 if include_edges else 1
+	var last_column := columns if include_edges else columns - 1
+	for i in range(first_column, last_column + 1):
+		var x := center.x - size.x / 2.0 + size.x * float(i) / float(columns)
+		root.add_child(_box(Vector3(0.025, 0.012, size.y), Vector3(x, joint_y, center.z), PAVING_JOINT_COLOR))
+	var first_row := 0 if include_edges else 1
+	var last_row := rows if include_edges else rows - 1
+	for j in range(first_row, last_row + 1):
+		var z := center.z - size.y / 2.0 + size.y * float(j) / float(rows)
+		root.add_child(_box(Vector3(size.x, 0.012, 0.025), Vector3(center.x, joint_y, z), PAVING_JOINT_COLOR))
+
+
 func _make_modern_shop(kind: String) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Shop_" + kind
@@ -982,11 +997,7 @@ func _make_modern_shop(kind: String) -> Node3D:
 	var floor_height := 1.15
 	var building_height := floor_height * 2.0
 	root.add_child(_box(Vector3(reserved, 0.08, reserved), Vector3(0, 0.04, 0), Color(0.62, 0.64, 0.62)))
-	root.add_child(_box(Vector3(reserved, 0.07, front_depth), Vector3(0, 0.115, front_z), Color(0.76, 0.72, 0.64)))
-	for i in range(1, 4):
-		var px := -reserved / 2.0 + reserved * float(i) / 4.0
-		root.add_child(_box(Vector3(0.025, 0.012, front_depth), Vector3(px, 0.156, front_z), Color(0.55, 0.53, 0.48)))
-	root.add_child(_box(Vector3(reserved, 0.012, 0.025), Vector3(0, 0.156, front_z), Color(0.55, 0.53, 0.48)))
+	_add_paved_surface(root, Vector2(reserved, front_depth), Vector3(0, 0.115, front_z), 0.07, 1.0, false)
 	root.add_child(_box(Vector3(reserved, building_height, building_depth), Vector3(0, base_y + building_height / 2.0, building_z), body))
 	root.add_child(_box(Vector3(reserved, 0.12, building_depth), Vector3(0, base_y + building_height + 0.06, building_z), roof))
 	for floor_index in range(2):
@@ -1115,6 +1126,202 @@ func _add_shop_object(root: Node3D, kind: String) -> void:
 			root.add_child(_box(Vector3(0.45, 0.35, 0.25), Vector3(0, 1.55, 0), Color(0.9, 0.75, 0.3)))
 
 
+func _new_custom_house(ground: Color) -> Node3D:
+	var root := Node3D.new()
+	root.add_child(_box(Vector3(4.0, 0.08, 4.0), Vector3(0, 0.04, 0), ground))
+	return root
+
+
+func _add_gable_roof(root: Node3D, width: float, depth: float, y: float, z: float, color: Color, ridge_color: Color) -> void:
+	var ridge_height := 0.45
+	var slope := atan2(ridge_height, width / 2.0)
+	var slope_length := sqrt(pow(width / 2.0, 2.0) + pow(ridge_height, 2.0))
+	for side: float in [-1.0, 1.0]:
+		var panel := _box(Vector3(slope_length, 0.07, depth), Vector3(side * width / 4.0, y + ridge_height / 2.0, z), color)
+		panel.rotation.z = -side * slope
+		root.add_child(panel)
+	root.add_child(_box(Vector3(0.10, 0.08, depth + 0.04), Vector3(0, y + ridge_height + 0.03, z), ridge_color))
+
+
+func _add_shutters(root: Node3D, center: Vector3, axis: String, direction: float, color: Color) -> void:
+	if axis == "z":
+		for side: float in [-1.0, 1.0]:
+			root.add_child(_box(Vector3(0.10, 0.45, 0.06), center + Vector3(side * 0.27, 0, direction * 0.02), color))
+	else:
+		for side: float in [-1.0, 1.0]:
+			root.add_child(_box(Vector3(0.06, 0.45, 0.10), center + Vector3(direction * 0.02, 0, side * 0.27), color))
+
+
+func _add_flower_pot(root: Node3D, pos: Vector3, pot_color: Color, leaf_color: Color) -> void:
+	root.add_child(_cylinder(pos + Vector3(0, 0.14, 0), 0.14, 0.24, pot_color))
+	root.add_child(_sphere(pos + Vector3(0, 0.38, 0), 0.18, Vector3(1.0, 0.85, 1.0), leaf_color))
+	root.add_child(_sphere(pos + Vector3(0.08, 0.48, 0.03), 0.08, Vector3.ONE, Color(0.95, 0.45, 0.65)))
+
+
+func _add_custom_tree(root: Node3D, pos: Vector3, variant: int) -> void:
+	var tree := _make_tree(variant)
+	tree.scale = Vector3.ONE * 0.32
+	tree.position = pos
+	root.add_child(tree)
+
+
+func _add_fence(root: Node3D, z: float, color: Color) -> void:
+	for x in [-1.6, -0.8, 0.0, 0.8, 1.6]:
+		root.add_child(_box(Vector3(0.08, 0.58, 0.08), Vector3(x, 0.37, z), color))
+	for y in [0.28, 0.50]:
+		root.add_child(_box(Vector3(3.35, 0.06, 0.06), Vector3(0, y, z), color))
+
+
+func _add_garden_path(root: Node3D, color: Color) -> void:
+	for i in range(4):
+		root.add_child(_box(Vector3(0.55, 0.05, 0.18), Vector3(0, 0.11, 1.05 + float(i) * 0.22), color))
+
+
+func _add_custom_lamp(root: Node3D, pos: Vector3) -> void:
+	root.add_child(_cylinder(pos + Vector3(0, 0.38, 0), 0.035, 0.66, Color(0.20, 0.22, 0.24)))
+	root.add_child(_sphere(pos + Vector3(0, 0.76, 0), 0.09, Vector3.ONE, Color(1.0, 0.85, 0.40)))
+
+
+func make_custom_house(architecture: String) -> Node3D:
+	var root: Node3D
+	match architecture:
+		"familiale":
+			root = _make_family_house()
+		"contemporaine":
+			root = _make_contemporary_house()
+		"campagne":
+			root = _make_country_house()
+		"bourgeoise":
+			root = _make_bourgeois_house()
+		"mediterraneenne":
+			root = _make_mediterranean_house()
+		_:
+			root = _make_family_house()
+	root.set_meta("reserved_footprint", Vector2(4, 4))
+	root.set_meta("custom_architecture", architecture)
+	return root
+
+
+func _make_family_house() -> Node3D:
+	var root := _new_custom_house(Color(0.32, 0.55, 0.28))
+	var wall := Color(0.93, 0.88, 0.76)
+	var roof := Color(0.65, 0.30, 0.24)
+	var front := 0.65
+	root.add_child(_box(Vector3(2.8, 2.2, 2.0), Vector3(0, 1.18, -0.35), wall))
+	_add_gable_roof(root, 3.0, 2.3, 2.28, -0.35, roof, Color(0.85, 0.75, 0.62))
+	root.add_child(_box(Vector3(0.50, 0.90, 0.09), Vector3(0, 0.53, front + 0.06), Color(0.42, 0.25, 0.15)))
+	for y in [0.65, 1.60]:
+		for x in [-0.88, 0.88]:
+			_add_house_window(root, Vector3(x, y, front + 0.02), "z", 1.0, Color(0.15, 0.15, 0.15), Color(0.55, 0.75, 0.85))
+	root.add_child(_box(Vector3(1.0, 0.10, 0.60), Vector3(0, 0.13, 0.95), Color(0.72, 0.68, 0.58)))
+	for side: float in [-1.0, 1.0]:
+		root.add_child(_box(Vector3(0.08, 1.0, 0.08), Vector3(side * 0.42, 0.58, 1.18), Color(0.55, 0.40, 0.25)))
+	root.add_child(_box(Vector3(1.1, 0.10, 0.65), Vector3(0, 1.12, 0.95), roof))
+	for side: float in [-1.0, 1.0]:
+		root.add_child(_box(Vector3(0.25, 0.35, 0.85), Vector3(side * 1.52, 0.26, 1.25), Color(0.24, 0.48, 0.22)))
+		for z in [1.05, 1.40]:
+			_add_flower_pot(root, Vector3(side * 1.50, 0.08, z), Color(0.60, 0.32, 0.20), Color(0.25, 0.60, 0.25))
+	_add_garden_path(root, Color(0.78, 0.74, 0.64))
+	_add_fence(root, 1.82, Color(0.75, 0.68, 0.55))
+	return root
+
+
+func _make_contemporary_house() -> Node3D:
+	var root := _new_custom_house(Color(0.56, 0.58, 0.56))
+	var concrete := Color(0.72, 0.74, 0.72)
+	var wood := Color(0.48, 0.32, 0.20)
+	var glass := Color(0.35, 0.62, 0.72)
+	root.add_child(_box(Vector3(2.9, 1.25, 2.0), Vector3(0, 0.705, -0.45), concrete))
+	root.add_child(_box(Vector3(2.2, 1.20, 1.7), Vector3(0.35, 1.93, -0.55), wood))
+	root.add_child(_box(Vector3(3.1, 0.12, 2.2), Vector3(0, 1.38, -0.45), concrete))
+	root.add_child(_box(Vector3(2.4, 0.12, 1.9), Vector3(0.35, 2.58, -0.55), concrete))
+	for x in [-0.72, 0.72]:
+		_add_window(root, Vector3(x, 0.78, 0.57), Vector2(0.85, 0.70), "z", 1.0, Color(0.15, 0.17, 0.18), glass, 0.08, 0.04)
+	_add_window(root, Vector3(0.35, 1.95, 0.32), Vector2(1.15, 0.72), "z", 1.0, Color(0.15, 0.17, 0.18), glass, 0.08, 0.04)
+	root.add_child(_box(Vector3(2.2, 0.10, 0.55), Vector3(0.35, 1.38, 0.72), concrete))
+	for x in [-0.65, 0.35, 1.35]:
+		root.add_child(_box(Vector3(0.04, 0.35, 0.04), Vector3(x, 1.60, 0.98), Color(0.20, 0.22, 0.24)))
+	root.add_child(_box(Vector3(2.2, 0.04, 0.04), Vector3(0.35, 1.78, 0.98), Color(0.20, 0.22, 0.24)))
+	_add_paved_surface(root, Vector2(3.4, 1.0), Vector3(0, 0.12, 1.35), 0.07, 1.0, false)
+	_add_flower_pot(root, Vector3(-1.40, 0.08, 1.35), Color(0.30, 0.32, 0.32), Color(0.25, 0.55, 0.30))
+	_add_custom_tree(root, Vector3(1.40, 0.08, 1.30), 2)
+	_add_custom_lamp(root, Vector3(-1.45, 0.08, 1.65))
+	return root
+
+
+func _make_country_house() -> Node3D:
+	var root := _new_custom_house(Color(0.35, 0.52, 0.27))
+	var stone := Color(0.72, 0.66, 0.54)
+	var roof := Color(0.55, 0.25, 0.18)
+	var front := 0.70
+	root.add_child(_box(Vector3(2.8, 2.1, 2.1), Vector3(0, 1.13, -0.35), stone))
+	_add_gable_roof(root, 3.1, 2.4, 2.18, -0.35, roof, Color(0.35, 0.20, 0.15))
+	root.add_child(_box(Vector3(0.20, 0.85, 0.20), Vector3(0.90, 2.65, -0.80), Color(0.40, 0.30, 0.24)))
+	root.add_child(_box(Vector3(0.52, 0.92, 0.09), Vector3(0, 0.54, front + 0.06), Color(0.35, 0.20, 0.12)))
+	for y in [0.68, 1.55]:
+		for x in [-0.85, 0.85]:
+			_add_house_window(root, Vector3(x, y, front + 0.02), "z", 1.0, Color(0.25, 0.18, 0.12), Color(0.55, 0.72, 0.78))
+			_add_shutters(root, Vector3(x, y, front + 0.03), "z", 1.0, Color(0.30, 0.42, 0.25))
+	for side: float in [-1.0, 1.0]:
+		root.add_child(_box(Vector3(0.65, 0.25, 0.45), Vector3(side * 1.25, 0.20, 1.25), Color(0.42, 0.28, 0.16)))
+		for x in [-0.18, 0.0, 0.18]:
+			root.add_child(_sphere(Vector3(side * 1.25 + x, 0.40, 1.25), 0.10, Vector3.ONE, Color(0.90, 0.35 + (x + 0.18), 0.35)))
+	_add_garden_path(root, Color(0.62, 0.60, 0.54))
+	_add_fence(root, 1.82, Color(0.42, 0.30, 0.18))
+	return root
+
+
+func _make_bourgeois_house() -> Node3D:
+	var root := _new_custom_house(Color(0.40, 0.52, 0.32))
+	var wall := Color(0.91, 0.86, 0.72)
+	var trim := Color(0.72, 0.62, 0.42)
+	var roof := Color(0.24, 0.27, 0.32)
+	var front := 0.70
+	root.add_child(_box(Vector3(3.0, 2.4, 2.1), Vector3(0, 1.28, -0.35), wall))
+	_add_gable_roof(root, 3.2, 2.4, 2.48, -0.35, roof, trim)
+	for y in [1.20, 2.42]:
+		root.add_child(_box(Vector3(3.15, 0.08, 2.20), Vector3(0, y, -0.35), trim))
+	root.add_child(_box(Vector3(0.68, 1.10, 0.10), Vector3(0, 0.63, front + 0.06), Color(0.30, 0.18, 0.12)))
+	for y in [0.72, 1.65]:
+		for x in [-0.95, 0.95]:
+			_add_window(root, Vector3(x, y, front + 0.02), Vector2(0.50, 0.62), "z", 1.0, trim, Color(0.45, 0.65, 0.78), 0.10, 0.05)
+			root.add_child(_box(Vector3(0.62, 0.06, 0.08), Vector3(x, y + 0.36, front + 0.05), trim))
+	root.add_child(_box(Vector3(1.45, 0.10, 0.48), Vector3(0, 1.35, 0.98), trim))
+	for x in [-0.65, 0.0, 0.65]:
+		root.add_child(_box(Vector3(0.04, 0.35, 0.04), Vector3(x, 1.57, 1.20), trim))
+	root.add_child(_box(Vector3(1.45, 0.04, 0.04), Vector3(0, 1.75, 1.20), trim))
+	for side: float in [-1.0, 1.0]:
+		root.add_child(_box(Vector3(0.30, 0.55, 0.90), Vector3(side * 1.50, 0.36, 1.20), Color(0.20, 0.40, 0.20)))
+		_add_flower_pot(root, Vector3(side * 1.35, 0.08, 1.65), Color(0.65, 0.45, 0.25), Color(0.25, 0.50, 0.25))
+		_add_custom_lamp(root, Vector3(side * 1.65, 0.08, 1.65))
+	_add_garden_path(root, Color(0.78, 0.72, 0.58))
+	return root
+
+
+func _make_mediterranean_house() -> Node3D:
+	var root := _new_custom_house(Color(0.72, 0.62, 0.42))
+	var wall := Color(0.95, 0.72, 0.48)
+	var roof := Color(0.72, 0.25, 0.16)
+	var shutter := Color(0.20, 0.42, 0.55)
+	var front := 0.65
+	root.add_child(_box(Vector3(2.9, 2.2, 2.0), Vector3(0, 1.18, -0.35), wall))
+	_add_gable_roof(root, 3.1, 2.3, 2.28, -0.35, roof, Color(0.45, 0.18, 0.12))
+	root.add_child(_box(Vector3(0.52, 0.90, 0.09), Vector3(0, 0.53, front + 0.06), Color(0.35, 0.22, 0.14)))
+	for y in [0.68, 1.58]:
+		for x in [-0.85, 0.85]:
+			_add_house_window(root, Vector3(x, y, front + 0.02), "z", 1.0, Color(0.85, 0.80, 0.65), Color(0.45, 0.70, 0.78))
+			_add_shutters(root, Vector3(x, y, front + 0.03), "z", 1.0, shutter)
+	root.add_child(_box(Vector3(1.25, 0.10, 0.42), Vector3(0, 1.35, 0.90), Color(0.85, 0.75, 0.58)))
+	for x in [-0.50, 0.0, 0.50]:
+		root.add_child(_box(Vector3(0.04, 0.30, 0.04), Vector3(x, 1.55, 1.10), shutter))
+	root.add_child(_box(Vector3(1.25, 0.04, 0.04), Vector3(0, 1.70, 1.10), shutter))
+	_add_paved_surface(root, Vector2(3.4, 1.0), Vector3(0, 0.12, 1.35), 0.07, 1.0, false)
+	for x in [-1.35, -0.75, 0.75, 1.35]:
+		_add_flower_pot(root, Vector3(x, 0.08, 1.60), Color(0.65, 0.30, 0.16), Color(0.25, 0.50, 0.25))
+	_add_custom_tree(root, Vector3(1.40, 0.08, 1.20), 5)
+	return root
+
+
 func make_commodite(def: Dictionary) -> Node3D:
 	var group: String = def["kind"]
 	var variant: int = int(def["variant"])
@@ -1192,6 +1399,13 @@ func _make_park(variant: int) -> Node3D:
 	return root
 
 
+func _make_paved_road_shape(_shape: String) -> Node3D:
+	var root := Node3D.new()
+	_add_paved_surface(root, Vector2(BUILD_CELL * 2.0, BUILD_CELL * 2.0), Vector3(0, 0.05, 0), 0.10, 1.0, true)
+	root.set_meta("continuous_surface", true)
+	return root
+
+
 func make_route() -> Node3D:
 	return make_route_shape("straight")
 
@@ -1215,6 +1429,8 @@ func make_route_shape(shape: String, kind: String = "route") -> Node3D:
 		_with_pick_aabb(paved_model)
 		_batch_static_meshes(paved_model)
 		return paved_model
+	if kind == "pave":
+		return _with_pick_aabb(_make_paved_road_shape(shape))
 	match shape:
 		"curve":
 			return _with_pick_aabb(_make_route_curve())
@@ -1226,28 +1442,30 @@ func make_route_shape(shape: String, kind: String = "route") -> Node3D:
 
 func _make_chemin_straight() -> Node3D:
 	var root := Node3D.new()
-	root.add_child(_box(Vector3(BUILD_CELL, 0.06, BUILD_CELL), Vector3(0, 0.03, 0), Color(0.55, 0.42, 0.28)))
-	root.add_child(_box(Vector3(BUILD_CELL * 0.7, 0.02, BUILD_CELL * 0.7), Vector3(0, 0.07, 0), Color(0.62, 0.48, 0.32)))
+	root.add_child(_box(Vector3(BUILD_CELL * 2.0, 0.08, BUILD_CELL * 2.0), Vector3(0, 0.04, 0), Color(0.55, 0.42, 0.28)))
+	root.set_meta("continuous_surface", true)
 	return root
 
 
 func _make_chemin_curve() -> Node3D:
 	var root := Node3D.new()
-	for i in range(12):
-		var a0 := deg_to_rad(-90.0 - float(i) * 7.5)
-		var a1 := deg_to_rad(-90.0 - float(i + 1) * 7.5)
-		var p0 := Vector3(1.0 + cos(a0), 0, 1.0 + sin(a0))
-		var p1 := Vector3(1.0 + cos(a1), 0, 1.0 + sin(a1))
-		_route_segment(root, p0, p1, 1.6, 0.06, 0.03, Color(0.55, 0.42, 0.28))
-		_route_segment(root, p0, p1, 1.2, 0.02, 0.07, Color(0.62, 0.48, 0.32))
-	root.add_child(_box(Vector3(1.6, 0.06, 1.6), Vector3(0.8, 0.03, 0.8), Color(0.55, 0.42, 0.28)))
+	root.add_child(_box(Vector3(BUILD_CELL * 2.0, 0.08, BUILD_CELL * 2.0), Vector3(0, 0.04, 0), Color(0.55, 0.42, 0.28)))
+	var center := Vector3(-BUILD_CELL, 0, -BUILD_CELL)
+	var radius := BUILD_CELL
+	for i in range(24):
+		var a0 := deg_to_rad(float(i) / 24.0 * 90.0)
+		var a1 := deg_to_rad(float(i + 1) / 24.0 * 90.0)
+		var p0 := center + Vector3(cos(a0) * radius, 0, sin(a0) * radius)
+		var p1 := center + Vector3(cos(a1) * radius, 0, sin(a1) * radius)
+		_route_segment(root, p0, p1, 0.10, 0.02, 0.09, Color(0.62, 0.48, 0.32))
+	root.set_meta("continuous_surface", true)
 	return root
 
 
 func _make_chemin_intersection() -> Node3D:
 	var root := Node3D.new()
-	root.add_child(_box(Vector3(BUILD_CELL, 0.06, BUILD_CELL), Vector3(0, 0.03, 0), Color(0.55, 0.42, 0.28)))
-	root.add_child(_box(Vector3(BUILD_CELL * 0.7, 0.02, BUILD_CELL * 0.7), Vector3(0, 0.07, 0), Color(0.62, 0.48, 0.32)))
+	root.add_child(_box(Vector3(BUILD_CELL * 2.0, 0.08, BUILD_CELL * 2.0), Vector3(0, 0.04, 0), Color(0.55, 0.42, 0.28)))
+	root.set_meta("continuous_surface", true)
 	return root
 
 
@@ -1265,7 +1483,7 @@ func make_trottoir() -> Node3D:
 			var tx := -BUILD_CELL / 2.0 + (float(i) + 0.5) * tile_size
 			var tz := -BUILD_CELL / 2.0 + (float(j) + 0.5) * tile_size
 			var tile_color := gray_light if (i + j) % 2 == 0 else gray_dark
-			root.add_child(_box(Vector3(tile_size * 0.9, 0.03, tile_size * 0.9), Vector3(tx, 0.21, tz), tile_color))
+			root.add_child(_box(Vector3(tile_size, 0.03, tile_size), Vector3(tx, 0.21, tz), tile_color))
 	return root
 
 
@@ -1284,62 +1502,31 @@ func make_trottoir_2() -> Node3D:
 			var tx := -BUILD_CELL / 2.0 + (float(i) + 0.5) * tile_size
 			var tz := -BUILD_CELL / 2.0 + (float(j) + 0.5) * tile_size
 			var tile_color := gray_light if (i + j) % 2 == 0 else gray_dark
-			root.add_child(_box(Vector3(tile_size * 0.92, 0.03, tile_size * 0.92), Vector3(tx, 0.21, tz), tile_color))
+			root.add_child(_box(Vector3(tile_size, 0.03, tile_size), Vector3(tx, 0.21, tz), tile_color))
 	return root
 
 
 func _make_route_straight() -> Node3D:
 	var root := Node3D.new()
 	var full := BUILD_CELL * 2.0
-	# Chaussee : pleine case 2x2
-	root.add_child(_box(Vector3(full, 0.1, full), Vector3(0, 0.05, 0), Color(0.2, 0.22, 0.25)))
-	# Pointilles centraux : atteignent les bords
-	for dz in [-1.8, -0.9, 0.0, 0.9, 1.8]:
-		root.add_child(_box(Vector3(0.1, 0.025, 0.4), Vector3(0, 0.125, dz), Color(0.95, 0.95, 0.95)))
+	root.add_child(_box(Vector3(full, 0.10, full), Vector3(0, 0.05, 0), Color(0.2, 0.22, 0.25)))
+	root.set_meta("continuous_surface", true)
 	return root
 
 
 func _make_route_curve() -> Node3D:
 	var root := Node3D.new()
 	var full := BUILD_CELL * 2.0
+	root.add_child(_box(Vector3(full, 0.10, full), Vector3(0, 0.05, 0), Color(0.2, 0.22, 0.25)))
+	var center := Vector3(-full / 2.0, 0, -full / 2.0)
 	var radius := full / 2.0
-	var road_w := full
-	var center := Vector3(-radius, 0, -radius)
-	# --- COUCHE 1 : motif trottoir type 1 repete sur chaque case 1x1 (4 copies) ---
-	var gray := Color(0.55, 0.55, 0.55)
-	var gray_light := Color(0.65, 0.65, 0.65)
-	var gray_dark := Color(0.45, 0.45, 0.45)
-	for cell_x in range(2):
-		for cell_z in range(2):
-			var ox := -full / 2.0 + (float(cell_x) + 0.5) * BUILD_CELL
-			var oz := -full / 2.0 + (float(cell_z) + 0.5) * BUILD_CELL
-			var tile_size := BUILD_CELL / 3.0
-			for i in range(3):
-				for j in range(3):
-					var tx := ox - BUILD_CELL / 2.0 + (float(i) + 0.5) * tile_size
-					var tz := oz - BUILD_CELL / 2.0 + (float(j) + 0.5) * tile_size
-					var tile_color := gray_light if (i + j) % 2 == 0 else gray_dark
-					root.add_child(_box(Vector3(tile_size * 0.9, 0.05, tile_size * 0.9), Vector3(tx, 0.08, tz), tile_color))
-	# --- COUCHE 2 : bitume continu via ArrayMesh (surface uniforme) ---
-	var road_mesh := _make_curve_road_mesh(center, radius, road_w)
-	var road_mi := MeshInstance3D.new()
-	road_mi.mesh = road_mesh
-	var road_mat := StandardMaterial3D.new()
-	road_mat.albedo_color = Color(0.2, 0.22, 0.25)
-	road_mi.material_override = road_mat
-	road_mi.position = Vector3(0, 0.12, 0)
-	root.add_child(road_mi)
-	# --- COUCHE 3 : ligne blanche centrale ---
-	var segments := 32
-	for i in range(0, segments, 4):
-		var t := (float(i) + 0.5) / float(segments)
-		var ang := deg_to_rad(t * 90.0)
-		var p := center + Vector3(cos(ang) * radius, 0, sin(ang) * radius)
-		var tangent := Vector3(-sin(ang), 0, cos(ang))
-		var dash_angle := atan2(tangent.x, tangent.z)
-		var dash := _box(Vector3(0.1, 0.025, 0.4), Vector3(p.x, 0.19, p.z), Color(0.95, 0.95, 0.95))
-		dash.rotation.y = dash_angle
-		root.add_child(dash)
+	for i in range(32):
+		var a0 := deg_to_rad(float(i) / 32.0 * 90.0)
+		var a1 := deg_to_rad(float(i + 1) / 32.0 * 90.0)
+		var p0 := center + Vector3(cos(a0) * radius, 0, sin(a0) * radius)
+		var p1 := center + Vector3(cos(a1) * radius, 0, sin(a1) * radius)
+		_route_segment(root, p0, p1, 0.10, 0.02, 0.12, Color(0.95, 0.95, 0.95))
+	root.set_meta("continuous_surface", true)
 	return root
 
 
@@ -1371,12 +1558,8 @@ func _make_curve_road_mesh(center: Vector3, radius: float, road_w: float) -> Arr
 func _make_route_intersection() -> Node3D:
 	var root := Node3D.new()
 	var full := BUILD_CELL * 2.0
-	# Chaussee croisee : pleine case 2x2
-	root.add_child(_box(Vector3(full, 0.1, full), Vector3(0, 0.05, 0), Color(0.2, 0.22, 0.25)))
-	# Pointilles centraux dans les deux directions
-	for d in [-1.8, -0.9, 0.0, 0.9, 1.8]:
-		root.add_child(_box(Vector3(0.1, 0.025, 0.4), Vector3(0, 0.125, d), Color(0.95, 0.95, 0.95)))
-		root.add_child(_box(Vector3(0.4, 0.025, 0.1), Vector3(d, 0.125, 0), Color(0.95, 0.95, 0.95)))
+	root.add_child(_box(Vector3(full, 0.10, full), Vector3(0, 0.05, 0), Color(0.2, 0.22, 0.25)))
+	root.set_meta("continuous_surface", true)
 	return root
 
 

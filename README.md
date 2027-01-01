@@ -16,7 +16,7 @@ La prochaine ouverture creera une nouvelle ile plate et presque vide.
 
 ## Menu de construction
 
-Un **bouton livre en bas a droite de l'ecran** ouvre une **fenetre** avec tous les menus : Services, Habitations, Commerces de proximite, Commercial, Entreprises, Usine et Gouvernement. Choisis une categorie, puis un batiment : la fenetre se referme pour que tu puisses placer immediatement. **Chaque batiment a sa propre icone** dans le menu, qui represente sa fonction (maison, baguette, poisson, croix de pharmacie, etc.). Le bouton **Fermer** ferme la fenetre sans changer de mode.
+Un **bouton livre en bas a droite de l'ecran** ouvre une **fenetre** avec tous les menus. Choisis une categorie, puis un element : une **fiche d'information** s'ouvre avec son nom, son icône, son coût, son emprise et ses informations utiles. **PLACER** (vert, texte blanc et gras) active le mode de construction ; **RETOUR** ferme la fiche et conserve le menu précédent. Aucun bâtiment n'est placé avant l'appui sur **PLACER**. Le bouton **Fermer** ferme le menu sans changer de mode.
 
 ## Sauvegarde, vente et objectifs
 
@@ -48,7 +48,7 @@ Le nombre nécessaire = population ÷ capacité (arrondi supérieur). **Clique s
 
 ## Fenêtre d informations d un bâtiment
 
-**Clique sur un bâtiment** pour ouvrir sa fenêtre : **niveau**, **coût du prochain niveau**, **recette actuelle** et **recette du niveau suivant**. Le bouton **Améliorer** permet de payer le niveau suivant directement depuis la fenêtre. Les services sans production n'ont pas d'amélioration.
+La fiche des objets placés est agrandie pour le tactile. Un **cadre blanc horizontal** en haut présente le **nom centré en Rubik gras noir** et, à droite, **uniquement le compte à rebours en noir**, sans texte supplémentaire. Les informations utiles — niveau, coût, recette, amélioration, rotation et déplacement — restent disponibles dans une fenêtre plus grande et mieux organisée.
 
 ## Commodités et bonheur
 
@@ -77,7 +77,7 @@ Les anciens modèles 3D ont été remplacés par un **nouveau module graphique**
 
 ## Interface
 
-En haut de l'écran, des **cadres blancs compacts** affichent en permanence : **Habitants** (population / capacité), **Argent** (avec les revenus en attente), **Bonheur** (en %) et **Niveau** (avec le nombre d'XP restant avant le prochain niveau). Chaque indicateur a son icône à gauche : personnage, billet de banque vert, smiley et XP. Le texte est noir et en gras pour rester lisible sur téléphone.
+En haut de l'écran, des **cadres blancs compacts de hauteur uniforme** affichent **Habitants**, **Argent**, **Bonheur** et **Niveau**. Le cadre Argent conserve sa hauteur de référence et ne montre que le billet et le montant. Le cadre Niveau affiche le niveau en permanence ; un appui maintenu ouvre les XP. Les largeurs restent compactes, le fond est blanc et le texte noir en gras.
 
 La typographie utilise exclusivement **Rubik**, intégré au projet en **Regular**, **Medium**, **SemiBold** et **Bold** (licence OFL dans `assets/fonts/`). Les boutons du menu de construction sont **agrandis a 144×144 pixels** pour une meilleure lisibilité. Les **habitations** affichent leur **capacite en habitants** (ex : « 2 hab. »).
 
@@ -88,12 +88,12 @@ La typographie utilise exclusivement **Rubik**, intégré au projet en **Regular
 - **Deux doigts verticaux dans le meme sens** : baisser ou augmenter l'inclinaison de la camera.
 - **Deux doigts horizontaux** : ecarteler pour **zoomer**, rapprocher pour **dezoomer**.
 - **Deux doigts qui se deplacent ensemble** : deplacer la vue.
-- **Tracer une voirie** : avec **Route**, **Chemin**, **Trottoir** ou **Trottoir pavé fin** sélectionné, maintiens le **clic gauche** ou le doigt sur une case puis glisse. Les fantômes bleus suivent les cases traversées ; les cases rouges sont invalides et seront ignorées. Relâche pour construire tout le tracé d'un coup. Sur téléphone, une petite zone de tolérance et un verrouillage horizontal/vertical filtrent les tremblements sans ralentir le doigt.
+- **Tracer une voirie** : avec **Route**, **Chemin**, **Trottoir**, **Trottoir pavé fin** ou **Voirie pavée** sélectionné, maintiens le **clic gauche** ou le doigt sur une case puis glisse. Les fantômes bleus suivent les cases traversées ; les cases rouges sont invalides et seront ignorées. Relâche pour construire tout le tracé d'un coup. Sur téléphone, une petite zone de tolérance et un verrouillage horizontal/vertical filtrent les tremblements sans ralentir le doigt.
 - **Clic droit maintenu** ou **fleches du clavier** : deplacer la vue.
 - **Zoom** : **molette de la souris** ou gestes horizontaux a deux doigts sur Android.
 - **Toucher brièvement** : collecter un billet vert pour les batiments non résidentiels, ouvrir la fiche d'une habitation par double-tap pour consulter ses revenus à récupérer à la mairie, enlever un arbre/roche (mode Explorer) ou construire
 - **Double-tap sur un batiment ou decoration** : touche deux fois rapidement pour ouvrir sa fiche. Les **statistiques** sont en haut, les boutons **Tourner** et **Déplacer** en bas, et **Fermer** en dernier. **Tous les objets** (batiments, decorations, mairie, parcs) ont un bouton **Déplacer** dans leur fiche pour les transformer en **fantome**. Glisse pour choisir la nouvelle position, puis utilise la **troisième icône à quatre flèches** pour valider ; une position invalide reste rouge et ne peut pas être validée.
-- **Compte a rebours** : pour les batiments productifs, la fiche affiche un **compte a rebours** (« Prochain paiement dans X min YY s ») qui se met a jour en temps reel.
+- **Compte a rebours** : pour les batiments productifs, la fiche affiche uniquement le **temps restant au prochain paiement**, mis à jour en temps réel.
 - **Double-tap sur une route** : active le **mode edition routiere**. Touche les segments pour les **selectionner** (ils s'illuminent en jaune), puis utilise le **X rouge** pour les vendre ou la **fleche circulaire** pour les tourner. Les routes non selectionnees gardent leur apparence normale. Touche le vide pour quitter.
 - **Curseur discret** : aucune main artificielle n'est affichée, sur ordinateur comme sur téléphone. La souris conserve sa flèche normale et le doigt sert directement à interagir.
 - **Maintien sur le vide** : deplace la camera en glissant le doigt ou la souris.
@@ -118,26 +118,31 @@ Quand plusieurs batiments non résidentiels ont de l'argent en attente, une **no
 
 ## Batiments
 
-La version simplifiee propose la **Petite maison classique** et **sept commerces de proximite** : **Épicerie, Boucherie, Poissonnerie, Fleuriste, Primeur, Café et Restaurant**.
+La version propose la **Petite maison classique**, **cinq architectures résidentielles distinctes** — **Maison familiale, Maison contemporaine, Maison de campagne, Maison bourgeoise et Maison méditerranéenne** — et **sept commerces de proximité** : **Épicerie, Boucherie, Poissonnerie, Fleuriste, Primeur, Café et Restaurant**.
 
-Les routes et chemins sont toujours disponibles dans la categorie **Services**. Les anciens types de batiments conserves dans les sauvegardes restent lisibles, mais ne sont pas ajoutés au nouveau menu de proximite.
+La **Voirie pavée** reprend le motif des terrasses des commerces et fonctionne comme une véritable voirie : grille, tracé continu, fantômes, connexions, suppression et déplacement. Les routes et chemins conservent leurs surfaces continues sans séparations parasites. La **Mairie** occupe désormais **8 × 7 cases**, avec un beffroi arrière droit et une façade remaniée.
+
+Les anciens types de bâtiments conservés dans les sauvegardes restent lisibles. Si l'agrandissement d'une emprise provoque un chevauchement au chargement, le bâtiment est replacé sur une case libre plutôt que de corrompre la partie.
 
 ## Les categories de batiments
 
 | Catégorie | Contenu |
 |---|---|
 | Services | Route, Parc |
+| Voirie | Route, Chemin, Trottoir, Trottoir pavé fin, **Voirie pavée** — surfaces continues et connexions automatiques |
 | Services publics | École, Collège/Lycée, Université, Commissariat, Caserne de pompiers, Hôpital —avec designs 3D uniques et icônes dans le menu |
-| Habitations | 5 categories x 3 styles (classique, moderne, luxe) = 15 types |
+| Habitations | Petite maison classique + Maison familiale, contemporaine, de campagne, bourgeoise et méditerranéenne —emprise **4 × 4 cases** pour les cinq nouvelles architectures |
 | Commerce de proximité | Épicerie, Boucherie, Poissonnerie, Fleuriste, Primeur, Café, Restaurant —maximum 5 de chaque catégorie |
 | Commercial | Centre commercial (grand batiment, 4 cases) —cycles moyens |
 | Entreprise | Bureau, Entreprise BTP, Entreprise Tech —profit aléatoire |
 | Usine | Usine —cycles longs (1 h à 3 h), nécessite une entreprise construite |
-| Gouvernement | **Mairie** —collecte l'impôt des habitants |
+| Gouvernement | **Mairie 8 × 7 cases** —beffroi arrière droit, collecte de l'impôt des habitants et services publics |
 
 Chaque commerce de proximité a son **design 3D unique** selon sa spécialité.
 
 ## Habitations et améliorations
+
+Cinq architectures originales sont disponibles en plus de la Petite maison classique, toutes en **4 × 4 cases** : **familiale traditionnelle** (deux niveaux, toit à deux pans, porche et jardin), **contemporaine** (volumes géométriques, toit plat, grandes vitres et terrasse), **de campagne** (pierre, tuiles, volets, cheminée et clôture rustique), **bourgeoise** (symétrie, moulures, balcon et jardin structuré) et **méditerranéenne** (couleurs chaudes, tuiles rouges, volets colorés et olivier). Leurs décorations restent dans l'emprise et leurs statistiques résidentielles suivent les catégories existantes.
 
 - **5 categories** : Petite maison, Grande maison, Appartement de banlieue, Grand appartement, Gratte-ciel.
 - **3 styles** pour chacune : **classique**, **moderne**, **luxe** (couleurs, toits et couts différents).
@@ -171,7 +176,7 @@ Chaque commerce de proximité a son **design 3D unique** selon sa spécialité.
 - Choisis une **catégorie**, puis un **batiment**, puis touche une case d'**herbe libre**.
 - Tu commences avec **500** d'argent.
 - Les habitants **arrivent** si le bonheur est d'au moins 50 ; s'il passe sous 40, des habitants **partent**.
-- **Taille des objets** : les **routes** et **chemins** occupent **2x2 cases**, les **trottoirs** **1x1**, les **decorations** (arbres, rochers, fontaines) **2x2**, les **parcs** **3x3**, les **commerces** reservent **3x3 cases** avec un batiment **2x3** et une terrasse pavee **1x3** a l'avant, et les autres **batiments** **4x4** (le centre commercial aussi **4x4**).
+- **Taille des objets** : les **routes**, **chemins** et la **voirie pavée** occupent **2x2 cases**, les **trottoirs** **1x1**, les **decorations** (arbres, rochers, fontaines) **2x2**, les **parcs** **3x3**, les **commerces** reservent **3x3 cases** avec un batiment **2x3** et une terrasse pavee **1x3** a l'avant, les **cinq nouvelles maisons** **4x4**, la **mairie 8x7**, et les autres **batiments** **4x4** (le centre commercial aussi **4x4**).
 - **Limite des commerces** : au maximum **5 commerces par categorie**, independamment des autres. Le compteur est affiche dans le menu et verifie une nouvelle fois lors de la pose ; vendre un commerce libere une place.
 - **Pas d'empilement** : tu ne peux pas poser un objet sur une case deja occupee. Le fantome devient **rouge** quand la position est invalide.
 - **Socle en beton** : les batiments ont un socle en beton (gris clair, comme les trottoirs) qui remplit leur empreinte et joint parfaitement les routes voisines.
@@ -182,7 +187,7 @@ Chaque commerce de proximité a son **design 3D unique** selon sa spécialité.
 - Les **notifications** apparaissent à **droite de l'écran**, sans se superposer, puis disparaissent en fondu.
 - Le cadre **Argent** affiche seulement le billet et le montant disponible.
 - Le cadre **Niveau** affiche seulement le niveau ; maintiens le doigt ou le clic gauche dessus pour voir les XP actuels et le nombre restant avant le niveau suivant.
-- Les quatre cadres du haut sont ajustés à leur contenu et restent lisibles sur téléphone et ordinateur.
+- Les quatre cadres du haut ont la **même hauteur que le cadre Argent**, avec des largeurs compactes et un alignement homogène.
 
 ## Trafic
 
