@@ -1,5 +1,6 @@
 extends Node3D
 
+const Utilities = preload("res://scripts/utility_services.gd")
 const PAN_SPEED := 80.0
 const TAP_MAX_MOVE := 12.0
 const TOUCH_MOUSE_GUARD_MS := 250
@@ -28,7 +29,7 @@ const SHOP_TYPES := ["epicerie", "boucherie", "poissonnerie", "fleuriste", "prim
 const SERVICE_TYPES := ["pompiers", "commissariat", "eau", "electricite", "assainissement"]
 const SERVICE_CAPACITY := {"pompiers": 100, "commissariat": 150, "eau": 50, "electricite": 60, "assainissement": 50}
 const SERVICE_NAMES := {"pompiers": "Pompiers", "commissariat": "Police", "eau": "Eau", "electricite": "Électricité", "assainissement": "Assainissement"}
-const CAT_NAMES := {"service": "Services", "services_publics": "Services publics", "habitation": "Habitations", "commodites": "Commodités", "proximite": "Proximité", "commercial": "Commercial", "entreprise": "Entreprise", "usine": "Usine", "gouvernement": "Gouvernement", "voirie": "Voirie"}
+const CAT_NAMES := {"service": "Services", "services_publics": "Services publics", "utilities": "Services urbains", "habitation": "Habitations", "commodites": "Commodités", "proximite": "Proximité", "commercial": "Commercial", "entreprise": "Entreprise", "usine": "Usine", "gouvernement": "Gouvernement", "voirie": "Voirie"}
 const HOUSING_CATS := {
 	"petite_maison": {"name": "Petite maison", "cost": 50, "time": 300.0, "income": 10, "capacity": 2, "unlock": 1, "xp": 15, "coin_h": 2.2},
 	"grande_maison": {"name": "Grande maison", "cost": 120, "time": 600.0, "income": 25, "capacity": 5, "unlock": 3, "xp": 25, "coin_h": 2.8},
@@ -79,6 +80,7 @@ var CATEGORIES := {
 	"voirie": ["route", "chemin", "trottoir", "trottoir_2", "pave"],
 	"service": ["parc"],
 	"services_publics": ["ecole", "college", "universite", "commissariat", "pompiers", "hopital", "eau", "electricite", "assainissement"],
+	"utilities": [],
 	"proximite": ["epicerie", "boucherie", "poissonnerie", "fleuriste", "primeur", "cafe", "restaurant"],
 	"commercial": ["centre_commercial"],
 	"entreprise": ["bureau", "btp", "tech"],
@@ -122,6 +124,8 @@ var DEFS := {
 
 var island
 var city_graphics = preload("res://scripts/city_graphics.gd").new()
+var utility_services = Utilities.new()
+var utilities_animation_enabled := true
 var pivot: Node3D
 var camera: Camera3D
 var habitants_value: Label
@@ -189,6 +193,7 @@ var road_stroke_lock_point := Vector3.ZERO
 var road_ghost_materials: Dictionary = {}
 var current_category := "service"
 var current_public_subcategory := ""
+var current_utility_subcategory := ""
 var argent := 500
 var population := 0
 var bonheur := 100
@@ -210,6 +215,18 @@ var build_info_details: Label
 var build_info_icon: TextureRect
 var build_info_kind := ""
 var settings_panel: PanelContainer
+var mail_button: Button
+var mail_badge: Label
+var mail_panel: PanelContainer
+var mail_list: VBoxContainer
+var mail_detail: RichTextLabel
+var mail_pay_button: Button
+var selected_mail_id := ""
+var utility_panel: PanelContainer
+var utility_text: RichTextLabel
+var utility_refresh_timer := 0.0
+var utility_alert_cooldown := {}
+var utility_happiness_timer := 0.0
 var grid_overlay: Node3D
 var grid_visible := false
 var info_title: Label
@@ -281,6 +298,7 @@ func _ready() -> void:
 	_add_housing_defs()
 	_add_commodite_defs()
 	_add_public_service_defs()
+	_add_utility_defs()
 	_setup_sizes()
 	_filter_defs()
 	_setup_fonts()
@@ -295,6 +313,7 @@ func _ready() -> void:
 	_update_stats()
 	_update_camera()
 	load_game()
+	_update_utility_services(0.0)
 	_update_objective_label()
 	_update_visibility()
 
@@ -527,6 +546,15 @@ func _setup_ui() -> void:
 	grid_check.button_pressed = false
 	grid_check.toggled.connect(_toggle_grid)
 	settings_vbox.add_child(grid_check)
+	var utilities_button := _make_tool_button("Services urbains", 18)
+	utilities_button.pressed.connect(_show_utility_panel)
+	settings_vbox.add_child(utilities_button)
+	var animation_check := CheckBox.new()
+	animation_check.theme = ui_theme
+	animation_check.text = "Animer les éoliennes"
+	animation_check.button_pressed = utilities_animation_enabled
+	animation_check.toggled.connect(_set_utilities_animation)
+	settings_vbox.add_child(animation_check)
 	var reset_button := _make_tool_button("Refaire une partie", 18)
 	reset_button.add_theme_color_override("font_color", Color(1.0, 0.3, 0.3))
 	reset_button.pressed.connect(_confirm_reset)
@@ -728,7 +756,364 @@ func _setup_ui() -> void:
 	notification_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(notification_stack)
 	_create_build_info_panel(layer)
+	_create_utility_interfaces(layer)
 	_select_category("service")
+
+
+func _create_utility_interfaces(layer: CanvasLayer) -> void:
+	mail_button = _make_tool_button("", 18)
+	mail_button.icon = _make_mail_icon()
+	mail_button.expand_icon = true
+	mail_button.add_theme_constant_override("icon_max_width", 36)
+	mail_button.anchor_left = 1.0
+	mail_button.anchor_top = 1.0
+	mail_button.anchor_right = 1.0
+	mail_button.anchor_bottom = 1.0
+	mail_button.offset_left = -84.0
+	mail_button.offset_top = -174.0
+	mail_button.offset_right = -20.0
+	mail_button.offset_bottom = -110.0
+	mail_button.tooltip_text = "Ouvrir la boîte mail"
+	mail_button.pressed.connect(_show_mail_panel)
+	layer.add_child(mail_button)
+	mail_badge = _make_label(16)
+	mail_badge.anchor_left = 1.0
+	mail_badge.anchor_top = 1.0
+	mail_badge.anchor_right = 1.0
+	mail_badge.anchor_bottom = 1.0
+	mail_badge.offset_left = -34.0
+	mail_badge.offset_top = -184.0
+	mail_badge.offset_right = -12.0
+	mail_badge.offset_bottom = -154.0
+	mail_badge.add_theme_color_override("font_color", Color(0.85, 0.15, 0.15))
+	layer.add_child(mail_badge)
+	mail_panel = PanelContainer.new()
+	mail_panel.anchor_left = 0.16
+	mail_panel.anchor_top = 0.10
+	mail_panel.anchor_right = 0.84
+	mail_panel.anchor_bottom = 0.90
+	mail_panel.visible = false
+	mail_panel.add_theme_stylebox_override("panel", _utility_panel_style())
+	layer.add_child(mail_panel)
+	var mail_box := VBoxContainer.new()
+	mail_box.add_theme_constant_override("separation", 8)
+	mail_panel.add_child(mail_box)
+	var mail_header := HBoxContainer.new()
+	mail_box.add_child(mail_header)
+	var mail_title := _make_label(24)
+	mail_title.text = "Boîte mail"
+	mail_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mail_title.add_theme_color_override("font_color", Color.BLACK)
+	if rubik_bold != null:
+		mail_title.add_theme_font_override("font", rubik_bold)
+	mail_header.add_child(mail_title)
+	var mail_close := _make_tool_button("Fermer", 18)
+	mail_close.pressed.connect(_hide_mail_panel)
+	mail_header.add_child(mail_close)
+	var mail_content := HBoxContainer.new()
+	mail_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	mail_content.add_theme_constant_override("separation", 10)
+	mail_box.add_child(mail_content)
+	var mail_scroll := ScrollContainer.new()
+	mail_scroll.custom_minimum_size = Vector2(300, 0)
+	mail_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mail_content.add_child(mail_scroll)
+	mail_list = VBoxContainer.new()
+	mail_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mail_list.add_theme_constant_override("separation", 5)
+	mail_scroll.add_child(mail_list)
+	var mail_detail_box := VBoxContainer.new()
+	mail_detail_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mail_detail_box.add_theme_constant_override("separation", 8)
+	mail_content.add_child(mail_detail_box)
+	mail_detail = RichTextLabel.new()
+	mail_detail.bbcode_enabled = true
+	mail_detail.scroll_active = true
+	mail_detail.custom_minimum_size = Vector2(360, 300)
+	mail_detail.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	if rubik_regular != null:
+		mail_detail.add_theme_font_override("normal_font", rubik_regular)
+		mail_detail.add_theme_font_override("bold_font", rubik_bold)
+	mail_detail.add_theme_font_size_override("normal_font_size", 18)
+	mail_detail.text = "Sélectionne un message pour lire son contenu."
+	mail_detail_box.add_child(mail_detail)
+	mail_pay_button = _make_tool_button("PAYER LA FACTURE", 18)
+	mail_pay_button.custom_minimum_size = Vector2(0, 52)
+	mail_pay_button.visible = false
+	mail_pay_button.pressed.connect(_pay_selected_invoice)
+	mail_detail_box.add_child(mail_pay_button)
+	utility_panel = PanelContainer.new()
+	utility_panel.anchor_left = 0.20
+	utility_panel.anchor_top = 0.12
+	utility_panel.anchor_right = 0.80
+	utility_panel.anchor_bottom = 0.88
+	utility_panel.visible = false
+	utility_panel.add_theme_stylebox_override("panel", _utility_panel_style())
+	layer.add_child(utility_panel)
+	var utility_box := VBoxContainer.new()
+	utility_box.add_theme_constant_override("separation", 8)
+	utility_panel.add_child(utility_box)
+	var utility_header := HBoxContainer.new()
+	utility_box.add_child(utility_header)
+	var utility_title := _make_label(24)
+	utility_title.text = "Gestion des services urbains"
+	utility_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	utility_title.add_theme_color_override("font_color", Color.BLACK)
+	if rubik_bold != null:
+		utility_title.add_theme_font_override("font", rubik_bold)
+	utility_header.add_child(utility_title)
+	var utility_close := _make_tool_button("Fermer", 18)
+	utility_close.pressed.connect(_hide_utility_panel)
+	utility_header.add_child(utility_close)
+	utility_text = RichTextLabel.new()
+	utility_text.bbcode_enabled = true
+	utility_text.scroll_active = true
+	utility_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	if rubik_regular != null:
+		utility_text.add_theme_font_override("normal_font", rubik_regular)
+		utility_text.add_theme_font_override("bold_font", rubik_bold)
+	utility_text.add_theme_font_size_override("normal_font_size", 17)
+	utility_box.add_child(utility_text)
+	_update_mail_badge()
+
+
+func _utility_panel_style() -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(1.0, 1.0, 1.0, 0.97)
+	style.border_color = Color(0.72, 0.76, 0.80)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(7)
+	style.content_margin_left = 14.0
+	style.content_margin_right = 14.0
+	style.content_margin_top = 12.0
+	style.content_margin_bottom = 12.0
+	return style
+
+
+func _make_mail_icon() -> ImageTexture:
+	var img := Image.create(48, 48, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var blue := Color(0.20, 0.38, 0.62)
+	_icon_rect(img, 5, 11, 38, 28, blue)
+	_icon_rect(img, 8, 14, 32, 22, Color(0.95, 0.97, 1.0))
+	_icon_rect(img, 8, 14, 32, 3, blue)
+	for index in range(13):
+		_icon_rect(img, 10 + index, 17 + index, 2, 2, blue)
+		_icon_rect(img, 36 - index, 17 + index, 2, 2, blue)
+	return ImageTexture.create_from_image(img)
+
+
+func _show_mail_panel() -> void:
+	if menu_panel != null:
+		menu_panel.visible = false
+	if settings_panel != null:
+		settings_panel.visible = false
+	mail_panel.visible = true
+	_refresh_mail_list()
+
+
+func _hide_mail_panel() -> void:
+	mail_panel.visible = false
+	if menu_panel != null:
+		menu_panel.visible = true
+
+
+func _refresh_mail_list() -> void:
+	if mail_list == null:
+		return
+	for child in mail_list.get_children():
+		mail_list.remove_child(child)
+		child.queue_free()
+	if utility_services.messages.is_empty():
+		var empty := _make_label(17)
+		empty.text = "Aucun message pour le moment."
+		empty.add_theme_color_override("font_color", Color.BLACK)
+		mail_list.add_child(empty)
+	for message in utility_services.messages:
+		var button := _make_tool_button("", 15)
+		var prefix := "" if bool(message.get("read", false)) else "• "
+		button.text = "%s%s\n%s\nJour %d - %s\n%s" % [prefix, message["subject"], message["sender"], int(message["day"]), Utilities.format_game_time(float(message["minute"])), message.get("preview", "")]
+		button.pressed.connect(_select_mail_message.bind(str(message["id"])))
+		mail_list.add_child(button)
+	_update_mail_badge()
+
+
+func _select_mail_message(id: String) -> void:
+	selected_mail_id = id
+	utility_services.mark_message_read(id)
+	var invoice = utility_services.invoice_by_id(id)
+	if invoice != null:
+		_show_invoice_details(invoice)
+	else:
+		var message = utility_services.message_by_id(id)
+		if message != null:
+			mail_detail.text = "[b]%s[/b]\n\n%s\n\n%s" % [message["subject"], message["sender"], message.get("preview", "")]
+		mail_pay_button.visible = false
+	_refresh_mail_list()
+
+
+func _show_invoice_details(invoice: Dictionary) -> void:
+	var resource: String = invoice["resource"]
+	var details: Dictionary = invoice["details"]
+	var lines: Array[String] = []
+	lines.append("[b]FACTURE %s[/b]" % Utilities.RESOURCE_NAMES[resource].to_upper())
+	lines.append("Expéditeur : %s" % invoice["sender"])
+	lines.append("Période : Jour %d à 16:00" % int(invoice["day"]))
+	lines.append("")
+	for key in Utilities.RESOURCE_KEYS:
+		lines.append("%s : %.2f %s" % [Utilities.RESOURCE_NAMES[key], float(details.get(key, 0.0)), Utilities.RESOURCE_UNITS[key]])
+	lines.append("")
+	lines.append("Consommation facturée : %.2f %s" % [float(invoice["consumption"]), Utilities.RESOURCE_UNITS[resource]])
+	lines.append("Prix unitaire : %.2f $/%s" % [float(invoice["unit_price"]), Utilities.RESOURCE_UNITS[resource]])
+	lines.append("Coût d'entretien : %.2f $" % float(invoice["maintenance"]))
+	lines.append("[b]Total : %.2f $ (%d $ à payer)[/b]" % [float(invoice["total"]), int(invoice["payment_amount"])])
+	if str(invoice["status"]) == "paid":
+		lines.append("Statut : PAYÉE")
+	else:
+		lines.append("Statut : EN ATTENTE DE PAIEMENT")
+	mail_detail.text = "\n".join(lines)
+	mail_pay_button.visible = str(invoice["status"]) != "paid"
+	mail_pay_button.text = "PAYER : %d $" % int(invoice["payment_amount"])
+
+
+func _pay_selected_invoice() -> void:
+	if selected_mail_id.is_empty():
+		return
+	var result: Dictionary = utility_services.pay_invoice(selected_mail_id, argent, utility_services.day, utility_services.minute)
+	match str(result.get("reason", "")):
+		"already_paid":
+			_message("Cette facture est déjà payée.")
+			return
+		"insufficient":
+			_message("Solde insuffisant : %d $ requis, la facture reste impayée." % int(result.get("amount", 0)))
+			return
+		"missing":
+			_message("Facture introuvable.")
+			return
+	argent = int(result["argent"])
+	_message("Facture payée : -%d $." % int(result["amount"]))
+	var invoice = utility_services.invoice_by_id(selected_mail_id)
+	if invoice != null:
+		_show_invoice_details(invoice)
+	_update_stats()
+	_refresh_mail_list()
+
+
+func _update_mail_badge() -> void:
+	if mail_badge == null:
+		return
+	var count := utility_services.unread_count()
+	mail_badge.text = str(count) if count > 0 else ""
+	mail_badge.visible = count > 0
+	if mail_button != null:
+		mail_button.tooltip_text = "Boîte mail - %d message(s) non lu(s)" % count
+
+
+func _show_utility_panel() -> void:
+	if menu_panel != null:
+		menu_panel.visible = false
+	if settings_panel != null:
+		settings_panel.visible = false
+	utility_panel.visible = true
+	_refresh_utility_panel()
+
+
+func _hide_utility_panel() -> void:
+	utility_panel.visible = false
+	if menu_panel != null:
+		menu_panel.visible = true
+
+
+func _refresh_utility_panel() -> void:
+	if utility_text == null:
+		return
+	var report: Dictionary = utility_services.calculate_report(buildings, DEFS, population, level)
+	var lines: Array[String] = []
+	lines.append("[b]Jour %d - %s[/b]" % [utility_services.day, Utilities.format_game_time(utility_services.minute)])
+	lines.append("")
+	for resource in Utilities.RESOURCE_KEYS:
+		var status := utility_services.resource_status(report, resource, float(utility_services.available[resource]))
+		var color := "#35a853"
+		if status == "orange":
+			color = "#e69500"
+		elif status == "red":
+			color = "#d83535"
+		lines.append("[color=%s][b]%s : %s[/b][/color]" % [color, Utilities.RESOURCE_NAMES[resource], status.to_upper()])
+		lines.append("Production : %.2f %s/jour - Approvisionnement : %.2f %s/jour" % [float(report["production"][resource]), Utilities.RESOURCE_UNITS[resource], float(report["supply"][resource]), Utilities.RESOURCE_UNITS[resource]])
+		lines.append("Consommation : %.2f %s/jour - Disponible : %.2f %s" % [float(report["consumption"][resource]), Utilities.RESOURCE_UNITS[resource], float(utility_services.available[resource]), Utilities.RESOURCE_UNITS[resource]])
+		lines.append("Capacité totale de stockage : %.2f %s - Manquant : %.2f %s/jour" % [float(report["storage"][resource]), Utilities.RESOURCE_UNITS[resource], maxf(0.0, float(report["consumption"][resource]) - utility_services.effective_supply(report, resource)), Utilities.RESOURCE_UNITS[resource]])
+		var estimated_cost := float(report["consumption"][resource]) * float(Utilities.TARIFFS[resource]) + float(report["maintenance"][resource])
+		lines.append("Coût quotidien estimé : %.2f $ (consommation + entretien)" % estimated_cost)
+		var infrastructure_count := 0
+		for item in report["infrastructures"]:
+			if item["resource"] != resource:
+				continue
+			infrastructure_count += 1
+			var state := "en service"
+			if float(utility_services.shortage.get(resource, 0.0)) > 0.25:
+				state = "capacité limitée"
+			lines.append("• %s - %s, efficacité %.0f %%, production/approvisionnement %.1f %s/jour, stock %.1f %s, entretien %.1f $" % [item["name"], state, float(item["efficiency"]) * 100.0, float(item["production"]) + float(item["supply"]), Utilities.RESOURCE_UNITS[resource], float(item["storage"]), Utilities.RESOURCE_UNITS[resource], float(item["maintenance"])])
+		if infrastructure_count == 0:
+			lines.append("• Aucune infrastructure")
+		lines.append("")
+	utility_text.text = "\n".join(lines)
+
+
+func _update_utility_services(delta: float) -> void:
+	var report: Dictionary = utility_services.calculate_report(buildings, DEFS, population, level)
+	var events: Array = utility_services.advance_time(delta, report)
+	utility_services.update_shortage(report)
+	for invoice in events:
+		_push_notification("Nouvelle facture %s dans la boîte mail." % Utilities.RESOURCE_NAMES[invoice["resource"]], 5.0)
+	for resource in Utilities.RESOURCE_KEYS:
+		var cooldown := maxf(0.0, float(utility_alert_cooldown.get(resource, 0.0)) - delta)
+		if float(utility_services.shortage[resource]) > 0.20 and cooldown <= 0.0:
+			_push_notification("Manque d'%s : habitations, commerces et services publics sont concernés." % Utilities.RESOURCE_NAMES[resource].to_lower(), 5.0)
+			cooldown = 30.0
+		utility_alert_cooldown[resource] = cooldown
+	_update_utility_happiness(delta)
+	_animate_utilities(delta)
+	utility_refresh_timer += delta
+	if utility_panel != null and utility_panel.visible and utility_refresh_timer >= 0.5:
+		utility_refresh_timer = 0.0
+		_refresh_utility_panel()
+	if clock_label != null:
+		clock_label.text = Utilities.format_game_time(utility_services.minute)
+	_update_mail_badge()
+
+
+func _update_utility_happiness(delta: float) -> void:
+	var shortage_present := false
+	for resource in Utilities.RESOURCE_KEYS:
+		if float(utility_services.shortage[resource]) > 0.15:
+			shortage_present = true
+	utility_happiness_timer += delta
+	if shortage_present and utility_happiness_timer >= 10.0:
+		bonheur = maxi(0, bonheur - 1)
+		utility_happiness_timer = 0.0
+	elif not shortage_present and utility_happiness_timer >= 20.0:
+		bonheur = mini(9999, bonheur + 1)
+		utility_happiness_timer = 0.0
+
+
+func _animate_utilities(delta: float) -> void:
+	if not utilities_animation_enabled:
+		return
+	for cell in buildings:
+		var b: Dictionary = buildings[cell]
+		var kind: String = b["type"]
+		if not DEFS.has(kind) or not bool(DEFS[kind].get("animated", false)):
+			continue
+		var node: Node3D = b["node"]
+		if node == null or not is_instance_valid(node) or not node.has_meta("wind_rotor"):
+			continue
+		var rotor := node.get_meta("wind_rotor") as Node3D
+		if rotor != null and is_instance_valid(rotor):
+			rotor.rotation.z += delta * 0.45 * float(DEFS[kind].get("efficiency", 1.0))
+
+
+func _set_utilities_animation(enabled: bool) -> void:
+	utilities_animation_enabled = enabled
 
 
 func _layout_top_bar() -> void:
@@ -940,6 +1325,10 @@ func _build_info_text(kind: String) -> String:
 	if def.get("public_service", false):
 		lines.append("Service : %s" % PUBLIC_SERVICE_GROUPS.get(def["public_group"], def["public_group"]))
 		lines.append("Service public : +30 bonheur")
+	if def.get("utility", false):
+		lines.append("Ressource : %s" % Utilities.RESOURCE_NAMES[def["group"]])
+		lines.append("Production / approvisionnement : %.1f %s/jour" % [float(def.get("production", 0.0)) + float(def.get("supply", 0.0)), Utilities.RESOURCE_UNITS[def["group"]]])
+		lines.append("Stock : %.1f %s - Entretien : %.1f $/jour" % [float(def.get("storage", 0.0)), Utilities.RESOURCE_UNITS[def["group"]], float(def.get("maintenance", 0.0))])
 	if def["cat"] == "habitation":
 		lines.append("Capacité : %d habitants" % _housing_population(1))
 		lines.append("Revenus : %d par cycle" % int(def["income"]))
@@ -1175,6 +1564,8 @@ func _select_category(cat: String) -> void:
 	current_category = cat
 	if cat != "services_publics":
 		current_public_subcategory = ""
+	if cat != "utilities":
+		current_utility_subcategory = ""
 	_clear_building_grid()
 	if cat == "explorer":
 		_select_tool("explorer")
@@ -1183,6 +1574,10 @@ func _select_category(cat: String) -> void:
 	if cat == "services_publics":
 		_show_public_service_groups()
 		_set_selected("Services publics - choisis une catégorie")
+		return
+	if cat == "utilities":
+		_show_utility_groups()
+		_set_selected("Services urbains - choisis une ressource")
 		return
 	for kind in CATEGORIES[cat]:
 		_add_building_menu_button(kind)
@@ -1228,10 +1623,41 @@ func _select_public_service_group(group: String) -> void:
 	_set_selected("%s - choisis un bâtiment" % PUBLIC_SERVICE_GROUPS[group])
 
 
+func _show_utility_groups() -> void:
+	current_utility_subcategory = ""
+	_clear_building_grid()
+	if building_grid == null:
+		return
+	for group in Utilities.UTILITY_GROUPS:
+		var button := _make_tool_button(Utilities.UTILITY_GROUPS[group], 18)
+		button.custom_minimum_size = Vector2(144, 144)
+		var group_keys: Array = CATEGORIES["utilities"][group]
+		if not group_keys.is_empty():
+			button.icon = _icon_for(group_keys[0])
+		button.pressed.connect(_select_utility_group.bind(group))
+		building_grid.add_child(button)
+
+
+func _select_utility_group(group: String) -> void:
+	if not CATEGORIES.has("utilities") or not CATEGORIES["utilities"].has(group):
+		return
+	current_utility_subcategory = group
+	_clear_building_grid()
+	if building_grid == null:
+		return
+	var back_button := _make_tool_button("RETOUR", 16)
+	back_button.custom_minimum_size = Vector2(144, 72)
+	back_button.pressed.connect(_show_utility_groups)
+	building_grid.add_child(back_button)
+	for kind in CATEGORIES["utilities"][group]:
+		_add_building_menu_button(kind)
+	_set_selected("%s - choisis une infrastructure" % Utilities.UTILITY_GROUPS[group])
+
+
 func _add_building_menu_button(kind: String) -> void:
 	var def: Dictionary = DEFS[kind]
 	var button := _make_tool_button("", 16)
-	var is_public_service: bool = def.get("public_service", false)
+	var is_public_service: bool = def.get("public_service", false) or def.get("utility", false)
 	button.custom_minimum_size = Vector2(160, 160) if is_public_service else Vector2(144, 144)
 	button.expand_icon = true
 	button.add_theme_constant_override("icon_max_width", 72)
@@ -1261,6 +1687,8 @@ func _add_building_menu_button(kind: String) -> void:
 func _refresh_unlocks() -> void:
 	if current_category == "services_publics" and not current_public_subcategory.is_empty():
 		_select_public_service_group(current_public_subcategory)
+	elif current_category == "utilities" and not current_utility_subcategory.is_empty():
+		_select_utility_group(current_utility_subcategory)
 	elif current_category != "explorer" and CATEGORIES.has(current_category):
 		_select_category(current_category)
 
@@ -1767,6 +2195,8 @@ func _building_scale(kind: String, def: Dictionary, level: int, rotation: int, i
 		return Vector3.ONE
 	if kind == "mairie":
 		return Vector3.ONE * (float(maxi(_size_x(def), _size_z(def))) * 0.5)
+	if def.get("utility", false):
+		return Vector3.ONE * _size_scale(_size_x(def))
 	var size := maxi(_size_x(def), _size_z(def))
 	var scale_factor := _size_scale(size)
 	if include_growth and def["cat"] != "habitation":
@@ -2083,7 +2513,7 @@ func _finish_placement() -> void:
 
 
 func xp_needed() -> int:
-	return 20 + 2 * level
+	return Utilities.xp_needed_for_level(level)
 
 
 func add_xp(amount: int) -> void:
@@ -2132,10 +2562,10 @@ func _update_visibility() -> void:
 
 func _process(delta: float) -> void:
 	clock_timer += delta
-	if clock_timer >= 1.0 and clock_label != null:
+	if clock_timer >= 0.25:
+		var elapsed := clock_timer
 		clock_timer = 0.0
-		var now := Time.get_datetime_dict_from_system()
-		clock_label.text = "%02d:%02d:%02d" % [now["hour"], now["minute"], now["second"]]
+		_update_utility_services(elapsed)
 	visibility_timer += delta
 	if visibility_timer >= 0.5:
 		visibility_timer = 0.0
@@ -3590,6 +4020,8 @@ func _toggle_menu(open: bool) -> void:
 			_clear_demolish_hover()
 		if current_category == "services_publics" and not current_public_subcategory.is_empty():
 			_select_public_service_group(current_public_subcategory)
+		elif current_category == "utilities" and not current_utility_subcategory.is_empty():
+			_select_utility_group(current_utility_subcategory)
 		elif current_category != "explorer" and CATEGORIES.has(current_category):
 			_select_category(current_category)
 	menu_panel.visible = open
@@ -3641,6 +4073,10 @@ func _build_grid_mesh() -> void:
 
 func _show_settings() -> void:
 	menu_panel.visible = false
+	if mail_panel != null:
+		mail_panel.visible = false
+	if utility_panel != null:
+		utility_panel.visible = false
 	settings_panel.visible = true
 
 
@@ -3872,6 +4308,47 @@ func _icon_for(kind: String) -> ImageTexture:
 				_icon_rect(img, 16, 6, 16, 38, body)
 				_icon_rect(img, 14, 3, 20, 3, roof)
 				_icon_rect(img, 23, 0, 2, 5, roof)
+	elif DEFS.has(kind) and DEFS[kind].get("utility", false):
+		match kind:
+			"eolienne":
+				_icon_rect(img, 22, 20, 4, 26, Color(0.55, 0.60, 0.64))
+				_icon_circle(img, 24, 14, 5, Color(0.35, 0.40, 0.44))
+				_icon_rect(img, 22, 2, 4, 12, Color(0.90, 0.92, 0.92))
+				_icon_rect(img, 24, 13, 12, 4, Color(0.90, 0.92, 0.92))
+				_icon_rect(img, 15, 17, 10, 4, Color(0.90, 0.92, 0.92))
+			"centrale_electrique":
+				_icon_rect(img, 7, 22, 34, 18, Color(0.45, 0.48, 0.50))
+				_icon_rect(img, 12, 5, 5, 18, Color(0.65, 0.65, 0.60))
+				_icon_rect(img, 31, 5, 5, 18, Color(0.65, 0.65, 0.60))
+				_icon_rect(img, 21, 25, 6, 12, Color(0.95, 0.75, 0.20))
+			"champ_solaire":
+				for x in [7, 21, 35]:
+					_icon_rect(img, x - 5, 12, 10, 20, Color(0.15, 0.35, 0.65))
+					_icon_rect(img, x - 1, 32, 2, 12, Color(0.45, 0.48, 0.50))
+			"usine_nucleaire":
+				_icon_rect(img, 5, 25, 38, 15, Color(0.60, 0.62, 0.60))
+				_icon_circle(img, 15, 17, 8, Color(0.80, 0.80, 0.75))
+				_icon_circle(img, 33, 17, 8, Color(0.80, 0.80, 0.75))
+				_icon_circle(img, 24, 10, 5, Color(0.90, 0.75, 0.20))
+			"chateau_eau":
+				_icon_rect(img, 22, 22, 4, 22, Color(0.65, 0.66, 0.62))
+				_icon_rect(img, 12, 5, 24, 15, Color(0.20, 0.50, 0.75))
+				_icon_triangle(img, 24, 5, 14, 7, Color(0.20, 0.50, 0.75))
+			"reservoir_eau":
+				_icon_rect(img, 6, 12, 16, 26, Color(0.20, 0.50, 0.75))
+				_icon_rect(img, 26, 12, 16, 26, Color(0.20, 0.50, 0.75))
+				_icon_rect(img, 4, 9, 20, 4, Color(0.65, 0.66, 0.62))
+				_icon_rect(img, 24, 9, 20, 4, Color(0.65, 0.66, 0.62))
+			"station_compression_gaz":
+				_icon_rect(img, 7, 24, 34, 16, Color(0.60, 0.58, 0.52))
+				_icon_circle(img, 17, 20, 7, Color(0.85, 0.48, 0.18))
+				_icon_circle(img, 31, 20, 7, Color(0.85, 0.48, 0.18))
+				_icon_rect(img, 5, 34, 38, 4, Color(0.30, 0.32, 0.33))
+			"terminal_gazier":
+				for x in [10, 24, 38]:
+					_icon_rect(img, x - 5, 10, 10, 28, Color(0.72, 0.72, 0.66))
+				_icon_rect(img, 4, 36, 40, 5, Color(0.30, 0.32, 0.33))
+				_icon_rect(img, 20, 39, 8, 6, Color(0.85, 0.48, 0.18))
 	elif DEFS.has(kind) and DEFS[kind].get("public_service", false):
 		match kind:
 			"caserne_pompiers":
@@ -3965,6 +4442,11 @@ func _icon_for(kind: String) -> ImageTexture:
 				_icon_circle(img, 24, 18, 12, Color(0.2, 0.55, 0.2))
 				_icon_rect(img, 6, 30, 10, 3, Color(0.55, 0.35, 0.2))
 				_icon_rect(img, 34, 30, 10, 3, Color(0.55, 0.35, 0.2))
+			"utilities":
+				_icon_rect(img, 21, 5, 6, 24, Color(0.95, 0.75, 0.20))
+				_icon_rect(img, 12, 17, 24, 6, Color(0.95, 0.75, 0.20))
+				_icon_circle(img, 24, 29, 12, Color(0.20, 0.50, 0.75))
+				_icon_rect(img, 22, 29, 4, 14, Color(0.85, 0.48, 0.18))
 			"services_publics":
 				_icon_rect(img, 8, 20, 32, 20, Color(0.9, 0.88, 0.8))
 				_icon_triangle(img, 24, 20, 18, 10, Color(0.7, 0.65, 0.55))
@@ -4101,7 +4583,9 @@ func save_game() -> void:
 		"pivot_z": pivot.position.z,
 		"buildings": [],
 		"nature": island.get_nature_state(),
-		"objectives_done": _objectives_done_states()
+		"objectives_done": _objectives_done_states(),
+		"utilities": utility_services.to_dict(),
+		"utilities_animation_enabled": utilities_animation_enabled
 	}
 	for cell in buildings:
 		var b: Dictionary = buildings[cell]
@@ -4262,6 +4746,12 @@ func load_game() -> void:
 	_refresh_unlocks()
 	_select_tool("explorer")
 	_sync_population_to_capacity()
+	if parsed.has("utilities") and parsed["utilities"] is Dictionary:
+		utility_services.from_dict(parsed["utilities"])
+	else:
+		utility_services.reset()
+	utilities_animation_enabled = bool(parsed.get("utilities_animation_enabled", true))
+	_update_utility_services(0.0)
 	_update_stats()
 
 
@@ -4588,6 +5078,12 @@ func _open_building_info(cell: Vector2i) -> void:
 			info_cost.text = "Niveau maximum atteint"
 			info_next.text = ""
 			upgrade_button.visible = false
+	elif def.get("utility", false):
+		info_level.text = "Infrastructure urbaine"
+		info_cost.text = "Entretien : %.1f $/jour" % float(def.get("maintenance", 0.0))
+		info_income.text = "Production / approvisionnement : %.1f %s/jour" % [float(def.get("production", 0.0)) + float(def.get("supply", 0.0)), Utilities.RESOURCE_UNITS[def["group"]]]
+		info_next.text = "Stock : %.1f %s" % [float(def.get("storage", 0.0)), Utilities.RESOURCE_UNITS[def["group"]]]
+		upgrade_button.visible = false
 	else:
 		info_level.text = "Service public"
 		info_cost.text = "Amélioration non disponible"
@@ -4773,6 +5269,12 @@ func _filter_defs() -> void:
 	for key in PUBLIC_SERVICE_DEFS:
 		var public_def: Dictionary = PUBLIC_SERVICE_DEFS[key]
 		CATEGORIES["services_publics"][public_def["group"]].append(key)
+	CATEGORIES["utilities"] = {}
+	for group in Utilities.UTILITY_GROUPS:
+		CATEGORIES["utilities"][group] = []
+	for key in Utilities.UTILITY_DEFS:
+		if DEFS.has(key):
+			CATEGORIES["utilities"][Utilities.UTILITY_DEFS[key]["group"]].append(key)
 	CATEGORIES["gouvernement"] = ["mairie"]
 
 
@@ -4802,6 +5304,8 @@ func _setup_sizes() -> void:
 		elif def["cat"] == "commodites":
 			var current: int = int(def.get("size", 1))
 			def["size"] = mini(current + 1, 4)
+		elif def.get("utility", false):
+			def["size"] = maxi(_size_x(def), _size_z(def))
 		elif def.get("public_service", false):
 			def["size"] = maxi(_size_x(def), _size_z(def))
 		elif kind == "parc":
@@ -4822,6 +5326,18 @@ func _setup_sizes() -> void:
 			def["size_z"] = 7
 		else:
 			def["size"] = 4
+
+
+func _add_utility_defs() -> void:
+	for key in Utilities.UTILITY_DEFS:
+		var utility_def: Dictionary = Utilities.UTILITY_DEFS[key].duplicate(true)
+		utility_def["cat"] = "utilities"
+		utility_def["utility"] = true
+		utility_def["time"] = 0.0
+		utility_def["income"] = 0
+		utility_def["random"] = false
+		utility_def["size"] = maxi(int(utility_def["size_x"]), int(utility_def["size_z"]))
+		DEFS[key] = utility_def
 
 
 func _add_public_service_defs() -> void:

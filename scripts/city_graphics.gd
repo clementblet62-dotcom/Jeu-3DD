@@ -19,6 +19,8 @@ func make_building(kind: String, def: Dictionary, building_level: int = 1, dims:
 	var pick_key := "%s:%d:%s" % [kind, building_level, str(dims)]
 	if kind == "petite_maison_classique":
 		return _batch_static_model(make_petite_maison_classique(building_level), kind, pick_key)
+	if def.get("utility", false):
+		return _batch_static_model(make_utility(kind, def), kind, pick_key)
 	if def.get("public_service", false):
 		return _batch_static_model(make_public_service(kind, def), kind, pick_key)
 	if def.has("architecture"):
@@ -410,6 +412,8 @@ func _batch_static_model(model: Node3D, kind: String, pick_key: String = "") -> 
 			if pick_key != "":
 				_pick_aabb_cache[pick_key] = box
 	if kind == "route" or kind == "chemin" or kind == "trottoir" or kind == "trottoir_2":
+		return model
+	if model.get_meta("animated", false):
 		return model
 	_batch_static_meshes(model)
 	return model
@@ -1725,6 +1729,239 @@ func _make_mediterranean_house() -> Node3D:
 	for x in [-1.35, -0.75, 0.75, 1.35]:
 		_add_flower_pot(root, Vector3(x, 0.08, 1.60), Color(0.65, 0.30, 0.16), Color(0.25, 0.50, 0.25))
 	_add_custom_tree(root, Vector3(1.40, 0.08, 1.20), 5)
+	return root
+
+
+func _new_utility_building(def: Dictionary) -> Node3D:
+	var size_x := int(def.get("size_x", 1))
+	var size_z := int(def.get("size_z", 1))
+	var reserved := Vector2(2, 2) if size_x == 1 and size_z == 1 else Vector2(4, 4.0 * float(size_z) / float(size_x))
+	var root := Node3D.new()
+	var grounds := {"electricity": Color(0.55, 0.57, 0.60), "water": Color(0.48, 0.60, 0.62), "gas": Color(0.58, 0.55, 0.50)}
+	root.add_child(_box(Vector3(reserved.x, 0.08, reserved.y), Vector3(0, 0.04, 0), grounds.get(def["group"], Color(0.55, 0.57, 0.60))))
+	root.set_meta("reserved_footprint", reserved)
+	root.set_meta("utility_resource", def["group"])
+	root.set_meta("utility_footprint_cells", Vector2i(size_x, size_z))
+	root.set_meta("front_direction", Vector3(0, 0, 1))
+	return root
+
+
+func _utility_material(color: Color, metallic: float = 0.1, roughness: float = 0.65) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.metallic = metallic
+	material.roughness = roughness
+	return material
+
+
+func _utility_pipe_x(root: Node3D, x1: float, x2: float, y: float, z: float, radius: float, color: Color) -> void:
+	root.add_child(_cylinder(Vector3((x1 + x2) / 2.0, y, z), radius, absf(x2 - x1), color, Vector3(0, 0, 90)))
+
+
+func _utility_pipe_z(root: Node3D, z1: float, z2: float, x: float, y: float, radius: float, color: Color) -> void:
+	root.add_child(_cylinder(Vector3(x, y, (z1 + z2) / 2.0), radius, absf(z2 - z1), color, Vector3(90, 0, 0)))
+
+
+func _utility_tank(root: Node3D, pos: Vector3, radius: float, height: float, color: Color) -> void:
+	root.add_child(_cylinder(pos + Vector3(0, height / 2.0, 0), radius, height, color))
+	root.add_child(_cylinder(pos + Vector3(0, height + 0.10, 0), radius * 1.03, 0.20, color.darkened(0.18), Vector3.ZERO, radius * 0.65))
+	for y in [0.25, height - 0.20]:
+		root.add_child(_cylinder(pos + Vector3(0, y, 0), radius * 1.04, 0.06, color.darkened(0.28)))
+
+
+func _utility_transformer(root: Node3D, pos: Vector3, color: Color = Color(0.40, 0.45, 0.48)) -> void:
+	root.add_child(_box(Vector3(0.55, 0.45, 0.42), pos + Vector3(0, 0.25, 0), color))
+	for x in [-0.17, 0.17]:
+		root.add_child(_cylinder(pos + Vector3(x, 0.58, 0), 0.045, 0.22, Color(0.85, 0.82, 0.68)))
+	_utility_pipe_x(root, pos.x - 0.45, pos.x + 0.45, pos.y + 0.18, pos.z + 0.24, 0.025, Color(0.25, 0.27, 0.28))
+
+
+func _utility_fence(root: Node3D, half_x: float, back_z: float, front_z: float, color: Color = Color(0.30, 0.33, 0.34)) -> void:
+	for x in [-half_x, half_x]:
+		for z in [back_z, 0.0, front_z]:
+			root.add_child(_box(Vector3(0.055, 0.65, 0.055), Vector3(x, 0.36, z), color))
+		for y in [0.30, 0.55]:
+			root.add_child(_box(Vector3(0.045, 0.045, front_z - back_z), Vector3(x, y, (front_z + back_z) / 2.0), color))
+	for z in [back_z, front_z]:
+		for y in [0.30, 0.55]:
+			root.add_child(_box(Vector3(half_x * 2.0, 0.045, 0.045), Vector3(0, y, z), color))
+
+
+func make_utility(kind: String, def: Dictionary) -> Node3D:
+	var root: Node3D
+	match kind:
+		"eolienne":
+			root = _make_eolienne(def)
+		"centrale_electrique":
+			root = _make_centrale_electrique(def)
+		"champ_solaire":
+			root = _make_champ_solaire(def)
+		"usine_nucleaire":
+			root = _make_usine_nucleaire(def)
+		"chateau_eau":
+			root = _make_chateau_eau(def)
+		"reservoir_eau":
+			root = _make_reservoir_eau(def)
+		"station_compression_gaz":
+			root = _make_station_compression(def)
+		"terminal_gazier":
+			root = _make_terminal_gazier(def)
+		_:
+			root = _make_eolienne(def)
+	root.name = "Utility_" + kind
+	root.set_meta("utility_kind", kind)
+	return root
+
+
+func _make_eolienne(def: Dictionary) -> Node3D:
+	var root := _new_utility_building(def)
+	var metal := Color(0.72, 0.76, 0.78)
+	var dark := Color(0.25, 0.29, 0.32)
+	root.add_child(_cylinder(Vector3(0, 0.16, 0), 0.58, 0.28, Color(0.62, 0.62, 0.58)))
+	root.add_child(_cylinder(Vector3(0, 1.75, 0), 0.10, 3.30, metal, Vector3.ZERO, 0.065))
+	root.add_child(_box(Vector3(0.48, 0.24, 0.34), Vector3(0, 3.48, 0), metal))
+	root.add_child(_cylinder(Vector3(0, 3.48, 0.20), 0.13, 0.18, dark, Vector3(90, 0, 0)))
+	var rotor := Node3D.new()
+	rotor.position = Vector3(0, 3.48, 0.31)
+	root.add_child(rotor)
+	for angle in [0.0, 120.0, 240.0]:
+		var pivot := Node3D.new()
+		pivot.rotation_degrees.z = angle
+		rotor.add_child(pivot)
+		pivot.add_child(_box(Vector3(0.11, 0.68, 0.055), Vector3(0, 0.34, 0), Color(0.92, 0.94, 0.93)))
+	root.set_meta("animated", true)
+	root.set_meta("wind_rotor", rotor)
+	return root
+
+
+func _make_centrale_electrique(def: Dictionary) -> Node3D:
+	var root := _new_utility_building(def)
+	var wall := Color(0.48, 0.51, 0.54)
+	var dark := Color(0.24, 0.27, 0.30)
+	var yellow := Color(0.90, 0.72, 0.20)
+	root.add_child(_box(Vector3(2.80, 1.40, 1.80), Vector3(0, 0.78, -0.55), wall))
+	root.add_child(_box(Vector3(2.95, 0.12, 1.95), Vector3(0, 1.54, -0.55), dark))
+	for x in [-0.90, 0.90]:
+		root.add_child(_cylinder(Vector3(x, 1.55, -1.10), 0.17, 2.70, Color(0.62, 0.62, 0.58)))
+		root.add_child(_cylinder(Vector3(x, 2.93, -1.10), 0.21, 0.16, dark))
+		root.add_child(_cylinder(Vector3(x, 0.72, 0.40), 0.34, 0.65, yellow, Vector3(90, 0, 0)))
+	for x in [-1.40, 1.40]:
+		_utility_transformer(root, Vector3(x, 0.08, 0.90))
+	_utility_pipe_x(root, -1.35, 1.35, 0.32, 1.25, 0.045, dark)
+	root.add_child(_box(Vector3(0.60, 0.85, 0.08), Vector3(0, 0.50, 0.38), dark))
+	_public_sign(root, "CENTRALE", Vector3(0, 1.35, 0.40), yellow, dark)
+	_add_paved_surface(root, Vector2(3.4, 0.70), Vector3(0, 0.11, 1.35), 0.06, 0.85, false)
+	_utility_fence(root, 1.85, -1.85, 1.85)
+	return root
+
+
+func _make_champ_solaire(def: Dictionary) -> Node3D:
+	var root := _new_utility_building(def)
+	var metal := Color(0.42, 0.46, 0.50)
+	var panel_color := Color(0.12, 0.28, 0.48)
+	for z in [-1.10, 0.0, 1.10]:
+		for x in [-1.20, 0.0, 1.20]:
+			root.add_child(_box(Vector3(0.08, 0.42, 0.08), Vector3(x, 0.29, z), metal))
+			var panel := _box(Vector3(0.85, 0.06, 0.55), Vector3(x, 0.55, z), panel_color)
+			panel.rotation.x = deg_to_rad(25)
+			panel.material_override = _utility_material(panel_color, 0.65, 0.20)
+			root.add_child(panel)
+	root.add_child(_box(Vector3(0.85, 0.65, 0.50), Vector3(0, 0.40, -1.65), Color(0.72, 0.74, 0.72)))
+	_utility_transformer(root, Vector3(1.40, 0.08, -1.55))
+	_add_paved_surface(root, Vector2(3.40, 0.45), Vector3(0, 0.11, 1.70), 0.05, 0.75, false)
+	return root
+
+
+func _make_usine_nucleaire(def: Dictionary) -> Node3D:
+	var root := _new_utility_building(def)
+	var wall := Color(0.66, 0.68, 0.66)
+	var dark := Color(0.30, 0.33, 0.34)
+	var tower := Color(0.78, 0.79, 0.74)
+	root.add_child(_box(Vector3(2.80, 1.80, 2.00), Vector3(0, 0.98, -0.65), wall))
+	root.add_child(_box(Vector3(2.95, 0.14, 2.15), Vector3(0, 1.94, -0.65), dark))
+	for x in [-1.05, 1.05]:
+		root.add_child(_cylinder(Vector3(x, 1.55, -1.35), 0.52, 2.80, tower, Vector3.ZERO, 0.34))
+		root.add_child(_cylinder(Vector3(x, 2.98, -1.35), 0.36, 0.16, dark))
+	root.add_child(_box(Vector3(1.00, 0.85, 0.50), Vector3(0, 0.50, -1.95), wall))
+	for x in [-1.20, 1.20]:
+		_utility_transformer(root, Vector3(x, 0.08, 1.10))
+	_utility_pipe_x(root, -1.45, 1.45, 0.35, 1.65, 0.05, dark)
+	root.add_child(_box(Vector3(0.75, 1.00, 0.08), Vector3(0, 0.58, 0.38), dark))
+	_public_sign(root, "NUCLÉAIRE", Vector3(0, 1.65, 0.40), Color(0.90, 0.75, 0.20), dark)
+	_utility_fence(root, 1.85, -2.25, 2.25)
+	root.add_child(_box(Vector3(1.10, 0.10, 0.18), Vector3(0, 0.65, 2.15), Color(0.85, 0.25, 0.20)))
+	return root
+
+
+func _make_chateau_eau(def: Dictionary) -> Node3D:
+	var root := _new_utility_building(def)
+	var concrete := Color(0.72, 0.73, 0.70)
+	var blue := Color(0.20, 0.48, 0.72)
+	root.add_child(_cylinder(Vector3(0, 0.15, 0), 0.55, 0.26, concrete))
+	root.add_child(_cylinder(Vector3(0, 1.35, 0), 0.18, 2.35, concrete, Vector3.ZERO, 0.14))
+	_utility_tank(root, Vector3(0, 2.45, 0), 0.55, 0.65, blue)
+	for y in [1.0, 1.35, 1.70, 2.05]:
+		root.add_child(_box(Vector3(0.30, 0.035, 0.035), Vector3(-0.38, y, 0.12), Color(0.30, 0.32, 0.33)))
+	for y in [0.90, 2.10]:
+		root.add_child(_box(Vector3(0.035, 1.25, 0.035), Vector3(-0.53, y, 0.12), Color(0.30, 0.32, 0.33)))
+	_utility_pipe_z(root, -0.45, 0.70, 0.28, 0.28, 0.055, blue)
+	root.add_child(_cylinder(Vector3(0.28, 0.48, 0.55), 0.13, 0.08, Color(0.85, 0.30, 0.20), Vector3(90, 0, 0)))
+	_public_sign(root, "EAU", Vector3(0, 2.82, 0.57), Color(0.90, 0.95, 0.98), blue)
+	return root
+
+
+func _make_reservoir_eau(def: Dictionary) -> Node3D:
+	var root := _new_utility_building(def)
+	var blue := Color(0.24, 0.52, 0.74)
+	var wall := Color(0.72, 0.76, 0.75)
+	var dark := Color(0.28, 0.32, 0.34)
+	for x in [-0.85, 0.85]:
+		_utility_tank(root, Vector3(x, 0.10, -1.0), 0.70, 1.35, blue)
+		_utility_pipe_z(root, -1.0, 1.25, x, 0.35, 0.065, dark)
+		root.add_child(_cylinder(Vector3(x, 0.65, 0.35), 0.16, 0.10, Color(0.85, 0.30, 0.20), Vector3(90, 0, 0)))
+	root.add_child(_box(Vector3(1.50, 0.85, 1.00), Vector3(0, 0.50, 1.25), wall))
+	root.add_child(_box(Vector3(1.62, 0.10, 1.12), Vector3(0, 0.98, 1.25), dark))
+	_utility_transformer(root, Vector3(1.40, 0.08, 0.65))
+	_utility_pipe_x(root, -1.40, 1.40, 0.32, 1.85, 0.055, dark)
+	_public_sign(root, "EAU", Vector3(0, 0.82, 1.78), Color(0.90, 0.95, 0.98), blue)
+	_utility_fence(root, 1.85, -2.75, 2.75)
+	return root
+
+
+func _make_station_compression(def: Dictionary) -> Node3D:
+	var root := _new_utility_building(def)
+	var wall := Color(0.62, 0.60, 0.54)
+	var dark := Color(0.27, 0.29, 0.30)
+	var orange := Color(0.85, 0.48, 0.18)
+	root.add_child(_box(Vector3(1.80, 1.00, 1.30), Vector3(0, 0.58, -0.65), wall))
+	root.add_child(_box(Vector3(1.92, 0.10, 1.42), Vector3(0, 1.13, -0.65), dark))
+	for x in [-0.55, 0.55]:
+		root.add_child(_cylinder(Vector3(x, 0.62, 0.10), 0.30, 0.65, orange, Vector3(90, 0, 0)))
+		_utility_pipe_z(root, -0.60, 1.25, x, 0.30, 0.055, dark)
+		root.add_child(_cylinder(Vector3(x, 0.85, 0.45), 0.13, 0.08, Color(0.85, 0.25, 0.20), Vector3(90, 0, 0)))
+	_utility_pipe_x(root, -1.45, 1.45, 0.32, 1.25, 0.065, dark)
+	root.add_child(_box(Vector3(0.65, 0.70, 0.55), Vector3(1.35, 0.43, -1.35), wall))
+	_public_sign(root, "GAZ", Vector3(0, 1.02, 0.03), orange, dark)
+	_utility_fence(root, 1.85, -1.85, 1.85)
+	return root
+
+
+func _make_terminal_gazier(def: Dictionary) -> Node3D:
+	var root := _new_utility_building(def)
+	var wall := Color(0.66, 0.64, 0.58)
+	var dark := Color(0.27, 0.29, 0.30)
+	var orange := Color(0.82, 0.45, 0.16)
+	for x in [-1.10, 0.0, 1.10]:
+		_utility_tank(root, Vector3(x, 0.10, -1.10), 0.48, 1.40, Color(0.72, 0.72, 0.66))
+		_utility_pipe_z(root, -1.10, 1.35, x, 0.32, 0.055, dark)
+	root.add_child(_box(Vector3(2.40, 1.00, 1.10), Vector3(0, 0.58, 0.35), wall))
+	root.add_child(_box(Vector3(2.52, 0.10, 1.22), Vector3(0, 1.13, 0.35), dark))
+	root.add_child(_box(Vector3(1.20, 0.75, 0.65), Vector3(0, 0.45, 1.65), wall))
+	_utility_transformer(root, Vector3(1.40, 0.08, 0.75))
+	_utility_pipe_x(root, -1.45, 1.45, 0.32, 1.35, 0.065, dark)
+	_public_sign(root, "TERMINAL", Vector3(0, 1.00, 0.93), orange, dark)
+	_utility_fence(root, 1.85, -2.45, 2.45)
+	root.add_child(_box(Vector3(1.10, 0.10, 0.18), Vector3(0, 0.65, 2.35), Color(0.85, 0.25, 0.20)))
 	return root
 
 

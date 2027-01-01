@@ -46,6 +46,35 @@ Selon le **nombre d'habitants**, la ville a besoin d'un certain nombre de chaque
 
 Le nombre nécessaire = population ÷ capacité (arrondi supérieur). **Clique sur la mairie** pour voir les **infos détaillées des services publics** : bâtiments construits / nécessaires et pourcentage de couverture pour chaque service, plus la couverture globale.
 
+## Services urbains : électricité, eau et gaz
+
+La catégorie **Services urbains** du menu de construction contient **huit infrastructures** réparties en trois ressources. Les modèles, les coûts, les niveaux de déblocage, les tarifs et les constantes de progression sont centralisés dans `scripts/utility_services.gd`.
+
+| Ressource | Infrastructure | Emprise | Déblocage |
+|---|---|---:|---:|
+| Électricité | Éolienne | 1×1 | Niveau 1 |
+| Électricité | Centrale électrique | 5×5 | Niveau 5 |
+| Électricité | Champ de panneaux solaires | 7×7 | Niveau 10 |
+| Électricité | Usine nucléaire | 10×12 | Niveau 20 |
+| Eau | Château d'eau | 1×1 | Niveau 1 |
+| Eau | Réservoir d'eau | 4×6 | Niveau 5 |
+| Gaz | Station de compression | 4×4 | Niveau 12 |
+| Gaz | Terminal gazier | 6×8 | Niveau 20 |
+
+L’électricité est produite en **kWh**. L’eau et le gaz sont des **m³** fournis par un approvisionnement externe associé aux infrastructures ; le château d’eau, le réservoir, la station de compression et le terminal ne créent pas ces ressources gratuitement. Leur stockage, leur distribution et leur entretien sont pris en compte dans le bilan.
+
+Les habitations et les commerces consomment selon leur type et leur niveau. L’eau et l’électricité sont nécessaires dès le début ; le gaz devient un besoin progressif au **niveau 12**, en même temps que la station de compression est débloquée. Les manques sont signalés dans le tableau de bord et réduisent progressivement le bonheur, sans suppression brutale des habitations.
+
+Le tableau de bord est accessible dans **Paramètres → Services urbains**. Il affiche pour chaque ressource la production ou l’approvisionnement, la consommation, le stock, les quantités disponibles et manquantes, l’entretien quotidien, l’état vert/orange/rouge et la liste des infrastructures.
+
+### Horloge, factures et boîte mail
+
+L’horloge du jeu est interne et sauvegardée, indépendamment de l’heure de l’ordinateur ou du téléphone. Elle avance de **2 minutes de jeu par seconde réelle**. À **16 h**, les factures sont créées une seule fois pour la période concernée et arrivent dans la **boîte mail**, accessible par l’enveloppe au-dessus du bouton du menu. Les messages non lus sont numérotés.
+
+Chaque facture indique la consommation, le tarif, l’entretien, le total, la date et le statut. Le bouton de paiement débite le solde une seule fois ; une facture payée reste consultable dans l’historique. Les factures, messages, stocks, paiements et états sont conservés dans la sauvegarde. Si le jeu était fermé à l’échéance, elle est traitée à la réouverture sans duplication.
+
+La courbe XP et les seuils de déblocage sont également centralisés dans `scripts/utility_services.gd`. Les premiers niveaux restent accessibles, puis le nombre d’XP nécessaires augmente progressivement.
+
 ## Fenêtre d informations d un bâtiment
 
 La fiche des objets placés est agrandie pour le tactile. Un **cadre blanc horizontal** en haut présente le **nom centré en Rubik gras noir** et, à droite, **uniquement le compte à rebours en noir**, sans texte supplémentaire. Les informations utiles — niveau, coût, recette, amélioration, rotation et déplacement — restent disponibles dans une fenêtre plus grande et mieux organisée.
@@ -131,6 +160,7 @@ Les anciens types de bâtiments conservés dans les sauvegardes restent lisibles
 | Services | Route, Parc |
 | Voirie | Route, Chemin, Trottoir, Trottoir pavé fin, **Voirie pavée** — surfaces continues et connexions automatiques |
 | Services publics | **Pompiers** : Caserne 5×5, Centre de secours 7×7 ; **Police** : Commissariat 5×5, Hôtel de police 7×7 ; **Santé** : Clinique 5×5, Hôpital 7×7 ; **Éducation** : École primaire 5×5, Collège 7×7, Lycée 7×7 |
+| Services urbains | **Électricité** : éolienne 1×1, centrale 5×5, solaire 7×7, nucléaire 10×12 ; **Eau** : château 1×1, réservoir 4×6 ; **Gaz** : station 4×4, terminal 6×8 |
 | Habitations | Petite maison classique + Maison familiale, contemporaine, de campagne, bourgeoise et méditerranéenne —emprise **4 × 4 cases** pour les cinq nouvelles architectures |
 | Commerce de proximité | Épicerie, Boucherie, Poissonnerie, Fleuriste, Primeur, Café, Restaurant —maximum 5 de chaque catégorie |
 | Commercial | Centre commercial (grand batiment, 4 cases) —cycles moyens |
@@ -194,7 +224,7 @@ Cinq architectures originales sont disponibles en plus de la Petite maison class
 - Choisis une **catégorie**, puis un **batiment**, puis touche une case d'**herbe libre**.
 - Tu commences avec **500** d'argent.
 - Les habitants **arrivent** si le bonheur est d'au moins 50 ; s'il passe sous 40, des habitants **partent**.
-- **Taille des objets** : les **routes**, **chemins** et la **voirie pavée** occupent **2x2 cases**, les **trottoirs** **1x1**, les **decorations** (arbres, rochers, fontaines) **2x2**, les **parcs** **3x3**, les **commerces** reservent **3x3 cases** avec un batiment **2x3** et une terrasse pavee **1x3** a l'avant, les **cinq nouvelles maisons** **4x4**, la **mairie 8x7**, les **services publics** **5x5 ou 7x7**, et les autres **batiments** **4x4** (le centre commercial aussi **4x4**).
+- **Taille des objets** : les **routes**, **chemins** et la **voirie pavée** occupent **2x2 cases**, les **trottoirs** **1x1**, les **decorations** (arbres, rochers, fontaines) **2x2**, les **parcs** **3x3**, les **commerces** reservent **3x3 cases** avec un batiment **2x3** et une terrasse pavee **1x3** a l'avant, les **cinq nouvelles maisons** **4x4**, la **mairie 8x7**, les **services publics** **5x5 ou 7x7**, les **infrastructures urbaines** selon leurs emprises **1x1 à 10x12**, et les autres **batiments** **4x4** (le centre commercial aussi **4x4**).
 - **Limite des commerces** : au maximum **5 commerces par categorie**, independamment des autres. Le compteur est affiche dans le menu et verifie une nouvelle fois lors de la pose ; vendre un commerce libere une place.
 - **Pas d'empilement** : tu ne peux pas poser un objet sur une case deja occupee. Le fantome devient **rouge** quand la position est invalide.
 - **Socle en beton** : les batiments ont un socle en beton (gris clair, comme les trottoirs) qui remplit leur empreinte et joint parfaitement les routes voisines.
