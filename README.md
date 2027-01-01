@@ -97,12 +97,12 @@ La typographie utilise exclusivement **Rubik**, intégré au projet en **Regular
 - **Double-tap sur une route** : active le **mode edition routiere**. Touche les segments pour les **selectionner** (ils s'illuminent en jaune), puis utilise le **X rouge** pour les vendre ou la **fleche circulaire** pour les tourner. Les routes non selectionnees gardent leur apparence normale. Touche le vide pour quitter.
 - **Curseur discret** : aucune main artificielle n'est affichée, sur ordinateur comme sur téléphone. La souris conserve sa flèche normale et le doigt sert directement à interagir.
 - **Maintien sur le vide** : deplace la camera en glissant le doigt ou la souris.
-- **Deplacement en fantome** : maintiens le doigt/souris sur un batiment pour le transformer en **fantome**. Glisse pour le deplacer, puis utilise la **troisième icône à quatre flèches** pour le poser définitivement. **Sur Android**, le doigt qui touche le fantome le deplace sans bouger la camera ; un doigt sur une zone autour deplace la carte sans modifier le fantome. Le **X rouge** vend l'objet, la **fleche circulaire** le tourne. **Les routes, trottoirs et decorations ne se transforment pas en fantome** : les maintenir deplace la camera.
+- **Deplacement en fantome** : maintiens le doigt/souris sur un batiment pour le transformer en **fantome**. Glisse pour le deplacer, puis utilise la **troisième icône à quatre flèches** pour le poser définitivement. **Sur Android**, le doigt qui touche le fantome le deplace sans bouger la camera ; un doigt sur une zone autour deplace la carte sans modifier le fantome. Le **X rouge** annule le deplacement et restaure la position initiale sans vendre le batiment, la **fleche circulaire** le tourne. La suppression d'un batiment est disponible uniquement dans le **mode Vendre**. **Les routes, trottoirs et decorations ne se transforment pas en fantome** : les maintenir deplace la camera.
 - **Pose prioritaire** : en mode construction, toucher une case place l'objet sans ouvrir la fiche du bâtiment voisin.
 - **Rotation** : bouton **Rotation** ou touche **R**, par pas de **90°** jusqu'à **360°**. La fiche d'un bâtiment déjà placé propose aussi **Tourner 90°**.
 - **Aperçu transparent** : le fantôme de construction apparaît dès la sélection. Sur téléphone, le toucher du fantôme le déplace sur la grille ; le toucher d'une autre zone déplace la camera sans le déplacer. Une case valide est bleue, une case invalide est rouge.
 - **Pose continue** : apres chaque placement, le jeu **reste en mode pose** avec le fantome de l'objet. Tu peux poser plusieurs objets de suite. En bas a gauche : le **X rouge** annule le mode pose, et a sa **droite** la **fleche circulaire** change la rotation.
-- **Notifications** : un message jaune en haut de l'ecran t'avertit quand des batiments ont de l'argent a recuperer (« Va leur dire bonjour ! »).
+- **Notifications** : les messages, objectifs et rappels de revenus apparaissent en pile **à droite de l'écran**, avec une police Rubik discrète et un fondu progressif.
 - **Route** : gratuite, **2x2 cases**, avec trottoirs et lignes blanches, sans passage piéton. Le **X rouge** arrête le mode pose ; le **bouton flèche circulaire** change sa rotation. Les routes voisines forment automatiquement des lignes droites, des **virages a 90°** et des carrefours.
 - **Chemin** : gratuit, **2x2 cases**, style **terre** (marron). Meme systeme de connexion automatique que les routes (lignes, virages, carrefours). Les chemins et routes se connectent entre eux.
 - **Trottoirs** : **1x1 case**, avec le même tracé par glisser-déposer, les fantômes et les validations que les routes et chemins. Les voitures restent limitées aux routes et chemins.
@@ -114,15 +114,13 @@ Chaque batiment productif non résidentiel fabrique de l'argent selon sa periode
 
 **Touche le billet vert** pour recevoir **l'argent ET l'XP** correspondants. Le billet disparait, et réapparaitra au prochain revenu. Les habitations continuent de générer leurs revenus, mais **aucune collecte individuelle n'est possible** : ouvre la fiche de la **mairie**, qui affiche le total de tous les revenus des habitations et permet de tout récupérer en un seul clic. Les revenus en attente sont remis à zéro après la récupération pour éviter les doubles paiements.
 
-Quand plusieurs batiments non résidentiels ont de l'argent en attente, un **message jaune** s'affiche en haut de l'ecran pour te rappeler de les collecter.
+Quand plusieurs batiments non résidentiels ont de l'argent en attente, une **notification discrète à droite de l'écran** rappelle le nombre de batiments et le montant à collecter.
 
-## Batiments (version simplifiee)
+## Batiments
 
-Actuellement, il n'y a que **2 batiments** disponibles pour les reconstruire un par un :
-- **Petite maison classique** (habitation)
-- **Commerce** (proximite)
+La version simplifiee propose la **Petite maison classique** et **sept commerces de proximite** : **Épicerie, Boucherie, Poissonnerie, Fleuriste, Primeur, Café et Restaurant**.
 
-Les routes et chemins sont toujours disponibles dans la categorie **Services**.
+Les routes et chemins sont toujours disponibles dans la categorie **Services**. Les anciens types de batiments conserves dans les sauvegardes restent lisibles, mais ne sont pas ajoutés au nouveau menu de proximite.
 
 ## Les categories de batiments
 
@@ -131,7 +129,7 @@ Les routes et chemins sont toujours disponibles dans la categorie **Services**.
 | Services | Route, Parc |
 | Services publics | École, Collège/Lycée, Université, Commissariat, Caserne de pompiers, Hôpital —avec designs 3D uniques et icônes dans le menu |
 | Habitations | 5 categories x 3 styles (classique, moderne, luxe) = 15 types |
-| Commerce de proximité | Commerce, Épicerie, Boulangerie, Poissonnerie, Boucherie, Bar, Restaurant, Pharmacie —cycles courts |
+| Commerce de proximité | Épicerie, Boucherie, Poissonnerie, Fleuriste, Primeur, Café, Restaurant —maximum 5 de chaque catégorie |
 | Commercial | Centre commercial (grand batiment, 4 cases) —cycles moyens |
 | Entreprise | Bureau, Entreprise BTP, Entreprise Tech —profit aléatoire |
 | Usine | Usine —cycles longs (1 h à 3 h), nécessite une entreprise construite |
@@ -173,16 +171,18 @@ Chaque commerce de proximité a son **design 3D unique** selon sa spécialité.
 - Choisis une **catégorie**, puis un **batiment**, puis touche une case d'**herbe libre**.
 - Tu commences avec **500** d'argent.
 - Les habitants **arrivent** si le bonheur est d'au moins 50 ; s'il passe sous 40, des habitants **partent**.
-- **Taille des objets** : les **routes** et **chemins** occupent **2x2 cases**, les **trottoirs** **1x1**, les **decorations** (arbres, rochers, fontaines) **2x2**, les **parcs** **3x3**, le **commerce** **3x3 sur deux étages**, et les autres **batiments** **4x4** (le centre commercial aussi **4x4**).
+- **Taille des objets** : les **routes** et **chemins** occupent **2x2 cases**, les **trottoirs** **1x1**, les **decorations** (arbres, rochers, fontaines) **2x2**, les **parcs** **3x3**, les **commerces** reservent **3x3 cases** avec un batiment **2x3** et une terrasse pavee **1x3** a l'avant, et les autres **batiments** **4x4** (le centre commercial aussi **4x4**).
+- **Limite des commerces** : au maximum **5 commerces par categorie**, independamment des autres. Le compteur est affiche dans le menu et verifie une nouvelle fois lors de la pose ; vendre un commerce libere une place.
 - **Pas d'empilement** : tu ne peux pas poser un objet sur une case deja occupee. Le fantome devient **rouge** quand la position est invalide.
 - **Socle en beton** : les batiments ont un socle en beton (gris clair, comme les trottoirs) qui remplit leur empreinte et joint parfaitement les routes voisines.
 - **Après une vente** : le jeu retourne automatiquement à l'**écran de base** (mode Explorer, panneaux fermés).
 
 ## Messages et notifications
 
-- Les **messages** en bas de l'écran disparaissent automatiquement après **4 secondes**.
-- La **notification jaune** (revenus à collecter) disparaît après **5 secondes** et ne réapparaît que quand le nombre de bâtiments en attente change.
-- Le **texte du mode** (Explorer, Construction...) disparaît après **6 secondes**.
+- Les **notifications** apparaissent à **droite de l'écran**, sans se superposer, puis disparaissent en fondu.
+- Le cadre **Argent** affiche seulement le billet et le montant disponible.
+- Le cadre **Niveau** affiche seulement le niveau ; maintiens le doigt ou le clic gauche dessus pour voir les XP actuels et le nombre restant avant le niveau suivant.
+- Les quatre cadres du haut sont ajustés à leur contenu et restent lisibles sur téléphone et ordinateur.
 
 ## Trafic
 

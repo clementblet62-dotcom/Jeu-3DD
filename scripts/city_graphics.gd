@@ -38,17 +38,31 @@ func make_building(kind: String, def: Dictionary, building_level: int = 1, dims:
 	return _batch_static_model(make_structure(kind, def), kind, pick_key)
 
 
-func _add_house_window(root: Node3D, center: Vector3, axis: String, direction: float, frame_color: Color, glass_color: Color) -> void:
+func _add_window(root: Node3D, center: Vector3, outer_size: Vector2, axis: String, direction: float, frame_color: Color, glass_color: Color, frame_depth: float = 0.10, border: float = 0.05) -> void:
+	var inner_size := outer_size - Vector2(border * 2.0, border * 2.0)
+	var glass_depth := 0.04
+	var recess := 0.025
+	var glass_center := center
 	if axis == "z":
-		root.add_child(_box(Vector3(0.42, 0.5, 0.14), center, frame_color))
-		root.add_child(_box(Vector3(0.32, 0.4, 0.16), center + Vector3(0, 0, direction * 0.01), glass_color))
-		root.add_child(_box(Vector3(0.02, 0.4, 0.17), center + Vector3(0, 0, direction * 0.02), frame_color))
-		root.add_child(_box(Vector3(0.32, 0.02, 0.17), center + Vector3(0, 0, direction * 0.02), frame_color))
+		for side: float in [-1.0, 1.0]:
+			root.add_child(_box(Vector3(border, outer_size.y, frame_depth), center + Vector3(side * (outer_size.x - border) / 2.0, 0, 0), frame_color))
+			root.add_child(_box(Vector3(inner_size.x, border, frame_depth), center + Vector3(0, side * (outer_size.y - border) / 2.0, 0), frame_color))
+		glass_center.z -= direction * recess
+		root.add_child(_box(Vector3(inner_size.x, inner_size.y, glass_depth), glass_center, glass_color))
+		root.add_child(_box(Vector3(0.025, inner_size.y, 0.045), center - Vector3(0, 0, direction * 0.01), frame_color))
+		root.add_child(_box(Vector3(inner_size.x, 0.025, 0.045), center - Vector3(0, 0, direction * 0.01), frame_color))
 	else:
-		root.add_child(_box(Vector3(0.14, 0.5, 0.42), center, frame_color))
-		root.add_child(_box(Vector3(0.16, 0.4, 0.32), center + Vector3(direction * 0.01, 0, 0), glass_color))
-		root.add_child(_box(Vector3(0.17, 0.4, 0.02), center + Vector3(direction * 0.02, 0, 0), frame_color))
-		root.add_child(_box(Vector3(0.17, 0.02, 0.32), center + Vector3(direction * 0.02, 0, 0), frame_color))
+		for side: float in [-1.0, 1.0]:
+			root.add_child(_box(Vector3(frame_depth, outer_size.y, border), center + Vector3(0, 0, side * (outer_size.x - border) / 2.0), frame_color))
+			root.add_child(_box(Vector3(frame_depth, border, inner_size.x), center + Vector3(0, side * (outer_size.y - border) / 2.0, 0), frame_color))
+		glass_center.x -= direction * recess
+		root.add_child(_box(Vector3(glass_depth, inner_size.y, inner_size.x), glass_center, glass_color))
+		root.add_child(_box(Vector3(0.045, inner_size.y, 0.025), center - Vector3(direction * 0.01, 0, 0), frame_color))
+		root.add_child(_box(Vector3(0.045, 0.025, inner_size.x), center - Vector3(direction * 0.01, 0, 0), frame_color))
+
+
+func _add_house_window(root: Node3D, center: Vector3, axis: String, direction: float, frame_color: Color, glass_color: Color) -> void:
+	_add_window(root, center, Vector2(0.42, 0.5), axis, direction, frame_color, glass_color, 0.14, 0.05)
 
 
 func make_petite_maison_classique(building_level: int = 1) -> Node3D:
@@ -236,8 +250,7 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 		# Fenetres a l'etage avec cadres
 		for side: float in [-1.0, 1.0]:
 			var wx2: float = side * extra_w * 0.25
-			root.add_child(_box(Vector3(0.35, 0.35, 0.14), Vector3(wx2, extra_y, body_z + extra_d / 2.0 + 0.01), window_frame))
-			root.add_child(_box(Vector3(0.26, 0.26, 0.16), Vector3(wx2, extra_y, body_z + extra_d / 2.0 + 0.02), window))
+			_add_window(root, Vector3(wx2, extra_y, body_z + extra_d / 2.0 + 0.01), Vector2(0.35, 0.35), "z", 1.0, window_frame, window, 0.14, 0.045)
 		# Toit de l'etage : tuiles directement sur les murs, sans bande
 		var extra_roof_y := body_h + 0.15 + extra_h + 0.02
 		for r in range(2):
@@ -615,19 +628,24 @@ func make_housing(def: Dictionary, building_level: int, dims: Dictionary) -> Nod
 
 
 func _append_window(frames: Array, glass: Array, center: Vector3, size: Vector2, axis: String, direction: float) -> void:
-	var frame_size: Vector3
-	var glass_size: Vector3
+	var outer := size + Vector2(0.07, 0.05)
+	var border_x := 0.035
+	var border_y := 0.025
+	var frame_depth := 0.08
+	var glass_depth := 0.035
 	var glass_center := center
 	if axis == "z":
-		frame_size = Vector3(size.x + 0.07, size.y + 0.05, 0.06)
-		glass_size = Vector3(size.x, size.y, 0.08)
-		glass_center.z += direction * 0.04
+		for side: float in [-1.0, 1.0]:
+			frames.append(Transform3D(Basis.from_scale(Vector3(border_x, outer.y, frame_depth)), center + Vector3(side * (outer.x - border_x) / 2.0, 0, 0)))
+			frames.append(Transform3D(Basis.from_scale(Vector3(outer.x - border_x * 2.0, border_y, frame_depth)), center + Vector3(0, side * (outer.y - border_y) / 2.0, 0)))
+		glass_center.z -= direction * 0.02
+		glass.append(Transform3D(Basis.from_scale(Vector3(size.x, size.y, glass_depth)), glass_center))
 	else:
-		frame_size = Vector3(0.06, size.y + 0.05, size.x + 0.07)
-		glass_size = Vector3(0.08, size.y, size.x)
-		glass_center.x += direction * 0.04
-	frames.append(Transform3D(Basis.from_scale(frame_size), center))
-	glass.append(Transform3D(Basis.from_scale(glass_size), glass_center))
+		for side: float in [-1.0, 1.0]:
+			frames.append(Transform3D(Basis.from_scale(Vector3(frame_depth, outer.y, border_x)), center + Vector3(0, 0, side * (outer.x - border_x) / 2.0)))
+			frames.append(Transform3D(Basis.from_scale(Vector3(frame_depth, border_y, outer.x - border_x * 2.0)), center + Vector3(0, side * (outer.y - border_y) / 2.0, 0)))
+		glass_center.x -= direction * 0.02
+		glass.append(Transform3D(Basis.from_scale(Vector3(glass_depth, size.y, size.x)), glass_center))
 
 
 func _add_section(root: Node3D, section: Dictionary, palette: Dictionary, add_door: bool) -> void:
@@ -716,18 +734,7 @@ func make_structure(kind: String, _def: Dictionary) -> Node3D:
 
 
 func _add_mairie_window(root: Node3D, center: Vector3, window_size: Vector2, axis: String, direction: float, black: Color, glass: Color) -> void:
-	var w := window_size.x
-	var h := window_size.y
-	if axis == "z":
-		root.add_child(_box(Vector3(w, h, 0.10), center, black))
-		root.add_child(_box(Vector3(w - 0.10, h - 0.10, 0.12), center + Vector3(0, 0, direction * 0.02), glass))
-		root.add_child(_box(Vector3(0.035, h - 0.10, 0.13), center + Vector3(0, 0, direction * 0.03), black))
-		root.add_child(_box(Vector3(w - 0.10, 0.035, 0.13), center + Vector3(0, 0, direction * 0.03), black))
-	else:
-		root.add_child(_box(Vector3(0.10, h, w), center, black))
-		root.add_child(_box(Vector3(0.12, h - 0.10, w - 0.10), center + Vector3(direction * 0.02, 0, 0), glass))
-		root.add_child(_box(Vector3(0.13, h - 0.10, 0.035), center + Vector3(direction * 0.03, 0, 0), black))
-		root.add_child(_box(Vector3(0.13, 0.035, w - 0.10), center + Vector3(direction * 0.03, 0, 0), black))
+	_add_window(root, center, window_size, axis, direction, black, glass, 0.10, 0.05)
 
 
 func make_mairie(building_level: int = 1) -> Node3D:
@@ -942,7 +949,125 @@ func _make_commerce_shop() -> Node3D:
 	return root
 
 
+func _make_modern_shop(kind: String) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Shop_" + kind
+	var colors := {
+		"epicerie": Color(0.30, 0.62, 0.34), "boucherie": Color(0.72, 0.30, 0.32),
+		"poissonnerie": Color(0.25, 0.58, 0.78), "fleuriste": Color(0.72, 0.42, 0.68),
+		"primeur": Color(0.82, 0.58, 0.22), "cafe": Color(0.48, 0.32, 0.24),
+		"restaurant": Color(0.78, 0.38, 0.22)
+	}
+	var names := {
+		"epicerie": "EPICERIE", "boucherie": "BOUCHERIE", "poissonnerie": "POISSONNERIE",
+		"fleuriste": "FLEURISTE", "primeur": "PRIMEUR", "cafe": "CAFE", "restaurant": "RESTAURANT"
+	}
+	var sign_colors := {
+		"epicerie": Color(0.95, 0.78, 0.25), "boucherie": Color(0.95, 0.85, 0.80),
+		"poissonnerie": Color(0.80, 0.95, 1.0), "fleuriste": Color(1.0, 0.85, 0.95),
+		"primeur": Color(0.95, 0.90, 0.35), "cafe": Color(0.95, 0.75, 0.45),
+		"restaurant": Color(1.0, 0.85, 0.55)
+	}
+	var body: Color = colors.get(kind, Color(0.4, 0.55, 0.7))
+	var roof := body.darkened(0.35)
+	var frame := Color(0.12, 0.16, 0.20)
+	var glass := Color(0.48, 0.72, 0.82)
+	var reserved := 4.0
+	var building_depth := 8.0 / 3.0
+	var front_depth := 4.0 / 3.0
+	var building_z := -2.0 + building_depth / 2.0
+	var front_z := 2.0 - front_depth / 2.0
+	var facade_z := building_z + building_depth / 2.0
+	var base_y := 0.08
+	var floor_height := 1.15
+	var building_height := floor_height * 2.0
+	root.add_child(_box(Vector3(reserved, 0.08, reserved), Vector3(0, 0.04, 0), Color(0.62, 0.64, 0.62)))
+	root.add_child(_box(Vector3(reserved, 0.07, front_depth), Vector3(0, 0.115, front_z), Color(0.76, 0.72, 0.64)))
+	for i in range(1, 4):
+		var px := -reserved / 2.0 + reserved * float(i) / 4.0
+		root.add_child(_box(Vector3(0.025, 0.012, front_depth), Vector3(px, 0.156, front_z), Color(0.55, 0.53, 0.48)))
+	root.add_child(_box(Vector3(reserved, 0.012, 0.025), Vector3(0, 0.156, front_z), Color(0.55, 0.53, 0.48)))
+	root.add_child(_box(Vector3(reserved, building_height, building_depth), Vector3(0, base_y + building_height / 2.0, building_z), body))
+	root.add_child(_box(Vector3(reserved, 0.12, building_depth), Vector3(0, base_y + building_height + 0.06, building_z), roof))
+	for floor_index in range(2):
+		var wy := base_y + (float(floor_index) + 0.5) * floor_height
+		if floor_index == 0:
+			for wx in [-1.15, 1.15]:
+				_add_window(root, Vector3(wx, wy, facade_z + 0.01), Vector2(0.85, 0.72), "z", 1.0, frame, glass, 0.10, 0.05)
+		else:
+			for wx in [-1.25, 0.0, 1.25]:
+				_add_window(root, Vector3(wx, wy, facade_z + 0.01), Vector2(0.55, 0.58), "z", 1.0, frame, glass, 0.10, 0.05)
+		for wx in [-1.25, 0.0, 1.25]:
+			_add_window(root, Vector3(wx, wy, building_z - building_depth / 2.0 - 0.01), Vector2(0.55, 0.58), "z", -1.0, frame, glass, 0.10, 0.05)
+		for side: float in [-1.0, 1.0]:
+			for wz in [building_z - 0.65, building_z + 0.65]:
+				_add_window(root, Vector3(side * (reserved / 2.0 + 0.01), wy, wz), Vector2(0.48, 0.58), "x", side, frame, glass, 0.10, 0.05)
+	root.add_child(_box(Vector3(0.58, 1.0, 0.10), Vector3(0, base_y + 0.5, facade_z + 0.07), Color(0.30, 0.20, 0.16)))
+	root.add_child(_box(Vector3(0.68, 0.08, 0.14), Vector3(0, base_y + 1.04, facade_z + 0.08), frame))
+	var sign_y := base_y + floor_height + 0.18
+	root.add_child(_box(Vector3(2.65, 0.30, 0.10), Vector3(0, sign_y, facade_z + 0.09), sign_colors.get(kind, Color.WHITE)))
+	root.add_child(_box(Vector3(2.85, 0.07, 0.38), Vector3(0, sign_y - 0.22, facade_z + 0.18), roof))
+	var label := Label3D.new()
+	label.text = names.get(kind, kind.to_upper())
+	label.font_size = 48
+	label.pixel_size = 0.004
+	label.position = Vector3(0, sign_y, facade_z + 0.15)
+	label.modulate = Color(0.08, 0.10, 0.12)
+	var shop_font := load("res://assets/fonts/Rubik-Bold.ttf") as Font
+	if shop_font != null:
+		label.font = shop_font
+	root.add_child(label)
+	_add_modern_shop_decorations(root, kind, front_z)
+	root.set_meta("shop_kind", kind)
+	root.set_meta("reserved_footprint", Vector2(reserved, reserved))
+	root.set_meta("building_footprint", Vector2(reserved, building_depth))
+	root.set_meta("front_row", Vector2(reserved, front_depth))
+	root.set_meta("front_direction", Vector3(0, 0, 1))
+	return root
+
+
+func _add_modern_shop_decorations(root: Node3D, kind: String, front_z: float) -> void:
+	var wood := Color(0.48, 0.30, 0.16)
+	var crate := Color(0.72, 0.50, 0.26)
+	var leaf := Color(0.20, 0.58, 0.25)
+	var positions := [-1.25, 0.0, 1.25]
+	if kind == "cafe" or kind == "restaurant":
+		for x in [-1.15, 1.15]:
+			var z := front_z + 0.05
+			root.add_child(_cylinder(Vector3(x, 0.42, z), 0.28, 0.08, Color(0.82, 0.72, 0.55)))
+			root.add_child(_cylinder(Vector3(x, 0.25, z), 0.05, 0.34, Color(0.30, 0.30, 0.30)))
+			for side: float in [-1.0, 1.0]:
+				root.add_child(_box(Vector3(0.20, 0.28, 0.20), Vector3(x + side * 0.38, 0.28, z), wood))
+			root.add_child(_cylinder(Vector3(x, 0.52, z), 0.07, 0.10, Color(0.95, 0.95, 0.88)))
+		if kind == "restaurant":
+			root.add_child(_box(Vector3(0.42, 0.55, 0.08), Vector3(0, 0.42, front_z + 0.48), Color(0.15, 0.18, 0.20)))
+		return
+	for i in range(positions.size()):
+		var x: float = positions[i]
+		var z := front_z + (0.10 if i % 2 == 0 else 0.42)
+		root.add_child(_box(Vector3(0.62, 0.26, 0.42), Vector3(x, 0.25, z), crate))
+		root.add_child(_box(Vector3(0.66, 0.05, 0.46), Vector3(x, 0.40, z), wood))
+		match kind:
+			"epicerie":
+				for j in range(3):
+					root.add_child(_sphere(Vector3(x - 0.18 + float(j) * 0.18, 0.48, z), 0.10, Vector3.ONE, Color(0.85, 0.25 + float(j) * 0.15, 0.18)))
+			"boucherie":
+				root.add_child(_sphere(Vector3(x, 0.48, z), 0.16, Vector3(1.2, 0.65, 0.8), Color(0.82, 0.25, 0.30)))
+			"poissonnerie":
+				root.add_child(_sphere(Vector3(x, 0.48, z), 0.15, Vector3(1.5, 0.55, 0.65), Color(0.55, 0.78, 0.88)))
+			"fleuriste":
+				root.add_child(_cylinder(Vector3(x, 0.48, z), 0.16, 0.22, Color(0.65, 0.32, 0.20)))
+				for j in range(3):
+					root.add_child(_sphere(Vector3(x - 0.12 + float(j) * 0.12, 0.68, z), 0.10, Vector3.ONE, Color(0.95, 0.35 + float(j) * 0.20, 0.65)))
+				root.add_child(_sphere(Vector3(x, 0.58, z), 0.18, Vector3(1.0, 0.65, 1.0), leaf))
+			"primeur":
+				for j in range(3):
+					root.add_child(_sphere(Vector3(x - 0.18 + float(j) * 0.18, 0.48, z), 0.11, Vector3.ONE, [Color(0.95, 0.55, 0.15), Color(0.45, 0.75, 0.20), Color(0.85, 0.20, 0.18)][j]))
+
+
 func make_shop(kind: String) -> Node3D:
+	if ["epicerie", "boucherie", "poissonnerie", "fleuriste", "primeur", "cafe", "restaurant"].has(kind):
+		return _make_modern_shop(kind)
 	if kind == "commerce":
 		return _make_commerce_shop()
 	var colors := {

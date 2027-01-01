@@ -20,6 +20,11 @@ const MAX_BUILDING_LEVEL := 10
 const MAX_CARS := 6
 const MAX_PEDESTRIANS := 10
 const PEDESTRIANS_PER_RESIDENT := 10.0
+const MAX_VISIBLE_NOTIFICATIONS := 4
+const MIN_CAM_DIST := 24.0
+const MAX_CAM_DIST := 320.0
+const MAX_SHOPS_PER_CATEGORY := 5
+const SHOP_TYPES := ["epicerie", "boucherie", "poissonnerie", "fleuriste", "primeur", "cafe", "restaurant"]
 const SERVICE_TYPES := ["pompiers", "commissariat", "eau", "electricite", "assainissement"]
 const SERVICE_CAPACITY := {"pompiers": 100, "commissariat": 150, "eau": 50, "electricite": 60, "assainissement": 50}
 const SERVICE_NAMES := {"pompiers": "Pompiers", "commissariat": "Police", "eau": "Eau", "electricite": "Électricité", "assainissement": "Assainissement"}
@@ -50,7 +55,7 @@ var CATEGORIES := {
 	"voirie": ["route", "chemin", "trottoir", "trottoir_2"],
 	"service": ["parc"],
 	"services_publics": ["ecole", "college", "universite", "commissariat", "pompiers", "hopital", "eau", "electricite", "assainissement"],
-	"proximite": ["commerce", "epicerie", "boulangerie", "poissonnerie", "boucherie", "bar", "restaurant", "pharmacie"],
+	"proximite": ["epicerie", "boucherie", "poissonnerie", "fleuriste", "primeur", "cafe", "restaurant"],
 	"commercial": ["centre_commercial"],
 	"entreprise": ["bureau", "btp", "tech"],
 	"usine": ["usine"],
@@ -73,6 +78,9 @@ var DEFS := {
 	"assainissement": {"name": "Station d'assainissement", "cat": "services_publics", "cost": 180, "xp": 28, "unlock": 5, "time": 0.0, "income": 0, "random": false},
 	"commerce": {"name": "Commerce", "cat": "proximite", "cost": 80, "xp": 20, "unlock": 1, "time": 120.0, "income": 16, "random": false},
 	"epicerie": {"name": "Épicerie", "cat": "proximite", "cost": 60, "xp": 12, "unlock": 1, "time": 100.0, "income": 12, "random": false},
+	"fleuriste": {"name": "Fleuriste", "cat": "proximite", "cost": 80, "xp": 14, "unlock": 1, "time": 120.0, "income": 15, "random": false},
+	"primeur": {"name": "Primeur", "cat": "proximite", "cost": 85, "xp": 15, "unlock": 2, "time": 135.0, "income": 16, "random": false},
+	"cafe": {"name": "Café", "cat": "proximite", "cost": 120, "xp": 20, "unlock": 3, "time": 180.0, "income": 22, "random": false},
 	"boulangerie": {"name": "Boulangerie", "cat": "proximite", "cost": 70, "xp": 14, "unlock": 2, "time": 120.0, "income": 14, "random": false},
 	"poissonnerie": {"name": "Poissonnerie", "cat": "proximite", "cost": 90, "xp": 16, "unlock": 2, "time": 150.0, "income": 18, "random": false},
 	"boucherie": {"name": "Boucherie", "cat": "proximite", "cost": 100, "xp": 18, "unlock": 2, "time": 180.0, "income": 20, "random": false},
@@ -107,6 +115,7 @@ var clock_timer := 0.0
 var visibility_timer := 0.0
 var selected_timer := 0.0
 var notification_shown_count := -1
+var notification_shown_total := -1
 var notification_hide_timer := 0.0
 var building_grid: GridContainer
 var menu_panel: PanelContainer
@@ -121,6 +130,15 @@ var rubik_semibold: FontFile
 var rubik_bold: FontFile
 var ui_theme: Theme
 var top_bar: HBoxContainer
+var notification_stack: VBoxContainer
+var notification_entries: Array = []
+var last_objective_text := ""
+var niveau_panel: PanelContainer
+var xp_popup: PanelContainer
+var xp_current_label: Label
+var xp_needed_label: Label
+var xp_hold_active := false
+var hover_notified_cell := Vector2i(-1, -1)
 var buildings: Dictionary = {}
 var occupied: Dictionary = {}
 var cell_to_primary: Dictionary = {}
@@ -306,6 +324,23 @@ func _update_camera() -> void:
 	pivot.rotation.y = azimuth
 	camera.position = Vector3(0, cam_dist * sin(elevation), cam_dist * cos(elevation))
 	camera.rotation_degrees = Vector3(-rad_to_deg(elevation), 0, 0)
+	if not is_inside_tree() or island == null:
+		return
+	var world_position := pivot.global_transform * camera.position
+	var clearance: float = island.terrain_height_at(world_position.x, world_position.z) + 1.0
+	for cell in buildings:
+		var b: Dictionary = buildings[cell]
+		var node: Node3D = b["node"]
+		if node == null or not is_instance_valid(node):
+			continue
+		var box := _fallback_building_aabb(b)
+		var box_end := box.position + box.size
+		if world_position.x >= box.position.x and world_position.x <= box_end.x and world_position.z >= box.position.z and world_position.z <= box_end.z:
+			clearance = maxf(clearance, box_end.y + 0.8)
+	if world_position.y < clearance:
+		world_position.y = clearance
+		camera.global_position = world_position
+		camera.look_at(pivot.global_position, Vector3.UP)
 
 
 func _setup_ui() -> void:
@@ -327,7 +362,7 @@ func _setup_ui() -> void:
 	top_bar.add_child(cadre_hab["panel"])
 	habitants_value = cadre_hab["value"]
 
-	var cadre_argent := _make_cadre("Argent", true, _indicator_icon("argent"))
+	var cadre_argent := _make_cadre("", false, _indicator_icon("argent"))
 	top_bar.add_child(cadre_argent["panel"])
 	argent_value = cadre_argent["value"]
 	pending_value = cadre_argent["small"]
@@ -336,10 +371,16 @@ func _setup_ui() -> void:
 	top_bar.add_child(cadre_bonheur["panel"])
 	bonheur_value = cadre_bonheur["value"]
 
-	var cadre_niveau := _make_cadre("Niveau", true, _indicator_icon("xp"))
+	var cadre_niveau := _make_cadre("Niveau", false, _indicator_icon("xp"))
 	top_bar.add_child(cadre_niveau["panel"])
 	niveau_value = cadre_niveau["value"]
 	xp_value = cadre_niveau["small"]
+	if xp_value != null:
+		xp_value.visible = false
+	niveau_panel = cadre_niveau["panel"] as PanelContainer
+	niveau_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	niveau_panel.gui_input.connect(_on_niveau_frame_gui_input)
+	_create_xp_popup(layer)
 
 	# Horloge temps reel en haut a droite, sous le cadre du niveau
 	clock_label = _make_label(22)
@@ -363,6 +404,7 @@ func _setup_ui() -> void:
 	obj_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	obj_label.offset_top = 132
 	obj_label.offset_bottom = 160
+	obj_label.visible = false
 	layer.add_child(obj_label)
 
 	info_panel = PanelContainer.new()
@@ -495,7 +537,7 @@ func _setup_ui() -> void:
 	sell_item_button.offset_right = 84.0
 	sell_item_button.offset_bottom = -20.0
 	sell_item_button.add_theme_color_override("font_color", Color(1.0, 0.15, 0.15))
-	sell_item_button.tooltip_text = "Revendre l'objet selectionne"
+	sell_item_button.tooltip_text = "Annuler la selection ou le deplacement"
 	sell_item_button.visible = false
 	sell_item_button.pressed.connect(_sell_action_item)
 	layer.add_child(sell_item_button)
@@ -610,6 +652,19 @@ func _setup_ui() -> void:
 	hover_label = _make_label(40)
 	hover_label.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
 	hover_panel.add_child(hover_label)
+	notification_stack = VBoxContainer.new()
+	notification_stack.anchor_left = 1.0
+	notification_stack.anchor_right = 1.0
+	notification_stack.anchor_top = 0.0
+	notification_stack.anchor_bottom = 1.0
+	notification_stack.offset_left = -360.0
+	notification_stack.offset_right = -12.0
+	notification_stack.offset_top = 220.0
+	notification_stack.offset_bottom = -20.0
+	notification_stack.alignment = BoxContainer.ALIGNMENT_BEGIN
+	notification_stack.add_theme_constant_override("separation", 4)
+	notification_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(notification_stack)
 	_select_category("service")
 
 
@@ -626,8 +681,8 @@ func _layout_top_bar() -> void:
 
 func _make_cadre(title: String, with_small: bool, icon: Texture2D = null) -> Dictionary:
 	var panel := PanelContainer.new()
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.custom_minimum_size = Vector2(0, 56)
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color.WHITE
@@ -662,12 +717,13 @@ func _make_cadre(title: String, with_small: bool, icon: Texture2D = null) -> Dic
 	vbox.add_theme_constant_override("separation", 1)
 	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(vbox)
-	var title_label := _make_label(16)
-	title_label.text = title
-	title_label.add_theme_color_override("font_color", Color.BLACK)
-	if rubik_bold != null:
-		title_label.add_theme_font_override("font", rubik_bold)
-	vbox.add_child(title_label)
+	if not title.is_empty():
+		var title_label := _make_label(16)
+		title_label.text = title
+		title_label.add_theme_color_override("font_color", Color.BLACK)
+		if rubik_bold != null:
+			title_label.add_theme_font_override("font", rubik_bold)
+		vbox.add_child(title_label)
 	var value_label := _make_label(22)
 	value_label.add_theme_color_override("font_color", Color.BLACK)
 	if rubik_bold != null:
@@ -711,6 +767,151 @@ func _make_label(font_size: int) -> Label:
 	return label
 
 
+func _create_xp_popup(layer: CanvasLayer) -> void:
+	xp_popup = PanelContainer.new()
+	xp_popup.anchor_left = 1.0
+	xp_popup.anchor_right = 1.0
+	xp_popup.offset_left = -310.0
+	xp_popup.offset_right = -12.0
+	xp_popup.offset_top = 140.0
+	xp_popup.offset_bottom = 214.0
+	xp_popup.visible = false
+	xp_popup.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(1.0, 1.0, 1.0, 0.95)
+	style.border_color = Color(0.82, 0.84, 0.88)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.corner_radius_top_left = 5
+	style.corner_radius_top_right = 5
+	style.corner_radius_bottom_left = 5
+	style.corner_radius_bottom_right = 5
+	style.content_margin_left = 8.0
+	style.content_margin_right = 8.0
+	style.content_margin_top = 6.0
+	style.content_margin_bottom = 6.0
+	xp_popup.add_theme_stylebox_override("panel", style)
+	layer.add_child(xp_popup)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 2)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	xp_popup.add_child(box)
+	xp_current_label = _make_label(16)
+	xp_current_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	xp_needed_label = _make_label(16)
+	xp_needed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	for label in [xp_current_label, xp_needed_label]:
+		label.add_theme_color_override("font_color", Color.BLACK)
+		if rubik_medium != null:
+			label.add_theme_font_override("font", rubik_medium)
+		box.add_child(label)
+
+
+func _on_niveau_frame_gui_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			_show_xp_popup()
+		else:
+			_hide_xp_popup()
+		get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_show_xp_popup()
+		else:
+			_hide_xp_popup()
+		get_viewport().set_input_as_handled()
+
+
+func _show_xp_popup() -> void:
+	if xp_popup == null:
+		return
+	_update_xp_popup()
+	xp_popup.visible = true
+	xp_hold_active = true
+
+
+func _hide_xp_popup() -> void:
+	if xp_popup != null:
+		xp_popup.visible = false
+	xp_hold_active = false
+
+
+func _update_xp_popup() -> void:
+	if xp_current_label == null or xp_needed_label == null:
+		return
+	if level >= MAX_LEVEL:
+		xp_current_label.text = "XP : niveau maximum"
+		xp_needed_label.text = ""
+	else:
+		xp_current_label.text = "XP actuels : %d" % xp
+		xp_needed_label.text = "Niveau %d : %d XP (%d restants)" % [level + 1, xp_needed(), maxi(xp_needed() - xp, 0)]
+
+
+func _push_notification(text: String, duration: float = 3.5) -> void:
+	if text.strip_edges().is_empty():
+		return
+	if notification_stack == null:
+		if message_label != null:
+			message_label.text = text
+			message_label.visible = false
+		return
+	var panel := PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(1.0, 1.0, 1.0, 0.92)
+	style.border_color = Color(0.82, 0.84, 0.88, 0.8)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.corner_radius_top_left = 4
+	style.corner_radius_top_right = 4
+	style.corner_radius_bottom_left = 4
+	style.corner_radius_bottom_right = 4
+	style.content_margin_left = 6.0
+	style.content_margin_right = 6.0
+	style.content_margin_top = 5.0
+	style.content_margin_bottom = 5.0
+	panel.add_theme_stylebox_override("panel", style)
+	var label := _make_label(16)
+	label.text = text
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.add_theme_color_override("font_color", Color.BLACK)
+	if rubik_medium != null:
+		label.add_theme_font_override("font", rubik_medium)
+	panel.add_child(label)
+	notification_stack.add_child(panel)
+	notification_entries.append({"panel": panel, "elapsed": 0.0, "duration": duration})
+	while notification_entries.size() > MAX_VISIBLE_NOTIFICATIONS:
+		var removed: Dictionary = notification_entries.pop_front()
+		if is_instance_valid(removed["panel"]):
+			removed["panel"].queue_free()
+
+
+func _update_notification_entries(delta: float) -> void:
+	for index in range(notification_entries.size() - 1, -1, -1):
+		var entry: Dictionary = notification_entries[index]
+		var panel := entry["panel"] as PanelContainer
+		if panel == null or not is_instance_valid(panel):
+			notification_entries.remove_at(index)
+			continue
+		entry["elapsed"] = float(entry["elapsed"]) + delta
+		var elapsed := float(entry["elapsed"])
+		var duration := float(entry["duration"])
+		var alpha := 1.0
+		if elapsed < 0.15:
+			alpha = elapsed / 0.15
+		elif elapsed > duration - 0.35:
+			alpha = maxf(0.0, (duration - elapsed) / 0.35)
+		panel.modulate = Color(1.0, 1.0, 1.0, alpha)
+		if elapsed >= duration:
+			panel.queue_free()
+			notification_entries.remove_at(index)
+
+
 func _update_hand_cursor_position(screen_pos: Vector2) -> void:
 	hover_position = screen_pos
 
@@ -739,35 +940,28 @@ func _update_hand_cursor(screen_pos: Vector2) -> void:
 		cell = Vector2i(-1, -1)
 	if cell != hover_cell:
 		hover_cell = cell
+		hover_notified_cell = Vector2i(-1, -1)
 		if hover_panel != null:
 			hover_panel.visible = false
 
 
 func _update_hover(delta: float) -> void:
-	if hover_panel == null:
-		return
+	if hover_panel != null:
+		hover_panel.visible = false
 	if hover_cell.x >= 0 and mode == "explorer":
 		if mouse_down or not touches.is_empty() or long_press_done:
-			if hover_cell == press_target_cell and hover_panel.visible:
-				return
 			hover_timer = 0.0
-			hover_panel.visible = false
 			return
 		hover_timer += delta
-		if hover_timer >= 0.25:
-			if not buildings.has(hover_cell):
-				hover_panel.visible = false
-				return
+		if hover_timer >= 0.25 and buildings.has(hover_cell):
 			var b: Dictionary = buildings[hover_cell]
-			if _is_road_type(b["type"]) or b["type"] == "trottoir" or b["type"] == "trottoir_2":
-				hover_panel.visible = false
-				return
-			hover_label.text = building_display_name(b["type"], int(b["level"]))
-			hover_panel.visible = true
-			hover_panel.position = hover_position + Vector2(24, 24)
+			if not _is_road_type(b["type"]) and b["type"] != "trottoir" and b["type"] != "trottoir_2":
+				if hover_notified_cell != hover_cell:
+					hover_notified_cell = hover_cell
+					_push_notification(building_display_name(b["type"], int(b["level"])), 2.5)
 	else:
 		hover_timer = 0.0
-		hover_panel.visible = false
+		hover_notified_cell = Vector2i(-1, -1)
 
 
 func _select_category(cat: String) -> void:
@@ -790,6 +984,9 @@ func _select_category(cat: String) -> void:
 		button.icon = _icon_for(kind)
 		var unlocked: bool = level >= def["unlock"]
 		button.disabled = not unlocked
+		var count_text := ""
+		if SHOP_TYPES.has(kind):
+			count_text = " | %d/%d" % [_shop_count(kind), MAX_SHOPS_PER_CATEGORY]
 		if unlocked:
 			var cost_text := "gratuit"
 			if int(def["cost"]) > 0:
@@ -797,9 +994,9 @@ func _select_category(cat: String) -> void:
 			if def["cat"] == "habitation" and def.has("capacity"):
 				button.text = "%s\n%d hab. (%s)" % [def["name"], _housing_population(1), cost_text]
 			else:
-				button.text = "%s (%s)" % [def["name"], cost_text]
+				button.text = "%s (%s%s)" % [def["name"], cost_text, count_text]
 		else:
-			button.text = "%s niv.%d" % [def["name"], def["unlock"]]
+			button.text = "%s niv.%d%s" % [def["name"], def["unlock"], count_text]
 		button.pressed.connect(_select_tool.bind(kind))
 		building_grid.add_child(button)
 	_set_selected("Catégorie : %s - choisis un bâtiment" % CAT_NAMES[cat])
@@ -1225,6 +1422,8 @@ func _update_ghost(screen_pos: Vector2) -> void:
 		if c.x < 0 or c.x >= MAP_CELLS or c.y < 0 or c.y >= MAP_CELLS or occupied.has(c):
 			valid = false
 			break
+	if valid and _shop_limit_reached(mode):
+		valid = false
 	if valid:
 		var center := _building_center(cell, def, ghost_rotation)
 		var h: float = island.terrain_height_at(center.x, center.z)
@@ -1322,6 +1521,7 @@ func _update_item_action_controls() -> void:
 	var visible := action_cell.x >= 0 and buildings.has(action_cell)
 	if sell_item_button != null:
 		sell_item_button.visible = visible
+		sell_item_button.tooltip_text = "Annuler le deplacement" if moving_ghost != null else "Annuler la selection"
 	if rotate_item_button != null:
 		rotate_item_button.visible = visible
 	if move_item_button != null:
@@ -1463,7 +1663,7 @@ func _commit_item_move() -> void:
 		cell_to_primary[c] = new_cell
 	buildings[new_cell] = b
 	if b["coin"] != null:
-		b["coin"].position = original.position + Vector3(0, _coin_height(b["type"], int(b["level"])) * original.scale.y, 0)
+		b["coin"].position = original.position + Vector3(0, _coin_height(b["type"], int(b["level"])) * original.scale.y + 1.0, 0)
 	moving_ghost.queue_free()
 	moving_ghost = null
 	moving_original = null
@@ -1518,20 +1718,22 @@ func _clear_item_actions() -> void:
 
 
 func _sell_action_item() -> void:
+	if moving_ghost != null or moving_original != null:
+		_cancel_item_move()
+		_clear_item_actions()
+		mode = "explorer"
+		_update_road_controls()
+		_set_selected("Mode Explorer")
+		return
 	if road_edit_mode:
 		_sell_selected_roads()
 		return
 	if action_cell.x < 0 or not buildings.has(action_cell):
 		return
-	if moving_ghost != null:
-		moving_ghost.queue_free()
-		moving_ghost = null
-	moving_original = null
-	moving_from_cell = Vector2i(-1, -1)
-	moving_to_cell = Vector2i(-1, -1)
-	_sell_building(action_cell)
 	_clear_item_actions()
-	_return_to_base()
+	mode = "explorer"
+	_update_road_controls()
+	_set_selected("Mode Explorer")
 
 
 func _return_to_base() -> void:
@@ -1703,6 +1905,7 @@ func _process(delta: float) -> void:
 			long_press_done = true
 			_on_long_press(press_start)
 	_update_hover(delta)
+	_update_notification_entries(delta)
 	_update_traffic(delta)
 	message_timer += delta
 	if message_timer >= 4.0 and message_label != null and message_label.visible:
@@ -1772,8 +1975,6 @@ func _produce(delta: float) -> void:
 	for cell in buildings:
 		var b: Dictionary = buildings[cell]
 		var def: Dictionary = DEFS[b["type"]]
-		if b["coin"] != null and b["coin"].visible:
-			b["coin"].rotation.y += delta * 2.0
 		var time: float = def["time"]
 		if time <= 0.0:
 			continue
@@ -1819,9 +2020,10 @@ func _ensure_coin(b: Dictionary) -> void:
 		return
 	var coin := Sprite3D.new()
 	coin.texture = _indicator_icon("argent")
-	coin.pixel_size = 0.012
-	coin.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	coin.position = b["node"].position + Vector3(0, _coin_height(b["type"], int(b["level"])) * b["node"].scale.y, 0)
+	coin.pixel_size = 6.0 / float(coin.texture.get_width())
+	coin.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	coin.no_depth_test = false
+	coin.position = b["node"].position + Vector3(0, _coin_height(b["type"], int(b["level"])) * b["node"].scale.y + 1.0, 0)
 	coin.visible = false
 	add_child(coin)
 	b["coin"] = coin
@@ -1934,7 +2136,7 @@ func _rotate_view(delta: Vector2) -> void:
 
 
 func _zoom(factor: float) -> void:
-	cam_dist = clampf(cam_dist * factor, 40.0, 320.0)
+	cam_dist = clampf(cam_dist * factor, MIN_CAM_DIST, MAX_CAM_DIST)
 	_update_camera()
 	visibility_timer = 1.0
 
@@ -2005,6 +2207,8 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
 		last_input_touch = true
 		last_touch_msec = Time.get_ticks_msec()
+	if (event is InputEventScreenTouch and not event.pressed) or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed):
+		_hide_xp_popup()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -2724,6 +2928,7 @@ func _enter_road_edit_mode(start_cell: Vector2i) -> void:
 	road_edit_selected.clear()
 	road_edit_selected[start_cell] = true
 	sell_item_button.visible = true
+	sell_item_button.tooltip_text = "Vendre les routes selectionnees"
 	rotate_item_button.visible = true
 	move_item_button.visible = false
 	if cancel_road_button != null:
@@ -2868,6 +3073,10 @@ func _place_building_at_cell(cell: Vector2i, defer_finish: bool = false, announc
 	if not DEFS.has(mode):
 		return false
 	var def: Dictionary = DEFS[mode]
+	if _shop_limit_reached(mode):
+		if announce:
+			_message("Limite de 5 commerces atteinte pour cette catégorie")
+		return false
 	var cells := _building_cells(cell, def, build_rotation)
 	for c in cells:
 		if c.x < 0 or c.x >= MAP_CELLS or c.y < 0 or c.y >= MAP_CELLS:
@@ -2964,35 +3173,39 @@ func _update_population() -> void:
 
 
 func _update_stats() -> void:
-	var total_pending := 0
-	for cell in buildings:
-		total_pending += buildings[cell]["pending"]
-	habitants_value.text = "%d / %d" % [population, _capacity()]
+	if habitants_value != null:
+		habitants_value.text = "%d / %d" % [population, _capacity()]
 	argent_value.text = "%d" % argent
-	pending_value.text = "En attente : %d" % total_pending
-	bonheur_value.text = "%d" % bonheur
-	niveau_value.text = "%d / %d" % [level, MAX_LEVEL]
-	if level < MAX_LEVEL:
-		xp_value.text = "XP restants : %d" % (xp_needed() - xp)
-	else:
-		xp_value.text = "XP : MAX"
+	if pending_value != null:
+		pending_value.visible = false
+	if bonheur_value != null:
+		bonheur_value.text = "%d" % bonheur
+	niveau_value.text = str(level)
+	if xp_value != null:
+		xp_value.visible = false
+	if xp_popup != null and xp_popup.visible:
+		_update_xp_popup()
 
 
 func _message(text: String) -> void:
-	message_label.text = text
-	message_label.visible = true
+	if message_label != null:
+		message_label.text = text
+		message_label.visible = false
 	message_timer = 0.0
+	_push_notification(text)
 
 
 func _set_selected(text: String) -> void:
-	selected_label.text = text
-	selected_label.visible = true
+	if selected_label != null:
+		selected_label.text = text
+		selected_label.visible = false
 	selected_timer = 0.0
+	_push_notification(text)
 
 
 func _update_notification() -> void:
-	if notification_label == null:
-		return
+	if notification_label != null:
+		notification_label.visible = false
 	var pending_count := 0
 	var pending_total := 0
 	for cell in buildings:
@@ -3003,14 +3216,13 @@ func _update_notification() -> void:
 			pending_count += 1
 			pending_total += b["pending"]
 	if pending_count > 0:
-		if pending_count != notification_shown_count:
+		if pending_count != notification_shown_count or pending_total != notification_shown_total:
 			notification_shown_count = pending_count
-			notification_label.text = "%d batiment(s) avec %d $ a recoverer ! Va leur dire bonjour !" % [pending_count, pending_total]
-			notification_label.visible = true
-			notification_hide_timer = 0.0
+			notification_shown_total = pending_total
+			_push_notification("%d batiment(s) avec %d $ a recoverer ! Va leur dire bonjour !" % [pending_count, pending_total], 5.0)
 	else:
 		notification_shown_count = -1
-		notification_label.visible = false
+		notification_shown_total = -1
 
 
 func _housing_level(value: int) -> int:
@@ -3112,6 +3324,8 @@ func _toggle_menu(open: bool) -> void:
 		if mode == "demolish":
 			mode = "explorer"
 			_clear_demolish_hover()
+		if current_category != "explorer" and CATEGORIES.has(current_category):
+			_select_category(current_category)
 	menu_panel.visible = open
 	_update_road_controls()
 
@@ -3473,6 +3687,20 @@ func _icon_for(kind: String) -> ImageTexture:
 				_icon_rect(img, 14, 16, 20, 24, Color(0.85, 0.6, 0.2))
 				_icon_rect(img, 34, 20, 6, 12, Color(0.85, 0.6, 0.2))
 				_icon_circle(img, 24, 14, 8, Color(0.95, 0.95, 0.95))
+			"fleuriste":
+				_icon_rect(img, 22, 24, 4, 16, Color(0.25, 0.55, 0.25))
+				_icon_circle(img, 17, 17, 6, Color(0.95, 0.35, 0.65))
+				_icon_circle(img, 29, 15, 6, Color(0.95, 0.65, 0.25))
+				_icon_circle(img, 24, 23, 6, Color(0.75, 0.35, 0.85))
+			"primeur":
+				_icon_rect(img, 8, 26, 32, 12, Color(0.65, 0.42, 0.22))
+				_icon_circle(img, 16, 20, 6, Color(0.95, 0.55, 0.15))
+				_icon_circle(img, 25, 17, 6, Color(0.45, 0.75, 0.20))
+				_icon_circle(img, 34, 21, 6, Color(0.85, 0.20, 0.18))
+			"cafe":
+				_icon_rect(img, 12, 18, 22, 18, Color(0.55, 0.32, 0.20))
+				_icon_rect(img, 34, 21, 7, 10, Color(0.55, 0.32, 0.20))
+				_icon_rect(img, 15, 14, 16, 4, Color(0.95, 0.85, 0.65))
 			"restaurant":
 				_icon_circle(img, 24, 26, 14, Color(0.95, 0.95, 0.95))
 				_icon_circle(img, 24, 26, 9, Color(0.8, 0.8, 0.8))
@@ -3550,7 +3778,7 @@ func load_game() -> void:
 	total_collected = int(parsed.get("total_collected", 0))
 	azimuth = float(parsed.get("azimuth", 0.0))
 	elevation = float(parsed.get("elevation", deg_to_rad(45.0)))
-	cam_dist = float(parsed.get("cam_dist", 184.0))
+	cam_dist = clampf(float(parsed.get("cam_dist", 184.0)), MIN_CAM_DIST, MAX_CAM_DIST)
 	pivot.position = Vector3(float(parsed.get("pivot_x", 0.0)), 0, float(parsed.get("pivot_z", 0.0)))
 	_clamp_pivot()
 	if parsed.has("nature"):
@@ -3688,13 +3916,17 @@ func _check_objectives() -> void:
 
 
 func _update_objective_label() -> void:
-	if obj_label == null:
-		return
+	var text := "Tous les objectifs sont termines ! Bravo !"
 	for obj in objectives:
 		if not obj["done"]:
-			obj_label.text = "Objectif : %s (%d/%d)" % [obj["text"], _objective_progress(obj), int(obj["target"])]
-			return
-	obj_label.text = "Tous les objectifs sont termines ! Bravo !"
+			text = "Objectif : %s (%d/%d)" % [obj["text"], _objective_progress(obj), int(obj["target"])]
+			break
+	if obj_label != null:
+		obj_label.text = text
+		obj_label.visible = false
+	if text != last_objective_text:
+		last_objective_text = text
+		_push_notification(text, 5.0)
 
 
 func _building_at_screen(screen_pos: Vector2, _radius: float = 80.0, check_terrain: bool = true) -> Variant:
@@ -4066,7 +4298,7 @@ func _on_info_rotate_pressed() -> void:
 		b["node"].rotation.y = deg_to_rad(rotation)
 		b["node"].scale = _building_scale(b["type"], def, int(b["level"]), rotation)
 		if b["coin"] != null:
-			b["coin"].position = b["node"].position + Vector3(0, _coin_height(b["type"], int(b["level"])) * b["node"].scale.y, 0)
+			b["coin"].position = b["node"].position + Vector3(0, _coin_height(b["type"], int(b["level"])) * b["node"].scale.y + 1.0, 0)
 	else:
 		b["rotation"] = rotation
 		if _is_road_type(b["type"]):
@@ -4095,6 +4327,18 @@ func _on_upgrade_pressed() -> void:
 	_update_stats()
 
 
+func _shop_count(kind: String) -> int:
+	var count := 0
+	for cell in buildings:
+		if buildings[cell]["type"] == kind:
+			count += 1
+	return count
+
+
+func _shop_limit_reached(kind: String) -> bool:
+	return SHOP_TYPES.has(kind) and _shop_count(kind) >= MAX_SHOPS_PER_CATEGORY
+
+
 func _service_built(kind: String) -> int:
 	var n := 0
 	for cell in buildings:
@@ -4118,18 +4362,10 @@ func _service_coverage(kind: String) -> float:
 
 
 func _filter_defs() -> void:
-	var keep := ["petite_maison_classique", "commerce", "route", "chemin", "trottoir", "trottoir_2", "mairie"]
-	var new_defs := {}
-	for kind in keep:
-		if DEFS.has(kind):
-			new_defs[kind] = DEFS[kind]
-	DEFS.clear()
-	for k in new_defs:
-		DEFS[k] = new_defs[k]
 	CATEGORIES.clear()
 	CATEGORIES["voirie"] = ["route", "chemin", "trottoir", "trottoir_2"]
 	CATEGORIES["habitation"] = ["petite_maison_classique"]
-	CATEGORIES["proximite"] = ["commerce"]
+	CATEGORIES["proximite"] = SHOP_TYPES.duplicate()
 	CATEGORIES["gouvernement"] = ["mairie"]
 
 
@@ -4163,8 +4399,10 @@ func _setup_sizes() -> void:
 			def["size"] = mini(current + 1, 4)
 		elif kind == "parc":
 			def["size"] = 3
-		elif kind == "commerce":
+		elif kind == "commerce" or SHOP_TYPES.has(kind):
 			def["size"] = 3
+			def["size_x"] = 3
+			def["size_z"] = 3
 		elif kind == "centre_commercial":
 			def["size"] = 4
 		elif kind == "mairie":
@@ -4297,7 +4535,7 @@ func _upgrade_building(cell: Vector2i) -> void:
 	if def["cat"] == "habitation":
 		_sync_population_to_capacity()
 	if b["coin"] != null:
-		b["coin"].position = b["node"].position + Vector3(0, _coin_height(b["type"], 1) * b["node"].scale.y, 0)
+		b["coin"].position = b["node"].position + Vector3(0, _coin_height(b["type"], 1) * b["node"].scale.y + 1.0, 0)
 	if def["cat"] == "habitation":
 		_message("%s niveau %d : %s ! Plus d'habitants et plus d'impots." % [def["name"], b["level"], housing_level_name(def["hcat"], int(b["level"]))])
 	elif b["type"] == "mairie":
