@@ -16,7 +16,7 @@ La prochaine ouverture creera une nouvelle ile plate et presque vide.
 
 ## Menu de construction
 
-Un **bouton livre en bas a droite de l'ecran** ouvre une **fenetre** avec tous les menus. Choisis une categorie, puis un element : une **fiche d'information** s'ouvre avec son nom, son icône, son coût, son emprise et ses informations utiles. **PLACER** (vert, texte blanc et gras) active le mode de construction ; **RETOUR** ferme la fiche et conserve le menu précédent. Aucun bâtiment n'est placé avant l'appui sur **PLACER**. Le bouton **Fermer** ferme le menu sans changer de mode. La catégorie **Services publics** propose quatre sous-catégories : **Pompiers**, **Police**, **Santé** et **Éducation**.
+Un **bouton livre en bas a droite de l'ecran** ouvre une **fenetre** avec tous les menus. Choisis une categorie, puis un element : une **fiche d'information** s'ouvre avec son nom, son icône, son coût, son emprise et ses informations utiles. **PLACER** (vert, texte blanc et gras) active le mode de construction ; **RETOUR** ferme la fiche et conserve le menu précédent. Aucun bâtiment n'est placé avant l'appui sur **PLACER**. Le bouton **Fermer** ferme le menu sans changer de mode. La catégorie **Services publics** propose sept sections réunies : **Électricité**, **Eau**, **Gaz**, **Pompiers**, **Police**, **Santé** et **Éducation**.
 
 ## Sauvegarde, vente et objectifs
 
@@ -34,21 +34,13 @@ Un **bouton livre en bas a droite de l'ecran** ouvre une **fenetre** avec tous l
 
 ## Besoins en services publics
 
-Selon le **nombre d'habitants**, la ville a besoin d'un certain nombre de chaque service public. La **capacité** d'un bâtiment indique combien d'habitants il dessert :
+Clique sur le cadre **Habitants** en haut de l'écran pour ouvrir la fenêtre **Habitants et services publics**. Elle présente le bonheur global et une jauge pour chaque service actif : **Électricité**, **Eau**, **Gaz** lorsque son besoin est débloqué, **Pompiers**, **Police**, **Santé** et **Éducation**.
 
-| Service | Habitants desservis par bâtiment |
-|---|---|
-| Pompiers | 100 |
-| Police (commissariat) | 150 |
-| Eau (station d'eau) | 50 |
-| Électricité (centrale) | 60 |
-| Assainissement | 50 |
+Chaque jauge compare la capacité réelle disponible aux besoins de la population. Elle est **verte** lorsque la couverture est suffisante et **rouge** lorsqu'un déficit existe. Le déficit est affiché en **kWh**, **m³** ou **unités de couverture**, avec une recommandation calculée à partir des bâtiments réellement débloqués et de leurs capacités. Les jauges et la mairie utilisent le même calcul centralisé que la facturation.
 
-Le nombre nécessaire = population ÷ capacité (arrondi supérieur). **Clique sur la mairie** pour voir les **infos détaillées des services publics** : bâtiments construits / nécessaires et pourcentage de couverture pour chaque service, plus la couverture globale.
+## Services publics unifiés : électricité, eau et gaz
 
-## Services urbains : électricité, eau et gaz
-
-La catégorie **Services urbains** du menu de construction contient **huit infrastructures** réparties en trois ressources. Les modèles, les coûts, les niveaux de déblocage, les tarifs et les constantes de progression sont centralisés dans `scripts/utility_services.gd`.
+La catégorie **Services publics** du menu de construction contient **huit infrastructures** réparties dans les sections **Électricité**, **Eau** et **Gaz**, aux côtés des services pompiers, police, santé et éducation. Les modèles, les coûts, les niveaux de déblocage, les tarifs et les constantes de progression sont centralisés dans `scripts/utility_services.gd`.
 
 | Ressource | Infrastructure | Emprise | Déblocage |
 |---|---|---:|---:|
@@ -63,34 +55,30 @@ La catégorie **Services urbains** du menu de construction contient **huit infra
 
 L’électricité est produite en **kWh**. L’eau et le gaz sont des **m³** fournis par un approvisionnement externe associé aux infrastructures ; le château d’eau, le réservoir, la station de compression et le terminal ne créent pas ces ressources gratuitement. Leur stockage, leur distribution et leur entretien sont pris en compte dans le bilan.
 
-Les habitations et les commerces consomment selon leur type et leur niveau. L’eau et l’électricité sont nécessaires dès le début ; le gaz devient un besoin progressif au **niveau 12**, en même temps que la station de compression est débloquée. Les manques sont signalés dans le tableau de bord et réduisent progressivement le bonheur, sans suppression brutale des habitations.
+Les habitations, les commerces et les services publics consomment selon leur type et leur niveau. L’eau et l’électricité sont nécessaires dès le début ; le gaz devient un besoin progressif au **niveau 12**, en même temps que la station de compression est débloquée. Chaque infrastructure et chaque bâtiment public a des coûts de fonctionnement, d’entretien, de personnel et d’équipement distincts. Les manques sont signalés et réduisent progressivement le bonheur, sans suppression brutale des habitations.
 
-Le tableau de bord est accessible dans **Paramètres → Services urbains**. Il affiche pour chaque ressource la production ou l’approvisionnement, la consommation, le stock, les quantités disponibles et manquantes, l’entretien quotidien, l’état vert/orange/rouge et la liste des infrastructures.
+Le tableau de bord est accessible dans **Paramètres → Gestion des services publics**. Il affiche les sept sections, leurs bâtiments, leurs coûts quotidiens, leur couverture et, pour les ressources, la production, la consommation, le stock et les quantités disponibles ou manquantes.
 
 ### Horloge, factures et boîte mail
 
-L’horloge du jeu est interne et sauvegardée, indépendamment de l’heure de l’ordinateur ou du téléphone. Elle avance de **2 minutes de jeu par seconde réelle**. À **16 h**, les factures sont créées une seule fois pour la période concernée et arrivent dans la **boîte mail**, accessible par l’enveloppe au-dessus du bouton du menu. Les messages non lus sont numérotés.
+L’horloge du jeu est interne et sauvegardée, indépendamment de l’heure de l’ordinateur ou du téléphone. Elle avance de **2 minutes de jeu par seconde réelle**. À **16 h**, **une seule facture globale** est créée pour la journée et arrive dans la **boîte mail**, accessible par l’enveloppe au-dessus du bouton du menu. Les messages non lus sont numérotés.
 
-Chaque facture indique la consommation, le tarif, l’entretien, le total, la date et le statut. Le bouton de paiement débite le solde une seule fois ; une facture payée reste consultable dans l’historique. Les factures, messages, stocks, paiements et états sont conservés dans la sauvegarde. Si le jeu était fermé à l’échéance, elle est traitée à la réouverture sans duplication.
+La facture globale comporte sept sections — électricité, eau, gaz, pompiers, police, santé et éducation — avec le nombre de bâtiments, le fonctionnement, l’entretien, le personnel, les équipements, la consommation et le total de chaque catégorie. Le **TOTAL DES CHARGES QUOTIDIENNES** est affiché avant le paiement. Le bouton de paiement débite le solde principal une seule fois ; un solde insuffisant conserve la facture et indique le montant manquant. Une facture payée disparaît de la boîte de réception mais reste conservée dans **Paramètres → Historique financier**, avec son type, son montant, ses dates et sa période. Les factures, messages, stocks, paiements et états sont conservés dans la sauvegarde, sans duplication après rechargement.
 
 La courbe XP et les seuils de déblocage sont également centralisés dans `scripts/utility_services.gd`. Les premiers niveaux restent accessibles, puis le nombre d’XP nécessaires augmente progressivement.
 
 ## Fenêtre d informations d un bâtiment
 
-La fiche des objets placés est agrandie pour le tactile. Un **cadre blanc horizontal** en haut présente le **nom centré en Rubik gras noir** et, à droite, **uniquement le compte à rebours en noir**, sans texte supplémentaire. Les informations utiles — niveau, coût, recette, amélioration, rotation et déplacement — restent disponibles dans une fenêtre plus grande et mieux organisée.
+La fiche des objets placés est agrandie pour le tactile. Un **cadre blanc horizontal** en haut présente le **nom centré en Rubik gras noir** et, à droite, **uniquement le compte à rebours en noir**, sans texte supplémentaire. Les informations utiles — niveau, coût, recette, amélioration, rotation et déplacement — restent disponibles dans une fenêtre plus grande et mieux organisée. Les infrastructures et services publics affichent leurs **charges journalières détaillées** et leur consommation ; les habitations et commerces affichent leur consommation sans inventer de charge.
 
 ## Commodités et bonheur
 
 La catégorie **Commodités** du menu contient **30 éléments de décoration** :
 
-- **1×1 (10 argent, +1 bonheur)** : 10 arbres aux couleurs variées (Chêne, Pin, Palmier, Bouleau, Sapin, Cerisier, Olivier, Bambou, Magnolia, If), 5 rochers (Granit, Basalte, Calcaire, Schiste, Porphyre) et 5 fontaines (Ronde, Carrée, Cascade, Luxe, Moderne).
-- **2×2 (50 argent, +15 bonheur)** : 10 parcs (Fleuri, Zen, Japonais, Aventure, Aquatique, Romantique, Sportif, Écologique, Médiéval, Futuriste).
+- **1×1 (10 argent)** : 10 arbres aux couleurs variées (Chêne, Pin, Palmier, Bouleau, Sapin, Cerisier, Olivier, Bambou, Magnolia, If), 5 rochers (Granit, Basalte, Calcaire, Schiste, Porphyre) et 5 fontaines (Ronde, Carrée, Cascade, Luxe, Moderne).
+- **2×2 (50 argent)** : 10 parcs (Fleuri, Zen, Japonais, Aventure, Aquatique, Romantique, Sportif, Écologique, Médiéval, Futuriste).
 
-**Règles du bonheur** :
-- Les décorations 1×1 donnent **+1 bonheur**, les parcs 2×2 **+15 bonheur**.
-- Chaque **service public** donne **+30 bonheur** par bâtiment.
-- **1 habitant nécessite 1 point de bonheur** (non consommé) : un habitant arrive seulement si le bonheur est supérieur au nombre d'habitants actuel. Si le bonheur est inférieur à la population, des habitants partent.
-- Le cadre **Bonheur** en haut affiche les points de bonheur.
+Les decorations ne modifient plus directement le bonheur. Le nouvel indicateur **Bonheur des habitants** est un pourcentage de **0 à 100 %**, calculé par moyenne pondérée des couvertures des services publics ; l’eau et l’électricité ont un poids plus important. **80–100 % : Très joyeux** (vert), **60–79 % : Moyennement joyeux** (orange), **moins de 60 % : Mécontents** (rouge). Au-dessus de 80 %, la population peut croître ; entre 60 et 79 %, elle reste stable ; sous 60 %, les départs sont progressifs selon le temps interne du jeu, sans supprimer les habitations.
 
 ## Nouveaux graphismes SimCity
 
@@ -106,7 +94,7 @@ Les anciens modèles 3D ont été remplacés par un **nouveau module graphique**
 
 ## Interface
 
-En haut de l'écran, des **cadres blancs compacts de hauteur uniforme** affichent **Habitants**, **Argent**, **Bonheur** et **Niveau**. Le cadre Argent conserve sa hauteur de référence et ne montre que le billet et le montant. Le cadre Niveau affiche le niveau en permanence ; un appui maintenu ouvre les XP. Les largeurs restent compactes, le fond est blanc et le texte noir en gras.
+En haut de l'écran, des **cadres blancs compacts de hauteur uniforme** affichent **Habitants**, **Argent**, **Bonheur des habitants** et **Niveau**. Le cadre Argent conserve sa hauteur de référence et ne montre que le billet et le montant. Le cadre Bonheur affiche un pourcentage avec une bordure verte, orange ou rouge selon l'état. Le cadre Niveau affiche le niveau en permanence ; un appui maintenu ouvre les XP. Les largeurs restent compactes, le fond est blanc et le texte noir en gras.
 
 La typographie utilise exclusivement **Rubik**, intégré au projet en **Regular**, **Medium**, **SemiBold** et **Bold** (licence OFL dans `assets/fonts/`). Les boutons du menu de construction sont **agrandis a 144×144 pixels** (**160×160 pour les services publics**) pour une meilleure lisibilité. Les **habitations** affichent leur **capacite en habitants** (ex : « 2 hab. »).
 
@@ -120,17 +108,17 @@ La typographie utilise exclusivement **Rubik**, intégré au projet en **Regular
 - **Tracer une voirie** : avec **Route**, **Chemin**, **Trottoir**, **Trottoir pavé fin** ou **Voirie pavée** sélectionné, maintiens le **clic gauche** ou le doigt sur une case puis glisse. Les fantômes bleus suivent les cases traversées ; les cases rouges sont invalides et seront ignorées. Relâche pour construire tout le tracé d'un coup. Sur téléphone, une petite zone de tolérance et un verrouillage horizontal/vertical filtrent les tremblements sans ralentir le doigt.
 - **Clic droit maintenu** ou **fleches du clavier** : deplacer la vue.
 - **Zoom** : **molette de la souris** ou gestes horizontaux a deux doigts sur Android.
-- **Toucher brièvement** : collecter un billet vert pour les batiments non résidentiels, ouvrir la fiche d'une habitation par double-tap pour consulter ses revenus à récupérer à la mairie, enlever un arbre/roche (mode Explorer) ou construire
+- **Toucher brièvement** : collecter un billet vert pour les batiments non résidentiels, ouvrir la fiche d'une habitation par double-tap pour consulter ses revenus à récupérer à la mairie ou enlever un arbre/roche (mode Explorer). En mode construction d'un objet non routier, un toucher déplace l'aperçu mais ne construit pas.
 - **Double-tap sur un batiment ou decoration** : touche deux fois rapidement pour ouvrir sa fiche. Les **statistiques** sont en haut, les boutons **Tourner** et **Déplacer** en bas, et **Fermer** en dernier. **Tous les objets** (batiments, decorations, mairie, parcs) ont un bouton **Déplacer** dans leur fiche pour les transformer en **fantome**. Glisse pour choisir la nouvelle position, puis utilise la **troisième icône à quatre flèches** pour valider ; une position invalide reste rouge et ne peut pas être validée.
 - **Compte a rebours** : pour les batiments productifs, la fiche affiche uniquement le **temps restant au prochain paiement**, mis à jour en temps réel.
 - **Double-tap sur une route** : active le **mode edition routiere**. Touche les segments pour les **selectionner** (ils s'illuminent en jaune), puis utilise le **X rouge** pour les vendre ou la **fleche circulaire** pour les tourner. Les routes non selectionnees gardent leur apparence normale. Touche le vide pour quitter.
 - **Curseur discret** : aucune main artificielle n'est affichée, sur ordinateur comme sur téléphone. La souris conserve sa flèche normale et le doigt sert directement à interagir.
 - **Maintien sur le vide** : deplace la camera en glissant le doigt ou la souris.
 - **Deplacement en fantome** : maintiens le doigt/souris sur un batiment pour le transformer en **fantome**. Glisse pour le deplacer, puis utilise la **troisième icône à quatre flèches** pour le poser définitivement. **Sur Android**, le doigt qui touche le fantome le deplace sans bouger la camera ; un doigt sur une zone autour deplace la carte sans modifier le fantome. Le **X rouge** annule le deplacement et restaure la position initiale sans vendre le batiment, la **fleche circulaire** le tourne. La suppression d'un batiment est disponible uniquement dans le **mode Vendre**. **Les routes, trottoirs et decorations ne se transforment pas en fantome** : les maintenir deplace la camera.
-- **Pose prioritaire** : en mode construction, toucher une case place l'objet sans ouvrir la fiche du bâtiment voisin.
+- **Placement harmonisé** : pour tout objet non routier, les trois icônes du déplacement sont affichées en bas à gauche dans le même ordre : **croix rouge** pour annuler sans construire, **flèche** pour tourner le fantôme, **quatre flèches directionnelles** pour valider et construire. Un toucher ou un relâchement du doigt ne valide jamais seul la construction.
 - **Rotation** : bouton **Rotation** ou touche **R**, par pas de **90°** jusqu'à **360°**. La fiche d'un bâtiment déjà placé propose aussi **Tourner 90°**.
 - **Aperçu transparent** : le fantôme de construction apparaît dès la sélection. Sur téléphone, le toucher du fantôme le déplace sur la grille ; le toucher d'une autre zone déplace la camera sans le déplacer. Une case valide est bleue, une case invalide est rouge.
-- **Pose continue** : apres chaque placement, le jeu **reste en mode pose** avec le fantome de l'objet. Tu peux poser plusieurs objets de suite. En bas a gauche : le **X rouge** annule le mode pose, et a sa **droite** la **fleche circulaire** change la rotation.
+- **Pose des voiries** : les routes conservent leur tracé par glisser-déposer et leur validation au relâchement. Après une construction non routière validée, le jeu revient au mode Explorer.
 - **Notifications** : les messages, objectifs et rappels de revenus apparaissent en pile **à droite de l'écran**, avec une police Rubik discrète et un fondu progressif.
 - **Route** : gratuite, **2x2 cases**, avec trottoirs et lignes blanches, sans passage piéton. Le **X rouge** arrête le mode pose ; le **bouton flèche circulaire** change sa rotation. Les routes voisines forment automatiquement des lignes droites, des **virages a 90°** et des carrefours.
 - **Chemin** : gratuit, **2x2 cases**, style **terre** (marron). Meme systeme de connexion automatique que les routes (lignes, virages, carrefours). Les chemins et routes se connectent entre eux.
@@ -159,8 +147,7 @@ Les anciens types de bâtiments conservés dans les sauvegardes restent lisibles
 |---|---|
 | Services | Route, Parc |
 | Voirie | Route, Chemin, Trottoir, Trottoir pavé fin, **Voirie pavée** — surfaces continues et connexions automatiques |
-| Services publics | **Pompiers** : Caserne 5×5, Centre de secours 7×7 ; **Police** : Commissariat 5×5, Hôtel de police 7×7 ; **Santé** : Clinique 5×5, Hôpital 7×7 ; **Éducation** : École primaire 5×5, Collège 7×7, Lycée 7×7 |
-| Services urbains | **Électricité** : éolienne 1×1, centrale 5×5, solaire 7×7, nucléaire 10×12 ; **Eau** : château 1×1, réservoir 4×6 ; **Gaz** : station 4×4, terminal 6×8 |
+| Services publics | **Électricité** : éolienne 1×1, centrale 5×5, solaire 7×7, nucléaire 10×12 ; **Eau** : château 1×1, réservoir 4×6 ; **Gaz** : station 4×4, terminal 6×8 ; **Pompiers** : Caserne 5×5, Centre de secours 7×7 ; **Police** : Commissariat 5×5, Hôtel de police 7×7 ; **Santé** : Clinique 5×5, Hôpital 7×7 ; **Éducation** : École primaire 5×5, Collège 7×7, Lycée 7×7 |
 | Habitations | Petite maison classique + Maison familiale, contemporaine, de campagne, bourgeoise et méditerranéenne —emprise **4 × 4 cases** pour les cinq nouvelles architectures |
 | Commerce de proximité | Épicerie, Boucherie, Poissonnerie, Fleuriste, Primeur, Café, Restaurant —maximum 5 de chaque catégorie |
 | Commercial | Centre commercial (grand batiment, 4 cases) —cycles moyens |
@@ -172,7 +159,7 @@ Chaque commerce de proximité a son **design 3D unique** selon sa spécialité.
 
 ## Services publics
 
-La catégorie **Services publics** contient neuf architectures indépendantes, avec leur aperçu, leur nom et leur emprise dans le menu. Chaque modèle respecte sa zone de construction et conserve sa façade vers l'avant :
+La catégorie **Services publics** réunit ces neuf architectures indépendantes et les huit infrastructures d’électricité, d’eau et de gaz, avec leur aperçu, leur nom et leur emprise dans le menu. Chaque modèle respecte sa zone de construction et conserve sa façade vers l'avant :
 
 | Sous-catégorie | Bâtiment | Emprise | Architecture |
 |---|---|---:|---|
@@ -221,9 +208,9 @@ Cinq architectures originales sont disponibles en plus de la Petite maison class
 
 ## Construction et gestion
 
-- Choisis une **catégorie**, puis un **batiment**, puis touche une case d'**herbe libre**.
+- Choisis une **catégorie** et un **bâtiment**, appuie sur **PLACER**, positionne le fantôme sur une case d’**herbe libre**, puis valide avec les **quatre flèches directionnelles**. Les voiries conservent leur tracé par glisser-déposer.
 - Tu commences avec **500** d'argent.
-- Les habitants **arrivent** si le bonheur est d'au moins 50 ; s'il passe sous 40, des habitants **partent**.
+- Les habitants **arrivent progressivement** si le bonheur est d'au moins 80 %, restent **stables** entre 60 et 79 %, et **partent progressivement** sous 60 % selon le temps interne du jeu.
 - **Taille des objets** : les **routes**, **chemins** et la **voirie pavée** occupent **2x2 cases**, les **trottoirs** **1x1**, les **decorations** (arbres, rochers, fontaines) **2x2**, les **parcs** **3x3**, les **commerces** reservent **3x3 cases** avec un batiment **2x3** et une terrasse pavee **1x3** a l'avant, les **cinq nouvelles maisons** **4x4**, la **mairie 8x7**, les **services publics** **5x5 ou 7x7**, les **infrastructures urbaines** selon leurs emprises **1x1 à 10x12**, et les autres **batiments** **4x4** (le centre commercial aussi **4x4**).
 - **Limite des commerces** : au maximum **5 commerces par categorie**, independamment des autres. Le compteur est affiche dans le menu et verifie une nouvelle fois lors de la pose ; vendre un commerce libere une place.
 - **Pas d'empilement** : tu ne peux pas poser un objet sur une case deja occupee. Le fantome devient **rouge** quand la position est invalide.
