@@ -300,6 +300,8 @@ var road_edit_cells: Dictionary = {}
 var road_edit_selected: Dictionary = {}
 var traffic_agents: Array = []
 var traffic_timer := 0.0
+var traffic_material_cache: Dictionary = {}
+var traffic_mesh_cache: Dictionary = {}
 
 
 func _ready() -> void:
@@ -3633,42 +3635,55 @@ func _road_shape_for_cell(cell: Vector2i, planned: Dictionary = {}) -> String:
 	var count := neighbors.size()
 	var horizontal: bool = neighbors.get("E", false) or neighbors.get("W", false)
 	var vertical: bool = neighbors.get("N", false) or neighbors.get("S", false)
-	if count >= 3 or (horizontal and vertical and count > 2):
+	if count >= 4:
 		return "intersection"
+	if count == 3:
+		return "tee"
 	if count == 2 and horizontal and vertical:
 		return "curve"
 	return "straight"
 
 
+func _rotate_road_direction(direction: String, steps: int) -> String:
+	var order := ["N", "W", "S", "E"]
+	var index := order.find(direction)
+	if index < 0:
+		return direction
+	return order[(index + steps) % 4]
+
+
 func _route_ports(shape: String, rotation: int) -> Array:
 	var normalized := ((rotation % 360) + 360) % 360
+	if shape == "straight":
+		if normalized % 180 == 0:
+			return ["N", "S"]
+		return ["E", "W"]
+	var steps := int(normalized / 90.0) % 4
+	var base: Array = []
 	match shape:
 		"straight":
-			if normalized % 180 == 0:
-				return ["N", "S"]
-			return ["E", "W"]
+			base = ["N", "S"]
 		"curve":
-			match normalized:
-				0:
-					return ["N", "W"]
-				90:
-					return ["W", "S"]
-				180:
-					return ["S", "E"]
-				_:
-					return ["E", "N"]
+			base = ["N", "W"]
+		"tee":
+			base = ["N", "E", "W"]
+		"intersection":
+			base = ["N", "E", "S", "W"]
 		_:
-			return ["N", "E", "S", "W"]
-	return []
+			return []
+	var result: Array = []
+	for direction in base:
+		result.append(_rotate_road_direction(direction, steps))
+	return result
 
 
 func _road_rotation_for_shape(cell: Vector2i, shape: String, current: int, planned: Dictionary = {}) -> int:
 	if shape == "intersection":
 		return current
 	var neighbors := _road_neighbors(cell, planned)
-	if shape == "curve":
+	if shape == "curve" or shape == "tee":
 		for candidate in [0, 90, 180, 270]:
-			var ports := _route_ports("curve", candidate)
+			var ports := _route_ports(shape, candidate)
 			var matches := ports.size() == neighbors.size()
 			for direction in neighbors:
 				if not ports.has(direction):
@@ -3710,6 +3725,7 @@ func _refresh_road_network() -> void:
 		new_node.rotation.y = deg_to_rad(rotation)
 		new_node.scale = old_node.scale
 		new_node.set_meta("road_shape", shape)
+		new_node.set_meta("route_rotation", rotation)
 		if old_node.get_parent() == self:
 			remove_child(old_node)
 		old_node.queue_free()
@@ -3766,6 +3782,124 @@ func _traffic_count(is_car: bool) -> int:
 	return count
 
 
+func _road_connection_primaries(cell: Vector2i, traffic_only: bool = true) -> Array:
+	var result: Array = []
+	if not buildings.has(cell):
+		return result
+	var b: Dictionary = buildings[cell]
+	if traffic_only and not _is_traffic_road_type(b["type"]):
+		return result
+	if not traffic_only and not _is_road_type(b["type"]):
+		return result
+	var def: Dictionary = DEFS[b["type"]]
+	var footprint := _building_cells(cell, def, int(b.get("rotation", 0)))
+	var directions := {"N": Vector2i(0, -1), "E": Vector2i(1, 0), "S": Vector2i(0, 1), "W": Vector2i(-1, 0)}
+	for direction in directions:
+		var offset: Vector2i = directions[direction]
+		var found := {}
+		for fc in footprint:
+			var neighbor: Vector2i = fc + offset
+			if footprint.has(neighbor):
+				continue
+			var primary = cell_to_primary.get(neighbor, null)
+			if primary == null or primary == cell or not buildings.has(primary):
+				continue
+			var neighbor_building: Dictionary = buildings[primary]
+			if traffic_only and not _is_traffic_road_type(neighbor_building["type"]):
+				continue
+			if not traffic_only and not _is_road_type(neighbor_building["type"]):
+				continue
+			found[primary] = true
+		for primary in found:
+			result.append({"direction": direction, "cell": primary})
+	return result
+
+
+func _opposite_road_direction(direction: String) -> String:
+	match direction:
+		"N":
+			return "S"
+		"S":
+			return "N"
+		"E":
+			return "W"
+		"W":
+			return "E"
+	return ""
+
+
+func _connection_direction_between(from_cell: Vector2i, to_cell: Vector2i) -> String:
+	for connection in _road_connection_primaries(from_cell, true):
+		if connection["cell"] == to_cell:
+			return str(connection["direction"])
+	return _direction_between(from_cell, to_cell)
+
+
+func _traffic_road_center(cell: Vector2i) -> Vector3:
+	if not buildings.has(cell):
+		return build_cell_center(cell)
+	var b: Dictionary = buildings[cell]
+	var center := _building_center(cell, DEFS[b["type"]], int(b.get("rotation", 0)))
+	var height := 1.0
+	if island != null:
+		height = island.terrain_height_at(center.x, center.z)
+	return Vector3(center.x, height + 0.08, center.z)
+
+
+func _traffic_segment_length(from_cell: Vector2i, to_cell: Vector2i) -> float:
+	var delta := _traffic_road_center(to_cell) - _traffic_road_center(from_cell)
+	delta.y = 0.0
+	return maxf(0.1, delta.length())
+
+
+func _traffic_segment_position(from_cell: Vector2i, to_cell: Vector2i, t: float) -> Vector3:
+	var p0 := _traffic_road_center(from_cell)
+	var p1 := _traffic_road_center(to_cell)
+	var direction := p1 - p0
+	direction.y = 0.0
+	if direction.length() > 0.001:
+		direction = direction.normalized()
+		var right := Vector3(-direction.z, 0, direction.x).normalized()
+		return p0.lerp(p1, clampf(t, 0.0, 1.0)) + right * 1.0
+	return p0.lerp(p1, clampf(t, 0.0, 1.0))
+
+
+func _traffic_position(from_cell: Vector2i, to_cell: Vector2i, t: float) -> Vector3:
+	return _traffic_segment_position(from_cell, to_cell, t)
+
+
+func _agent_traffic_position(agent: Dictionary) -> Vector3:
+	var progress := clampf(float(agent["progress"]), 0.0, 1.0)
+	var current: Vector3
+	if agent.has("previous_from") and _road_shape_for_cell(agent["from"]) == "curve":
+		var start := _traffic_road_center(agent["from"])
+		var end := _traffic_road_center(agent["to"])
+		var incoming := start - _traffic_road_center(agent["previous_from"])
+		incoming.y = 0.0
+		if incoming.length() > 0.001:
+			incoming = incoming.normalized()
+			var control := start + incoming * start.distance_to(end) * 0.45
+			var inverse := 1.0 - progress
+			var point := start * inverse * inverse + control * (2.0 * inverse * progress) + end * progress * progress
+			var tangent := (control - start) * (2.0 * inverse) + (end - control) * (2.0 * progress)
+			tangent.y = 0.0
+			if tangent.length() > 0.001:
+				tangent = tangent.normalized()
+				var right := Vector3(-tangent.z, 0, tangent.x).normalized()
+				point += right * 1.0
+			current = point
+		else:
+			current = _traffic_segment_position(agent["from"], agent["to"], progress)
+	else:
+		current = _traffic_segment_position(agent["from"], agent["to"], progress)
+	if agent.has("previous_from") and progress < 0.18:
+		var previous := _traffic_segment_position(agent["previous_from"], agent["previous_to"], 1.0)
+		var blend := clampf(progress / 0.18, 0.0, 1.0)
+		blend = blend * blend * (3.0 - 2.0 * blend)
+		return previous.lerp(current, blend)
+	return current
+
+
 func _spawn_traffic_agent() -> void:
 	if _traffic_count(false) < _pedestrian_target():
 		_spawn_pedestrian()
@@ -3774,129 +3908,557 @@ func _spawn_traffic_agent() -> void:
 
 
 func _spawn_car() -> void:
-	var road_cells: Array = []
+	var candidates: Array = []
 	for cell in buildings:
-		if _is_traffic_road_type(buildings[cell]["type"]):
-			road_cells.append(cell)
-	if road_cells.is_empty():
+		if _is_traffic_road_type(buildings[cell]["type"]) and not _road_connection_primaries(cell, true).is_empty():
+			candidates.append(cell)
+	if candidates.is_empty():
 		return
-	var start_cell: Vector2i = road_cells[rng.randi_range(0, road_cells.size() - 1)]
-	var neighbors := _road_neighbors(start_cell, {}, true)
-	if neighbors.is_empty():
-		return
-	var dirs := neighbors.keys()
-	var dir: String = dirs[rng.randi_range(0, dirs.size() - 1)]
-	var offset := Vector2i.ZERO
-	match dir:
-		"N": offset = Vector2i(0, -1)
-		"E": offset = Vector2i(1, 0)
-		"S": offset = Vector2i(0, 1)
-		"W": offset = Vector2i(-1, 0)
-	var next_cell := start_cell + offset
+	var start_cell: Vector2i = candidates[rng.randi_range(0, candidates.size() - 1)]
+	var connections := _road_connection_primaries(start_cell, true)
+	var connection: Dictionary = connections[rng.randi_range(0, connections.size() - 1)]
+	var cruise := rng.randf_range(1.8, 3.2)
+	var variant := rng.randi_range(0, 3)
 	var agent := {
 		"from": start_cell,
-		"to": next_cell,
+		"to": connection["cell"],
 		"progress": 0.0,
-		"speed": rng.randf_range(1.5, 2.5),
+		"speed": cruise * 0.45,
+		"cruise_speed": cruise,
 		"is_car": true,
 		"free_roam": false,
-		"node": null
+		"node": null,
+		"variant": variant,
+		"stop_timer": 0.0,
+		"anim_time": 0.0,
+		"remove": false
 	}
-	var node := _make_traffic_node(true)
-	node.position = _traffic_position(start_cell, next_cell, 0.0)
-	add_child(node)
+	var node := _make_traffic_node(true, variant)
 	agent["node"] = node
+	node.position = _agent_traffic_position(agent)
+	add_child(node)
 	traffic_agents.append(agent)
 
 
+func _pedestrian_cell_blocked(cell: Vector2i, allow_crossing: bool = false) -> bool:
+	if not cell_to_primary.has(cell):
+		return false
+	var primary = cell_to_primary[cell]
+	if primary == null or not buildings.has(primary):
+		return false
+	var b: Dictionary = buildings[primary]
+	if _is_traffic_road_type(b["type"]):
+		if allow_crossing:
+			var shape := _road_shape_for_cell(primary)
+			return shape != "tee" and shape != "intersection"
+		return true
+	if _is_road_type(b["type"]):
+		return false
+	return true
+
+
+func _pedestrian_position_blocked(pos: Vector3, allow_crossing: bool = false) -> bool:
+	if island == null:
+		return false
+	var half := MAP_CELLS * BUILD_CELL / 2.0 - 2.0
+	if absf(pos.x) > half or absf(pos.z) > half or island.terrain_height_at(pos.x, pos.z) < 1.0:
+		return true
+	return _pedestrian_cell_blocked(world_to_build_cell(pos), allow_crossing)
+
+
 func _spawn_pedestrian() -> void:
-	if population <= 0 or _traffic_count(false) >= _pedestrian_target():
+	if island == null or population <= 0 or _traffic_count(false) >= _pedestrian_target():
 		return
 	var half := MAP_CELLS * BUILD_CELL / 2.0 - 10.0
-	for attempt in range(10):
+	for attempt in range(20):
 		var x := rng.randf_range(-half, half)
 		var z := rng.randf_range(-half, half)
 		var h: float = island.terrain_height_at(x, z)
-		if h >= 1.0:
-			var angle := rng.randf_range(0.0, TAU)
-			var agent := {
-				"pos": Vector3(x, h + 0.05, z),
-				"dir": Vector3(cos(angle), 0, sin(angle)),
-				"speed": rng.randf_range(0.4, 0.8),
-				"is_car": false,
-				"free_roam": true,
-				"node": null
-			}
-			var node := _make_traffic_node(false)
-			node.position = agent["pos"]
-			add_child(node)
-			agent["node"] = node
-			traffic_agents.append(agent)
-			return
+		var pos := Vector3(x, h + 0.05, z)
+		if h < 1.0 or _pedestrian_position_blocked(pos):
+			continue
+		var angle := rng.randf_range(0.0, TAU)
+		var cruise := rng.randf_range(0.45, 0.85)
+		var variant := rng.randi_range(0, 5)
+		var agent := {
+			"pos": pos,
+			"dir": Vector3(cos(angle), 0, sin(angle)),
+			"speed": cruise,
+			"cruise_speed": cruise,
+			"is_car": false,
+			"free_roam": true,
+			"node": null,
+			"variant": variant,
+			"state": "walk",
+			"wait_timer": 0.0,
+			"fall_timer": 0.0,
+			"safe_timer": 0.0,
+			"anim_time": 0.0,
+			"remove": false,
+			"destination": pos,
+			"has_destination": false
+		}
+		_choose_pedestrian_destination(agent)
+		var node := _make_traffic_node(false, variant)
+		agent["node"] = node
+		node.position = pos
+		add_child(node)
+		traffic_agents.append(agent)
+		return
 
 
-func _make_traffic_node(is_car: bool) -> Node3D:
-	var root := Node3D.new()
-	if is_car:
-		var body := MeshInstance3D.new()
+func _traffic_material(color: Color) -> StandardMaterial3D:
+	var key := color.to_html()
+	if not traffic_material_cache.has(key):
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = color
+		mat.roughness = 0.72
+		traffic_material_cache[key] = mat
+	return traffic_material_cache[key]
+
+
+func _traffic_box(parent: Node3D, size: Vector3, pos: Vector3, color: Color) -> MeshInstance3D:
+	var key := str(size)
+	if not traffic_mesh_cache.has(key):
 		var mesh := BoxMesh.new()
-		mesh.size = Vector3(0.8, 0.4, 1.4)
-		body.mesh = mesh
-		body.position = Vector3(0, 0.3, 0)
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color(rng.randf_range(0.2, 0.9), rng.randf_range(0.2, 0.9), rng.randf_range(0.2, 0.9))
-		body.material_override = mat
-		root.add_child(body)
-		var cabin := MeshInstance3D.new()
-		var cabin_mesh := BoxMesh.new()
-		cabin_mesh.size = Vector3(0.6, 0.3, 0.7)
-		cabin.mesh = cabin_mesh
-		cabin.position = Vector3(0, 0.6, -0.1)
-		cabin.material_override = _material(Color(0.3, 0.4, 0.6))
-		root.add_child(cabin)
+		mesh.size = size
+		traffic_mesh_cache[key] = mesh
+	var body := MeshInstance3D.new()
+	body.mesh = traffic_mesh_cache[key]
+	body.position = pos
+	body.material_override = _traffic_material(color)
+	parent.add_child(body)
+	return body
+
+
+func _traffic_cylinder(parent: Node3D, radius: float, height: float, pos: Vector3, color: Color) -> MeshInstance3D:
+	var wheel := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.bottom_radius = radius
+	mesh.top_radius = radius
+	mesh.height = height
+	mesh.radial_segments = 10
+	wheel.mesh = mesh
+	wheel.position = pos
+	wheel.rotation_degrees = Vector3(0, 0, 90)
+	wheel.material_override = _traffic_material(color)
+	parent.add_child(wheel)
+	return wheel
+
+
+func _make_traffic_node(is_car: bool, variant: int = -1) -> Node3D:
+	var root := Node3D.new()
+	if variant < 0:
+		variant = rng.randi_range(0, 3 if is_car else 5)
+	root.set_meta("traffic_kind", "car" if is_car else "pedestrian")
+	root.set_meta("variant", variant)
+	if is_car:
+		var colors := [Color(0.75, 0.16, 0.12), Color(0.16, 0.35, 0.72), Color(0.90, 0.72, 0.16), Color(0.20, 0.55, 0.35)]
+		var body_color: Color = colors[variant % colors.size()]
+		var length := 1.20 + 0.10 * float(variant % 2)
+		_traffic_box(root, Vector3(0.72, 0.32, length), Vector3(0, 0.30, 0), body_color)
+		_traffic_box(root, Vector3(0.58, 0.28, 0.62), Vector3(0, 0.58, -0.10), body_color.darkened(0.12))
+		_traffic_box(root, Vector3(0.48, 0.18, 0.03), Vector3(0, 0.60, 0.22), Color(0.25, 0.45, 0.62))
+		var wheels: Array = []
+		for x in [-0.40, 0.40]:
+			for z in [-0.40, 0.40]:
+				wheels.append(_traffic_cylinder(root, 0.13, 0.10, Vector3(x, 0.18, z), Color(0.08, 0.08, 0.09)))
+		root.set_meta("wheels", wheels)
+		_traffic_box(root, Vector3(0.14, 0.10, 0.04), Vector3(-0.23, 0.34, length * 0.5 + 0.02), Color(1.0, 0.92, 0.58))
+		_traffic_box(root, Vector3(0.14, 0.10, 0.04), Vector3(0.23, 0.34, length * 0.5 + 0.02), Color(1.0, 0.92, 0.58))
 	else:
+		var clothes := [Color(0.20, 0.40, 0.65), Color(0.75, 0.25, 0.20), Color(0.20, 0.55, 0.35), Color(0.65, 0.45, 0.20), Color(0.45, 0.25, 0.60), Color(0.15, 0.50, 0.55)]
+		var skin := Color(0.95, 0.75, 0.55)
+		var hair_colors := [Color(0.12, 0.08, 0.05), Color(0.35, 0.20, 0.08), Color(0.75, 0.60, 0.30), Color(0.08, 0.08, 0.08)]
+		var cloth: Color = clothes[variant % clothes.size()]
+		var morphology := 0.90 + 0.06 * float(variant % 3)
+		var left_leg := _traffic_box(root, Vector3(0.10, 0.28, 0.12), Vector3(-0.09, 0.14, 0), Color(0.16, 0.18, 0.24))
+		var right_leg := _traffic_box(root, Vector3(0.10, 0.28, 0.12), Vector3(0.09, 0.14, 0), Color(0.16, 0.18, 0.24))
 		var body := MeshInstance3D.new()
-		var mesh := CapsuleMesh.new()
-		mesh.radius = 0.15
-		mesh.height = 0.6
-		body.mesh = mesh
-		body.position = Vector3(0, 0.35, 0)
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color(rng.randf_range(0.3, 0.9), rng.randf_range(0.3, 0.9), rng.randf_range(0.3, 0.9))
-		body.material_override = mat
+		var capsule := CapsuleMesh.new()
+		capsule.radius = 0.16 * morphology
+		capsule.height = 0.46 * morphology
+		body.mesh = capsule
+		body.position = Vector3(0, 0.48, 0)
+		body.material_override = _traffic_material(cloth)
 		root.add_child(body)
+		var left_arm := _traffic_box(root, Vector3(0.08, 0.30, 0.10), Vector3(-0.22 * morphology, 0.48, 0), cloth.darkened(0.10))
+		var right_arm := _traffic_box(root, Vector3(0.08, 0.30, 0.10), Vector3(0.22 * morphology, 0.48, 0), cloth.darkened(0.10))
 		var head := MeshInstance3D.new()
 		var head_mesh := SphereMesh.new()
 		head_mesh.radius = 0.12
 		head_mesh.height = 0.24
 		head.mesh = head_mesh
-		head.position = Vector3(0, 0.75, 0)
-		head.material_override = _material(Color(0.95, 0.75, 0.55))
+		head.position = Vector3(0, 0.82, 0)
+		head.material_override = _traffic_material(skin)
 		root.add_child(head)
+		_traffic_box(root, Vector3(0.22, 0.07, 0.20), Vector3(0, 0.93, -0.01), hair_colors[variant % hair_colors.size()])
+		if variant % 2 == 0:
+			_traffic_box(root, Vector3(0.25, 0.05, 0.25), Vector3(0, 0.98, 0), cloth.lightened(0.15))
+		root.set_meta("left_leg", left_leg)
+		root.set_meta("right_leg", right_leg)
+		root.set_meta("left_arm", left_arm)
+		root.set_meta("right_arm", right_arm)
 	return root
 
 
-func _traffic_position(from_cell: Vector2i, to_cell: Vector2i, t: float) -> Vector3:
-	var p0 := build_cell_center(from_cell)
-	var p1 := build_cell_center(to_cell)
-	var pos := p0.lerp(p1, t)
-	return Vector3(pos.x, 0.05, pos.z)
+func _remove_traffic_agent_at(index: int) -> void:
+	if index < 0 or index >= traffic_agents.size():
+		return
+	var agent: Dictionary = traffic_agents[index]
+	if agent.get("node", null) != null and is_instance_valid(agent["node"]):
+		agent["node"].queue_free()
+	traffic_agents.remove_at(index)
 
 
 func _reconcile_pedestrians() -> void:
 	var excess := _traffic_count(false) - _pedestrian_target()
-	if excess <= 0:
-		return
 	for i in range(traffic_agents.size() - 1, -1, -1):
 		if excess <= 0:
 			break
 		var agent: Dictionary = traffic_agents[i]
 		if not agent.get("free_roam", false):
 			continue
-		if agent["node"] != null and is_instance_valid(agent["node"]):
-			agent["node"].queue_free()
-		traffic_agents.remove_at(i)
+		_remove_traffic_agent_at(i)
 		excess -= 1
+
+
+func _reconcile_traffic_with_roads() -> void:
+	for i in range(traffic_agents.size() - 1, -1, -1):
+		var agent: Dictionary = traffic_agents[i]
+		if not bool(agent.get("is_car", false)):
+			continue
+		var valid := buildings.has(agent["from"]) and buildings.has(agent["to"])
+		if valid:
+			valid = _is_traffic_road_type(buildings[agent["from"]]["type"]) and _is_traffic_road_type(buildings[agent["to"]]["type"])
+		if not valid:
+			_remove_traffic_agent_at(i)
+
+
+func _clear_traffic_agents() -> void:
+	for agent in traffic_agents:
+		if agent.get("node", null) != null and is_instance_valid(agent["node"]):
+			agent["node"].queue_free()
+	traffic_agents.clear()
+	traffic_timer = 0.0
+
+
+func _traffic_cell_from_json(value: Variant) -> Variant:
+	if value is Array and value.size() >= 2:
+		return Vector2i(int(value[0]), int(value[1]))
+	return null
+
+
+func _traffic_vector_from_json(value: Variant) -> Variant:
+	if value is Array and value.size() >= 3:
+		return Vector3(float(value[0]), float(value[1]), float(value[2]))
+	return null
+
+
+func _traffic_to_dict() -> Array:
+	var result: Array = []
+	for agent in traffic_agents:
+		var item := {
+			"is_car": bool(agent.get("is_car", false)),
+			"variant": int(agent.get("variant", 0)),
+			"progress": float(agent.get("progress", 0.0)),
+			"speed": float(agent.get("speed", 0.0)),
+			"cruise_speed": float(agent.get("cruise_speed", 0.0)),
+			"state": str(agent.get("state", "walk")),
+			"stop_timer": float(agent.get("stop_timer", 0.0)),
+			"fall_timer": float(agent.get("fall_timer", 0.0)),
+			"safe_timer": float(agent.get("safe_timer", 0.0)),
+			"wait_timer": float(agent.get("wait_timer", 0.0)),
+			"anim_time": float(agent.get("anim_time", 0.0))
+		}
+		if bool(agent.get("is_car", false)):
+			item["from"] = [int(agent["from"].x), int(agent["from"].y)]
+			item["to"] = [int(agent["to"].x), int(agent["to"].y)]
+			if agent.has("previous_from"):
+				item["previous_from"] = [int(agent["previous_from"].x), int(agent["previous_from"].y)]
+				item["previous_to"] = [int(agent["previous_to"].x), int(agent["previous_to"].y)]
+		else:
+			item["pos"] = [float(agent["pos"].x), float(agent["pos"].y), float(agent["pos"].z)]
+			item["dir"] = [float(agent["dir"].x), float(agent["dir"].y), float(agent["dir"].z)]
+			var destination = agent.get("destination", agent["pos"])
+			if destination == null:
+				destination = agent["pos"]
+			item["destination"] = [float(destination.x), float(destination.y), float(destination.z)]
+			item["has_destination"] = bool(agent.get("has_destination", false))
+		result.append(item)
+	return result
+
+
+func _traffic_from_dict(data: Variant) -> void:
+	_clear_traffic_agents()
+	if not data is Array:
+		return
+	for item in data:
+		if not item is Dictionary:
+			continue
+		var is_car := bool(item.get("is_car", false))
+		var agent := {
+			"is_car": is_car,
+			"free_roam": not is_car,
+			"variant": int(item.get("variant", 0)),
+			"progress": float(item.get("progress", 0.0)),
+			"speed": float(item.get("speed", 1.0)),
+			"cruise_speed": float(item.get("cruise_speed", 1.0)),
+			"state": str(item.get("state", "walk")),
+			"stop_timer": float(item.get("stop_timer", 0.0)),
+			"fall_timer": float(item.get("fall_timer", 0.0)),
+			"safe_timer": float(item.get("safe_timer", 0.0)),
+			"wait_timer": float(item.get("wait_timer", 0.0)),
+			"anim_time": float(item.get("anim_time", 0.0)),
+			"remove": false,
+			"node": null
+		}
+		if is_car:
+			var from_cell = _traffic_cell_from_json(item.get("from", null))
+			var to_cell = _traffic_cell_from_json(item.get("to", null))
+			if from_cell == null or to_cell == null or not buildings.has(from_cell) or not buildings.has(to_cell):
+				continue
+			if not _is_traffic_road_type(buildings[from_cell]["type"]) or not _is_traffic_road_type(buildings[to_cell]["type"]):
+				continue
+			agent["from"] = from_cell
+			agent["to"] = to_cell
+			var previous_from = _traffic_cell_from_json(item.get("previous_from", null))
+			var previous_to = _traffic_cell_from_json(item.get("previous_to", null))
+			if previous_from != null and previous_to != null:
+				agent["previous_from"] = previous_from
+				agent["previous_to"] = previous_to
+		else:
+			var pos = _traffic_vector_from_json(item.get("pos", null))
+			var direction = _traffic_vector_from_json(item.get("dir", null))
+			if pos == null or direction == null:
+				continue
+			if island != null and island.terrain_height_at(pos.x, pos.z) < 1.0:
+				continue
+			agent["pos"] = pos
+			agent["dir"] = direction.normalized()
+			var destination = _traffic_vector_from_json(item.get("destination", null))
+			if destination != null:
+				agent["destination"] = destination
+			agent["has_destination"] = bool(item.get("has_destination", false)) and destination != null
+		var variant := int(agent["variant"])
+		variant = clampi(variant, 0, 3 if is_car else 5)
+		agent["variant"] = variant
+		var node := _make_traffic_node(is_car, variant)
+		agent["node"] = node
+		add_child(node)
+		if is_car:
+			node.position = _agent_traffic_position(agent)
+		else:
+			node.position = agent["pos"]
+		traffic_agents.append(agent)
+
+
+func _choose_pedestrian_destination(agent: Dictionary) -> void:
+	var candidates: Array = []
+	for cell in buildings:
+		var b: Dictionary = buildings[cell]
+		if _is_road_type(b["type"]):
+			continue
+		var category := str(DEFS[b["type"]].get("cat", ""))
+		if category in ["habitation", "proximite", "commercial", "services_publics", "service", "gouvernement"]:
+			candidates.append(cell)
+	for attempt in range(10):
+		if candidates.is_empty():
+			break
+		var cell: Vector2i = candidates[rng.randi_range(0, candidates.size() - 1)]
+		var b: Dictionary = buildings[cell]
+		var def: Dictionary = DEFS[b["type"]]
+		var center := _building_center(cell, def, int(b.get("rotation", 0)))
+		var angle := rng.randf_range(0.0, TAU)
+		var radius := _building_radius(def) + 0.6
+		var target := center + Vector3(cos(angle) * radius, 0, sin(angle) * radius)
+		target.y = island.terrain_height_at(target.x, target.z) + 0.05 if island != null else 0.05
+		if not _pedestrian_position_blocked(target):
+			agent["destination"] = target
+			agent["has_destination"] = true
+			return
+	var half := MAP_CELLS * BUILD_CELL / 2.0 - 10.0
+	for attempt in range(10):
+		var target := Vector3(rng.randf_range(-half, half), 0, rng.randf_range(-half, half))
+		if island != null:
+			target.y = island.terrain_height_at(target.x, target.z) + 0.05
+		if not _pedestrian_position_blocked(target):
+			agent["destination"] = target
+			agent["has_destination"] = true
+			return
+	agent["has_destination"] = false
+
+
+func _choose_pedestrian_direction(agent: Dictionary) -> void:
+	var pos: Vector3 = agent["pos"]
+	var cell := world_to_build_cell(pos)
+	if cell_to_primary.has(cell):
+		var primary = cell_to_primary[cell]
+		if primary != null and buildings.has(primary) and _is_traffic_road_type(buildings[primary]["type"]):
+			var away := pos - _traffic_road_center(primary)
+			away.y = 0.0
+			if away.length() > 0.05:
+				agent["dir"] = away.normalized()
+				return
+	var angle := rng.randf_range(0.0, TAU)
+	agent["dir"] = Vector3(cos(angle), 0, sin(angle))
+
+
+func _update_pedestrian(agent: Dictionary, delta: float) -> void:
+	if island == null:
+		return
+	if str(agent.get("state", "walk")) == "fallen":
+		agent["fall_timer"] = maxf(0.0, float(agent["fall_timer"]) - delta)
+		if float(agent["fall_timer"]) <= 0.0:
+			agent["state"] = "walk"
+			agent["safe_timer"] = 2.0
+		return
+	agent["safe_timer"] = maxf(0.0, float(agent.get("safe_timer", 0.0)) - delta)
+	if str(agent.get("state", "walk")) == "wait":
+		agent["wait_timer"] = maxf(0.0, float(agent["wait_timer"]) - delta)
+		if float(agent["wait_timer"]) <= 0.0:
+			agent["state"] = "walk"
+			_choose_pedestrian_direction(agent)
+		return
+	if not bool(agent.get("has_destination", false)):
+		_choose_pedestrian_destination(agent)
+	if bool(agent.get("has_destination", false)):
+		var to_destination: Vector3 = agent["destination"] - agent["pos"]
+		to_destination.y = 0.0
+		if to_destination.length() < 0.45:
+			agent["has_destination"] = false
+			agent["state"] = "wait"
+			agent["wait_timer"] = rng.randf_range(0.4, 1.2)
+			return
+		agent["dir"] = to_destination.normalized()
+	var direction: Vector3 = agent["dir"]
+	var next_pos: Vector3 = agent["pos"] + direction * float(agent["speed"]) * delta
+	var cell := world_to_build_cell(next_pos)
+	var allow_crossing := false
+	if cell_to_primary.has(cell):
+		var primary = cell_to_primary[cell]
+		if primary != null and buildings.has(primary) and _is_traffic_road_type(buildings[primary]["type"]):
+			var shape := _road_shape_for_cell(primary)
+			allow_crossing = shape == "tee" or shape == "intersection"
+	if _pedestrian_position_blocked(next_pos, allow_crossing):
+		agent["has_destination"] = false
+		_choose_pedestrian_direction(agent)
+		agent["state"] = "wait"
+		agent["wait_timer"] = 0.4
+		return
+	var height: float = island.terrain_height_at(next_pos.x, next_pos.z)
+	agent["pos"] = Vector3(next_pos.x, height + 0.05, next_pos.z)
+	agent["anim_time"] = float(agent.get("anim_time", 0.0)) + delta * float(agent["speed"]) * 7.0
+	if rng.randf() < delta * 0.035:
+		agent["state"] = "wait"
+		agent["wait_timer"] = rng.randf_range(0.5, 1.5)
+
+
+func _traffic_hazard_near(agent: Dictionary) -> bool:
+	var car_pos := _agent_traffic_position(agent)
+	for other in traffic_agents:
+		if bool(other.get("is_car", false)) or str(other.get("state", "walk")) != "fallen":
+			continue
+		if car_pos.distance_to(other["pos"]) < 1.20:
+			return true
+	return false
+
+
+func _car_blocked_ahead(agent: Dictionary) -> bool:
+	for other in traffic_agents:
+		if other == agent or not bool(other.get("is_car", false)):
+			continue
+		if other["from"] != agent["from"] or other["to"] != agent["to"]:
+			continue
+		var gap := float(other["progress"]) - float(agent["progress"])
+		if gap > 0.0 and gap < 0.24:
+			return true
+	return false
+
+
+func _check_car_collisions(agent: Dictionary) -> void:
+	var car_pos := _agent_traffic_position(agent)
+	for pedestrian in traffic_agents:
+		if bool(pedestrian.get("is_car", false)) or str(pedestrian.get("state", "walk")) != "walk":
+			continue
+		if float(pedestrian.get("safe_timer", 0.0)) > 0.0:
+			continue
+		if car_pos.distance_to(pedestrian["pos"]) < 0.75:
+			pedestrian["state"] = "fallen"
+			pedestrian["fall_timer"] = 3.0
+			pedestrian["safe_timer"] = 0.0
+			agent["stop_timer"] = 1.5
+			agent["speed"] = 0.0
+			return
+
+
+func _update_car(agent: Dictionary, delta: float) -> void:
+	if not buildings.has(agent["from"]) or not buildings.has(agent["to"]):
+		agent["remove"] = true
+		return
+	if not _is_traffic_road_type(buildings[agent["from"]]["type"]) or not _is_traffic_road_type(buildings[agent["to"]]["type"]):
+		agent["remove"] = true
+		return
+	var target := float(agent["cruise_speed"])
+	if float(agent.get("stop_timer", 0.0)) > 0.0:
+		agent["stop_timer"] = maxf(0.0, float(agent["stop_timer"]) - delta)
+		target = 0.0
+	if _traffic_hazard_near(agent) or _car_blocked_ahead(agent):
+		target = 0.0
+	if _road_shape_for_cell(agent["from"]) == "curve":
+		target *= 0.65
+	agent["speed"] = move_toward(float(agent["speed"]), target, delta * 2.5)
+	if float(agent["speed"]) <= 0.02:
+		return
+	agent["progress"] = float(agent["progress"]) + delta * float(agent["speed"]) / _traffic_segment_length(agent["from"], agent["to"])
+	agent["anim_time"] = float(agent.get("anim_time", 0.0)) + delta * float(agent["speed"])
+	if float(agent["progress"]) < 1.0:
+		return
+	var current: Vector2i = agent["to"]
+	var incoming := _connection_direction_between(agent["from"], current)
+	var blocked_direction := _opposite_road_direction(incoming)
+	var candidates: Array = []
+	for connection in _road_connection_primaries(current, true):
+		if str(connection["direction"]) != blocked_direction:
+			candidates.append(connection)
+	if candidates.is_empty():
+		agent["remove"] = true
+		return
+	var next: Dictionary = candidates[rng.randi_range(0, candidates.size() - 1)]
+	agent["previous_from"] = agent["from"]
+	agent["previous_to"] = agent["to"]
+	agent["from"] = current
+	agent["to"] = next["cell"]
+	agent["progress"] = 0.0
+	agent["speed"] = minf(float(agent["speed"]), float(agent["cruise_speed"]) * 0.60)
+
+
+func _animate_traffic_node(agent: Dictionary, delta: float) -> void:
+	var node: Node3D = agent.get("node", null)
+	if node == null or not is_instance_valid(node):
+		return
+	if bool(agent.get("is_car", false)):
+		var wheels: Array = node.get_meta("wheels", [])
+		for wheel in wheels:
+			if is_instance_valid(wheel):
+				wheel.rotation.x += delta * float(agent["speed"]) * 4.0
+		return
+	if str(agent.get("state", "walk")) == "fallen":
+		node.rotation.x = deg_to_rad(82.0)
+		node.rotation.z = deg_to_rad(12.0)
+		return
+	node.rotation.x = 0.0
+	node.rotation.z = 0.0
+	var moving := str(agent.get("state", "walk")) == "walk" and float(agent["speed"]) > 0.05
+	var swing := sin(float(agent.get("anim_time", 0.0))) * 0.42 if moving else 0.0
+	for part_name in ["left_leg", "right_leg", "left_arm", "right_arm"]:
+		if not node.has_meta(part_name):
+			continue
+		var part: Node3D = node.get_meta(part_name)
+		if not is_instance_valid(part):
+			continue
+		var direction := 1.0 if part_name in ["left_leg", "right_arm"] else -1.0
+		part.rotation.x = swing * direction
 
 
 func _update_traffic(delta: float) -> void:
@@ -3905,63 +4467,28 @@ func _update_traffic(delta: float) -> void:
 	if traffic_timer >= 5.0:
 		traffic_timer = 0.0
 		_spawn_traffic_agent()
-	var to_remove: Array = []
-	for i in range(traffic_agents.size()):
+	for i in range(traffic_agents.size() - 1, -1, -1):
 		var agent: Dictionary = traffic_agents[i]
-		if agent.get("free_roam", false):
+		if bool(agent.get("free_roam", false)):
 			_update_pedestrian(agent, delta)
 		else:
-			_update_car(agent, delta, i, to_remove)
-		var node: Node3D = agent["node"]
+			_update_car(agent, delta)
+		var node: Node3D = agent.get("node", null)
 		if node != null and is_instance_valid(node):
-			if agent.get("free_roam", false):
+			if bool(agent.get("free_roam", false)):
 				node.position = agent["pos"]
 				node.rotation.y = atan2(agent["dir"].x, agent["dir"].z)
 			else:
-				node.position = _traffic_position(agent["from"], agent["to"], agent["progress"])
-				var dir_vec := build_cell_center(agent["to"]) - build_cell_center(agent["from"])
-				if dir_vec.length() > 0.01:
-					node.rotation.y = atan2(dir_vec.x, dir_vec.z)
-	for i in range(to_remove.size() - 1, -1, -1):
-		var idx: int = to_remove[i]
-		var agent: Dictionary = traffic_agents[idx]
-		if agent["node"] != null:
-			agent["node"].queue_free()
-		traffic_agents.remove_at(idx)
-
-
-func _update_car(agent: Dictionary, delta: float, index: int, to_remove: Array) -> void:
-	agent["progress"] += delta * agent["speed"]
-	if agent["progress"] >= 1.0:
-		var next_from: Vector2i = agent["to"]
-		var neighbors := _road_neighbors(next_from, {}, true)
-		neighbors.erase(_direction_between(next_from, agent["from"]))
-		if neighbors.is_empty():
-			to_remove.append(index)
-			return
-		var dirs := neighbors.keys()
-		var dir: String = dirs[rng.randi_range(0, dirs.size() - 1)]
-		var offset := Vector2i.ZERO
-		match dir:
-			"N": offset = Vector2i(0, -1)
-			"E": offset = Vector2i(1, 0)
-			"S": offset = Vector2i(0, 1)
-			"W": offset = Vector2i(-1, 0)
-		agent["from"] = next_from
-		agent["to"] = next_from + offset
-		agent["progress"] = 0.0
-
-
-func _update_pedestrian(agent: Dictionary, delta: float) -> void:
-	var new_pos: Vector3 = agent["pos"] + agent["dir"] * agent["speed"] * delta
-	var h: float = island.terrain_height_at(new_pos.x, new_pos.z)
-	var half := MAP_CELLS * BUILD_CELL / 2.0 - 5.0
-	if h < 1.0 or absf(new_pos.x) > half or absf(new_pos.z) > half:
-		var angle := rng.randf_range(0.0, TAU)
-		agent["dir"] = Vector3(cos(angle), 0, sin(angle))
-		return
-	var ground_h: float = island.terrain_height_at(new_pos.x, new_pos.z)
-	agent["pos"] = Vector3(new_pos.x, ground_h + 0.05, new_pos.z)
+				node.position = _agent_traffic_position(agent)
+				var direction := _traffic_road_center(agent["to"]) - _traffic_road_center(agent["from"])
+				direction.y = 0.0
+				if direction.length() > 0.01:
+					node.rotation.y = atan2(direction.x, direction.z)
+				if not bool(agent.get("free_roam", false)):
+					_check_car_collisions(agent)
+			_animate_traffic_node(agent, delta)
+		if bool(agent.get("remove", false)):
+			_remove_traffic_agent_at(i)
 
 
 func _direction_between(from_cell: Vector2i, to_cell: Vector2i) -> String:
@@ -5009,7 +5536,8 @@ func save_game() -> void:
 		"nature": island.get_nature_state(),
 		"objectives_done": _objectives_done_states(),
 		"utilities": utility_services.to_dict(),
-		"utilities_animation_enabled": utilities_animation_enabled
+		"utilities_animation_enabled": utilities_animation_enabled,
+		"traffic": _traffic_to_dict()
 	}
 	for cell in buildings:
 		var b: Dictionary = buildings[cell]
@@ -5061,6 +5589,7 @@ func load_game() -> void:
 	var parsed = JSON.parse_string(text)
 	if parsed == null or not parsed is Dictionary:
 		return
+	_clear_traffic_agents()
 	argent = int(parsed.get("argent", 500))
 	population = int(parsed.get("population", 0))
 	bonheur = clampi(int(parsed.get("bonheur", 100)), 0, 100)
@@ -5163,6 +5692,7 @@ func load_game() -> void:
 	if relocated_count > 0:
 		_message("%d batiment(s) repositionne(s) pour liberer les nouvelles emprises." % relocated_count)
 	_refresh_road_network()
+	_traffic_from_dict(parsed.get("traffic", []))
 	var done: Dictionary = parsed.get("objectives_done", {})
 	for obj in objectives:
 		obj["done"] = bool(done.get(obj["id"], false))
@@ -5438,6 +5968,7 @@ func _sell_building(cell: Vector2i) -> void:
 		schools -= 1
 	if _is_road_type(kind):
 		_refresh_road_network()
+		_reconcile_traffic_with_roads()
 	_message("%s vendue : +%d d'argent" % [building_display_name(kind, int(b["level"])), refund])
 
 

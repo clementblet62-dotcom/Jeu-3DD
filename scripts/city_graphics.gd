@@ -2058,6 +2058,8 @@ func make_route_shape(shape: String, kind: String = "route") -> Node3D:
 		match shape:
 			"curve":
 				return _with_pick_aabb(_make_chemin_curve())
+			"tee":
+				return _with_pick_aabb(_make_chemin_tee())
 			"intersection":
 				return _with_pick_aabb(_make_chemin_intersection())
 			_:
@@ -2077,6 +2079,8 @@ func make_route_shape(shape: String, kind: String = "route") -> Node3D:
 	match shape:
 		"curve":
 			return _with_pick_aabb(_make_route_curve())
+		"tee":
+			return _with_pick_aabb(_make_route_tee())
 		"intersection":
 			return _with_pick_aabb(_make_route_intersection())
 		_:
@@ -2084,32 +2088,37 @@ func make_route_shape(shape: String, kind: String = "route") -> Node3D:
 
 
 func _make_chemin_straight() -> Node3D:
-	var root := Node3D.new()
-	root.add_child(_box(Vector3(BUILD_CELL * 2.0, 0.08, BUILD_CELL * 2.0), Vector3(0, 0.04, 0), Color(0.55, 0.42, 0.28)))
-	root.set_meta("continuous_surface", true)
+	var root := _make_route_straight()
+	_recolor_route_surface(root, Color(0.55, 0.42, 0.28))
+	root.set_meta("road_kind", "chemin")
 	return root
 
 
 func _make_chemin_curve() -> Node3D:
-	var root := Node3D.new()
-	root.add_child(_box(Vector3(BUILD_CELL * 2.0, 0.08, BUILD_CELL * 2.0), Vector3(0, 0.04, 0), Color(0.55, 0.42, 0.28)))
-	var center := Vector3(-BUILD_CELL, 0, -BUILD_CELL)
-	var radius := BUILD_CELL
-	for i in range(24):
-		var a0 := deg_to_rad(float(i) / 24.0 * 90.0)
-		var a1 := deg_to_rad(float(i + 1) / 24.0 * 90.0)
-		var p0 := center + Vector3(cos(a0) * radius, 0, sin(a0) * radius)
-		var p1 := center + Vector3(cos(a1) * radius, 0, sin(a1) * radius)
-		_route_segment(root, p0, p1, 0.10, 0.02, 0.09, Color(0.62, 0.48, 0.32))
-	root.set_meta("continuous_surface", true)
+	var root := _make_route_curve()
+	_recolor_route_surface(root, Color(0.55, 0.42, 0.28))
+	root.set_meta("road_kind", "chemin")
+	return root
+
+
+func _make_chemin_tee() -> Node3D:
+	var root := _make_route_tee()
+	_recolor_route_surface(root, Color(0.55, 0.42, 0.28))
+	root.set_meta("road_kind", "chemin")
 	return root
 
 
 func _make_chemin_intersection() -> Node3D:
-	var root := Node3D.new()
-	root.add_child(_box(Vector3(BUILD_CELL * 2.0, 0.08, BUILD_CELL * 2.0), Vector3(0, 0.04, 0), Color(0.55, 0.42, 0.28)))
-	root.set_meta("continuous_surface", true)
+	var root := _make_route_intersection()
+	_recolor_route_surface(root, Color(0.55, 0.42, 0.28))
+	root.set_meta("road_kind", "chemin")
 	return root
+
+
+func _recolor_route_surface(root: Node3D, color: Color) -> void:
+	for child in root.get_children():
+		if child is MeshInstance3D and bool(child.get_meta("road_surface", false)):
+			child.material_override = _material(color)
 
 
 func make_trottoir() -> Node3D:
@@ -2152,24 +2161,128 @@ func make_trottoir_2() -> Node3D:
 func _make_route_straight() -> Node3D:
 	var root := Node3D.new()
 	var full := BUILD_CELL * 2.0
-	root.add_child(_box(Vector3(full, 0.10, full), Vector3(0, 0.05, 0), Color(0.2, 0.22, 0.25)))
-	root.set_meta("continuous_surface", true)
+	_route_surface(root, full)
+	var transforms := _route_dotted_transforms(Vector3(0, 0, -full / 2.0), Vector3(0, 0, full / 2.0))
+	_route_marking_batch(root, transforms, "center")
+	root.set_meta("route_ports", ["N", "S"])
+	root.set_meta("road_kind", "route")
 	return root
 
 
 func _make_route_curve() -> Node3D:
 	var root := Node3D.new()
 	var full := BUILD_CELL * 2.0
-	root.add_child(_box(Vector3(full, 0.10, full), Vector3(0, 0.05, 0), Color(0.2, 0.22, 0.25)))
+	_route_surface(root, full)
 	var center := Vector3(-full / 2.0, 0, -full / 2.0)
 	var radius := full / 2.0
-	for i in range(32):
-		var a0 := deg_to_rad(float(i) / 32.0 * 90.0)
-		var a1 := deg_to_rad(float(i + 1) / 32.0 * 90.0)
+	var transforms := _route_arc_dashed_transforms(center, radius, 0.0, PI / 2.0)
+	_route_marking_batch(root, transforms, "center")
+	root.set_meta("route_ports", ["N", "W"])
+	root.set_meta("curve_center", center)
+	root.set_meta("curve_radius", radius)
+	root.set_meta("road_kind", "route")
+	return root
+
+
+func _make_route_tee() -> Node3D:
+	return _make_route_junction(["N", "E", "W"])
+
+
+func _make_route_intersection() -> Node3D:
+	return _make_route_junction(["N", "E", "S", "W"])
+
+
+func _route_surface(root: Node3D, full: float) -> void:
+	var surface := _box(Vector3(full, 0.10, full), Vector3(0, 0.05, 0), Color(0.20, 0.22, 0.25))
+	surface.set_meta("road_surface", true)
+	root.add_child(surface)
+	root.set_meta("continuous_surface", true)
+	root.set_meta("lane_count", 2)
+	root.set_meta("road_width", full)
+	root.set_meta("lane_offset", full / 4.0)
+	root.set_meta("center_line", "dotted")
+
+
+func _route_dash_transform(p0: Vector3, p1: Vector3, width: float = 0.10) -> Transform3D:
+	var delta := p1 - p0
+	var length := delta.length()
+	if length <= 0.001:
+		return Transform3D.IDENTITY
+	var angle := atan2(delta.x, delta.z)
+	var basis := Basis.from_euler(Vector3(0, angle, 0)) * Basis.from_scale(Vector3(width, 0.025, length * 1.08))
+	return Transform3D(basis, (p0 + p1) * 0.5 + Vector3(0, 0.125, 0))
+
+
+func _route_dotted_transforms(start: Vector3, end: Vector3) -> Array:
+	var transforms: Array = []
+	var delta := end - start
+	var length := delta.length()
+	if length <= 0.001:
+		return transforms
+	var direction := delta / length
+	var period := 0.50
+	var dash := 0.30
+	var count := maxi(1, ceili(length / period))
+	for i in range(count):
+		var center_distance := (float(i) + 0.5) * period
+		if center_distance > length:
+			continue
+		var p0 := start + direction * maxf(0.0, center_distance - dash * 0.5)
+		var p1 := start + direction * minf(length, center_distance + dash * 0.5)
+		transforms.append(_route_dash_transform(p0, p1))
+	return transforms
+
+
+func _route_arc_dashed_transforms(center: Vector3, radius: float, start_angle: float, end_angle: float) -> Array:
+	var transforms: Array = []
+	var arc_length := absf(end_angle - start_angle) * radius
+	var count := maxi(1, ceili(arc_length / 0.50))
+	var step := (end_angle - start_angle) / float(count)
+	var dash_angle := minf(0.30 / radius, step * 0.72)
+	for i in range(count):
+		var middle := start_angle + (float(i) + 0.5) * step
+		var a0 := middle - dash_angle * 0.5
+		var a1 := middle + dash_angle * 0.5
 		var p0 := center + Vector3(cos(a0) * radius, 0, sin(a0) * radius)
 		var p1 := center + Vector3(cos(a1) * radius, 0, sin(a1) * radius)
-		_route_segment(root, p0, p1, 0.10, 0.02, 0.12, Color(0.95, 0.95, 0.95))
-	root.set_meta("continuous_surface", true)
+		transforms.append(_route_dash_transform(p0, p1))
+	return transforms
+
+
+func _route_marking_batch(root: Node3D, transforms: Array, marking: String) -> void:
+	if transforms.is_empty():
+		return
+	var batch := _multi_mesh(transforms, Color(0.95, 0.95, 0.90))
+	batch.set_meta("road_marking", marking)
+	batch.set_meta("dash_count", transforms.size())
+	root.add_child(batch)
+
+
+func _make_route_junction(ports: Array) -> Node3D:
+	var root := Node3D.new()
+	var full := BUILD_CELL * 2.0
+	_route_surface(root, full)
+	var transforms: Array = []
+	var junction := 0.65
+	if ports.has("N"):
+		transforms.append_array(_route_dotted_transforms(Vector3(0, 0, -full / 2.0), Vector3(0, 0, -junction)))
+	if ports.has("S"):
+		transforms.append_array(_route_dotted_transforms(Vector3(0, 0, junction), Vector3(0, 0, full / 2.0)))
+	if ports.has("E"):
+		transforms.append_array(_route_dotted_transforms(Vector3(junction, 0, 0), Vector3(full / 2.0, 0, 0)))
+	if ports.has("W"):
+		transforms.append_array(_route_dotted_transforms(Vector3(-full / 2.0, 0, 0), Vector3(-junction, 0, 0)))
+	for i in range(12):
+		var a0 := TAU * float(i) / 12.0
+		var a1 := TAU * (float(i) + 0.58) / 12.0
+		var p0 := Vector3(cos(a0) * 0.45, 0, sin(a0) * 0.45)
+		var p1 := Vector3(cos(a1) * 0.45, 0, sin(a1) * 0.45)
+		transforms.append(_route_dash_transform(p0, p1))
+	_route_marking_batch(root, transforms, "center")
+	root.set_meta("route_ports", ports)
+	root.set_meta("junction_radius", junction)
+	root.set_meta("center_line", "junction_dotted")
+	root.set_meta("road_kind", "route")
 	return root
 
 
@@ -2196,14 +2309,6 @@ func _make_curve_road_mesh(center: Vector3, radius: float, road_w: float) -> Arr
 		st.add_vertex(p1)
 	st.generate_normals()
 	return st.commit()
-
-
-func _make_route_intersection() -> Node3D:
-	var root := Node3D.new()
-	var full := BUILD_CELL * 2.0
-	root.add_child(_box(Vector3(full, 0.10, full), Vector3(0, 0.05, 0), Color(0.2, 0.22, 0.25)))
-	root.set_meta("continuous_surface", true)
-	return root
 
 
 func _route_segment(root: Node3D, p0: Vector3, p1: Vector3, width: float, height: float, y: float, color: Color) -> void:

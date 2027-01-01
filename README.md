@@ -87,7 +87,7 @@ Les anciens modèles 3D ont été remplacés par un **nouveau module graphique**
 - façades vitrées denses, fenêtres sur plusieurs côtés, balcons et toits techniques ;
 - gratte-ciele très hauts avec jusqu'à trois retraits, façades plus denses, poteaux, bandes d'étages et antennes ;
 - commerces avec enseignes et objets liés à leur fonction ;
-- routes simples et gratuites avec trottoirs et lignes blanches, sans passage piéton, avec virages en arc et carrefours automatiques ;
+- routes simples et gratuites à **deux voies**, avec ligne centrale pointillée continue sur les lignes droites, les virages, les intersections en T et les carrefours ;
 - île, eau, arbres et rochers avec un nouveau style low-poly.
 
 **Le système de jeu, les niveaux, l'économie, les contrôles et les sauvegardes sont conservés.**
@@ -120,10 +120,10 @@ La typographie utilise exclusivement **Rubik**, intégré au projet en **Regular
 - **Aperçu transparent** : le fantôme de construction apparaît dès la sélection. Sur téléphone, le toucher du fantôme le déplace sur la grille ; le toucher d'une autre zone déplace la camera sans le déplacer. Une case valide est bleue, une case invalide est rouge.
 - **Pose des voiries** : les routes conservent leur tracé par glisser-déposer et leur validation au relâchement. Après une construction non routière validée, le jeu revient au mode Explorer.
 - **Notifications** : les messages, objectifs et rappels de revenus apparaissent en pile **à droite de l'écran**, avec une police Rubik discrète et un fondu progressif.
-- **Route** : gratuite, **2x2 cases**, avec trottoirs et lignes blanches, sans passage piéton. Le **X rouge** arrête le mode pose ; le **bouton flèche circulaire** change sa rotation. Les routes voisines forment automatiquement des lignes droites, des **virages a 90°** et des carrefours.
-- **Chemin** : gratuit, **2x2 cases**, style **terre** (marron). Meme systeme de connexion automatique que les routes (lignes, virages, carrefours). Les chemins et routes se connectent entre eux.
+- **Route** : gratuite, **2x2 cases**, avec **deux voies séparées par une ligne centrale pointillée**. Le **X rouge** arrête le mode pose ; le **bouton flèche circulaire** change sa rotation. Les routes voisines forment automatiquement des lignes droites, des **virages à 90°**, des intersections en T et des carrefours.
+- **Chemin** : gratuit, **2x2 cases**, style **terre** (marron), avec le même système de deux voies et de connexions automatiques. Les chemins et routes se connectent entre eux.
 - **Trottoirs** : **1x1 case**, avec le même tracé par glisser-déposer, les fantômes et les validations que les routes et chemins. Les voitures restent limitées aux routes et chemins.
-- **Trafic** : des **personnages** (petits bonhommes) marchent librement sur toute la terre (pas dans l'eau), et des **voitures** circulent sur les routes de ta ville. Ils apparaissent regulierement.
+- **Trafic** : des **personnages variés** se déplacent vers les abords des bâtiments, commerces, parcs et équipements, en privilégiant les trottoirs et les traversées aux carrefours. Des **voitures variées** circulent à droite, ralentissent dans les virages, gardent leurs distances et réagissent aux obstacles. Une collision fait temporairement tomber le piéton, sans modifier la population réelle ; il se relève ensuite. Les agents sont limités pour les performances et leur état est sauvegardé.
 
 ## Collecte des revenus
 
@@ -226,8 +226,8 @@ Cinq architectures originales sont disponibles en plus de la Petite maison class
 
 ## Trafic
 
-- Les **personnages** (piétons) n'apparaissent que si tu as au moins **une habitation** construite.
-- Les **voitures** circulent sur les routes et chemins.
+- Les **personnages** apparaissent progressivement selon la population réelle, avec un quota maximal adapté aux performances.
+- Les **voitures** circulent sur les routes et chemins à droite, avec deux voies et des pointillés centraux continus. La suppression d'une route retire ou arrête proprement les véhicules concernés.
 
 ## Paramètres
 
