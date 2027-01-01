@@ -523,18 +523,19 @@ func _setup_ui() -> void:
 	title_row.add_child(close_button)
 	var cat_grid := GridContainer.new()
 	cat_grid.columns = 4
+	cat_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cat_grid.add_theme_constant_override("h_separation", 6)
 	cat_grid.add_theme_constant_override("v_separation", 6)
 	vbox.add_child(cat_grid)
-	var explorer_button := _make_tool_button("Explorer", 16)
+	var explorer_button := _make_menu_tab("Explorer")
 	explorer_button.icon = _icon_for("explorer")
 	explorer_button.pressed.connect(_select_category.bind("explorer"))
 	cat_grid.add_child(explorer_button)
-	var sell_button := _make_tool_button("Vendre", 16)
+	var sell_button := _make_menu_tab("Vendre")
 	sell_button.pressed.connect(_select_tool.bind("demolish"))
 	cat_grid.add_child(sell_button)
 	for cat in CATEGORIES.keys():
-		var button := _make_tool_button(CAT_NAMES[cat], 16)
+		var button := _make_menu_tab(CAT_NAMES[cat])
 		if cat == "services_publics" or cat == "commodites":
 			button.icon = _icon_for(cat)
 		button.pressed.connect(_select_category.bind(cat))
@@ -611,6 +612,13 @@ func _make_tool_button(text: String, font_size: int) -> Button:
 	var button := Button.new()
 	button.text = text
 	button.add_theme_font_size_override("font_size", font_size)
+	return button
+
+
+func _make_menu_tab(text: String) -> Button:
+	var button := _make_tool_button(text, 20)
+	button.custom_minimum_size = Vector2(180, 88)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return button
 
 
