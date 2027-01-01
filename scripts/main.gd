@@ -26,6 +26,10 @@ const TOUCH_STROKE_DEADZONE_PX := 8.0
 const TOUCH_STROKE_MIN_MOVE := 0.25
 const TOUCH_STROKE_LOCK_MIN := 0.45
 const TOUCH_STROKE_TURN_THRESHOLD := 1.0
+const ROAD_STROKE_ZOOM_REFERENCE := 184.0
+const ROAD_STROKE_MOUSE_DEADZONE_PX := 4.0
+const ROAD_STROKE_MIN_ZOOM_SCALE := 0.35
+const ROAD_STROKE_MAX_ZOOM_SCALE := 4.0
 const BUILD_CELL := 2.0
 const MAP_CELLS := 500
 const MAP_SAVE_VERSION := 2
@@ -204,8 +208,11 @@ var build_rotation_manual := false
 var ghost_node: Node3D = null
 var ghost_cell := Vector2i(-1, -1)
 var road_stroke_active := false
+var road_stroke_path: Array = []
+var road_stroke_path_indices: Dictionary = {}
 var road_stroke_order: Array = []
 var road_stroke_primary: Dictionary = {}
+var road_stroke_footprints: Dictionary = {}
 var road_stroke_ghosts: Dictionary = {}
 var road_stroke_invalid_cells: Dictionary = {}
 var road_stroke_last_point := Vector3.ZERO
@@ -2538,8 +2545,11 @@ func _clear_road_stroke() -> void:
 				remove_child(node)
 			node.queue_free()
 	road_stroke_ghosts.clear()
+	road_stroke_path.clear()
+	road_stroke_path_indices.clear()
 	road_stroke_order.clear()
 	road_stroke_primary.clear()
+	road_stroke_footprints.clear()
 	road_stroke_invalid_cells.clear()
 	road_stroke_active = false
 	road_stroke_has_last_point = false
@@ -2660,15 +2670,52 @@ func _refresh_road_stroke_neighbors(origin: Vector2i) -> void:
 				_update_road_stroke_ghost(cell)
 
 
+func _remove_road_stroke_ghost(cell: Vector2i) -> void:
+	var node = road_stroke_ghosts.get(cell)
+	if node != null and is_instance_valid(node):
+		if node.get_parent() == self:
+			remove_child(node)
+		node.queue_free()
+	road_stroke_ghosts.erase(cell)
+
+
+func _remove_road_stroke_cell(cell: Vector2i) -> void:
+	_remove_road_stroke_ghost(cell)
+	road_stroke_invalid_cells.erase(cell)
+	road_stroke_path_indices.erase(cell)
+	if not road_stroke_order.is_empty() and road_stroke_order[-1] == cell:
+		road_stroke_order.pop_back()
+	else:
+		road_stroke_order.erase(cell)
+	for c in road_stroke_footprints.get(cell, []):
+		if road_stroke_primary.get(c) == cell:
+			road_stroke_primary.erase(c)
+	road_stroke_footprints.erase(cell)
+	_refresh_road_stroke_neighbors(cell)
+
+
+func _truncate_road_stroke(new_size: int) -> void:
+	new_size = clampi(new_size, 0, road_stroke_path.size())
+	while road_stroke_path.size() > new_size:
+		var cell: Vector2i = road_stroke_path.pop_back()
+		_remove_road_stroke_cell(cell)
+	if not road_stroke_path.is_empty():
+		_refresh_road_stroke_neighbors(road_stroke_path[-1])
+
+
 func _add_road_stroke_cell(cell: Vector2i) -> void:
-	if not road_stroke_active or not _is_voirie_type(mode) or road_stroke_ghosts.has(cell):
+	if not road_stroke_active or not _is_voirie_type(mode) or not DEFS.has(mode) or road_stroke_path_indices.has(cell):
+		return
+	road_stroke_path_indices[cell] = road_stroke_path.size()
+	road_stroke_path.append(cell)
+	if _road_stroke_overlaps_planned(cell):
 		return
 	var valid := _road_stroke_cell_valid(cell)
-	if valid and _road_stroke_overlaps_planned(cell):
-		return
 	if valid:
 		road_stroke_order.append(cell)
-		for c in _building_cells(cell, DEFS[mode], build_rotation):
+		var footprint := _building_cells(cell, DEFS[mode], build_rotation)
+		road_stroke_footprints[cell] = footprint
+		for c in footprint:
 			road_stroke_primary[c] = cell
 		road_stroke_invalid_cells.erase(cell)
 	else:
@@ -2676,6 +2723,15 @@ func _add_road_stroke_cell(cell: Vector2i) -> void:
 	_update_road_stroke_ghost(cell)
 	if valid:
 		_refresh_road_stroke_neighbors(cell)
+
+
+func _road_stroke_walk_cell(cell: Vector2i) -> void:
+	if road_stroke_path_indices.has(cell):
+		var existing := int(road_stroke_path_indices[cell])
+		if existing < road_stroke_path.size() - 1:
+			_truncate_road_stroke(existing + 1)
+		return
+	_add_road_stroke_cell(cell)
 
 
 func _road_cells_between(from: Vector3, to: Vector3) -> Array:
@@ -2751,38 +2807,55 @@ func _begin_road_stroke(screen_pos: Vector2) -> void:
 	_set_selected("Maintiens le clic et glisse pour tracer la voirie")
 
 
-func _stabilize_touch_stroke(screen_pos: Vector2, hit: Vector3) -> Variant:
-	if screen_pos.distance_to(road_stroke_last_screen) < TOUCH_STROKE_DEADZONE_PX:
-		return null
+func _road_stroke_zoom_scale() -> float:
+	return clampf(cam_dist / ROAD_STROKE_ZOOM_REFERENCE, ROAD_STROKE_MIN_ZOOM_SCALE, ROAD_STROKE_MAX_ZOOM_SCALE)
+
+
+func _road_stroke_deadzone() -> float:
+	var base := TOUCH_STROKE_DEADZONE_PX if road_stroke_touch else ROAD_STROKE_MOUSE_DEADZONE_PX
+	return base * clampf(cam_dist / ROAD_STROKE_ZOOM_REFERENCE, 0.5, 1.5)
+
+
+func _road_stroke_project_to_axis(hit: Vector3, axis: String, origin: Vector3) -> Vector3:
+	var projected := hit
+	if axis == "x":
+		projected.z = origin.z
+	elif axis == "z":
+		projected.x = origin.x
+	return projected
+
+
+func _road_stroke_waypoints(screen_pos: Vector2, hit: Vector3) -> Array:
+	if screen_pos.distance_to(road_stroke_last_screen) < _road_stroke_deadzone():
+		return []
+	var zoom_scale := _road_stroke_zoom_scale()
 	var delta := hit - road_stroke_start_point
 	if road_stroke_lock_axis == "none":
-		if delta.length() < TOUCH_STROKE_MIN_MOVE:
-			return null
+		if delta.length() < TOUCH_STROKE_MIN_MOVE * zoom_scale:
+			return []
 		var abs_x := absf(delta.x)
 		var abs_z := absf(delta.z)
-		var dominant := maxf(abs_x, abs_z)
-		var secondary := minf(abs_x, abs_z)
-		if dominant >= TOUCH_STROKE_LOCK_MIN and secondary < TOUCH_STROKE_MIN_MOVE:
-			road_stroke_lock_axis = "x" if abs_x >= abs_z else "z"
-			road_stroke_lock_point = road_stroke_start_point
-	if road_stroke_lock_axis != "none":
-		var locked := hit
-		var deviation := 0.0
-		if road_stroke_lock_axis == "x":
-			locked.z = road_stroke_lock_point.z
-			deviation = absf(hit.z - road_stroke_lock_point.z)
+		if maxf(abs_x, abs_z) < TOUCH_STROKE_LOCK_MIN * zoom_scale:
+			return []
+		road_stroke_lock_axis = "x" if abs_x >= abs_z else "z"
+		road_stroke_lock_point = road_stroke_start_point
+	var axis := road_stroke_lock_axis
+	var origin := road_stroke_lock_point
+	var lateral := absf(hit.z - origin.z) if axis == "x" else absf(hit.x - origin.x)
+	if lateral > TOUCH_STROKE_TURN_THRESHOLD * zoom_scale:
+		var corner := hit
+		var next_axis := "z" if axis == "x" else "x"
+		if axis == "x":
+			corner.z = origin.z
 		else:
-			locked.x = road_stroke_lock_point.x
-			deviation = absf(hit.x - road_stroke_lock_point.x)
-		if deviation > TOUCH_STROKE_TURN_THRESHOLD:
-			road_stroke_lock_axis = "none"
-			road_stroke_start_point = road_stroke_last_point
-			road_stroke_lock_point = hit
-		else:
-			road_stroke_last_screen = screen_pos
-			return locked
+			corner.x = origin.x
+		road_stroke_lock_axis = next_axis
+		road_stroke_lock_point = corner
+		road_stroke_start_point = corner
+		road_stroke_last_screen = screen_pos
+		return [corner, _road_stroke_project_to_axis(hit, next_axis, corner)]
 	road_stroke_last_screen = screen_pos
-	return hit
+	return [_road_stroke_project_to_axis(hit, axis, origin)]
 
 
 func _extend_road_stroke(screen_pos: Vector2) -> void:
@@ -2799,18 +2872,15 @@ func _extend_road_stroke(screen_pos: Vector2) -> void:
 		road_stroke_lock_point = hit
 		road_stroke_lock_axis = "none"
 		road_stroke_has_last_point = true
-		_add_road_stroke_cell(world_to_build_cell(hit))
+		if road_stroke_path.is_empty():
+			_add_road_stroke_cell(world_to_build_cell(hit))
 		return
-	var stroke_hit: Vector3 = hit
-	if road_stroke_touch:
-		var stabilized = _stabilize_touch_stroke(screen_pos, hit)
-		if stabilized == null:
-			return
-		stroke_hit = stabilized
-	for cell in _road_cells_between(road_stroke_last_point, stroke_hit):
-		_add_road_stroke_cell(cell)
-	road_stroke_last_point = stroke_hit
-	road_stroke_has_last_point = true
+	var waypoints := _road_stroke_waypoints(screen_pos, hit)
+	for point in waypoints:
+		for cell in _road_cells_between(road_stroke_last_point, point):
+			_road_stroke_walk_cell(cell)
+		road_stroke_last_point = point
+		road_stroke_has_last_point = true
 
 
 func _finish_road_stroke(screen_pos: Vector2) -> void:
