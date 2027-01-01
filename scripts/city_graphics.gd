@@ -37,6 +37,19 @@ func make_building(kind: String, def: Dictionary, building_level: int = 1, dims:
 	return _batch_static_model(make_structure(kind, def), kind, pick_key)
 
 
+func _add_house_window(root: Node3D, center: Vector3, axis: String, direction: float, frame_color: Color, glass_color: Color) -> void:
+	if axis == "z":
+		root.add_child(_box(Vector3(0.42, 0.5, 0.14), center, frame_color))
+		root.add_child(_box(Vector3(0.32, 0.4, 0.16), center + Vector3(0, 0, direction * 0.01), glass_color))
+		root.add_child(_box(Vector3(0.02, 0.4, 0.17), center + Vector3(0, 0, direction * 0.02), frame_color))
+		root.add_child(_box(Vector3(0.32, 0.02, 0.17), center + Vector3(0, 0, direction * 0.02), frame_color))
+	else:
+		root.add_child(_box(Vector3(0.14, 0.5, 0.42), center, frame_color))
+		root.add_child(_box(Vector3(0.16, 0.4, 0.32), center + Vector3(direction * 0.01, 0, 0), glass_color))
+		root.add_child(_box(Vector3(0.17, 0.4, 0.02), center + Vector3(direction * 0.02, 0, 0), frame_color))
+		root.add_child(_box(Vector3(0.17, 0.02, 0.32), center + Vector3(direction * 0.02, 0, 0), frame_color))
+
+
 func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 	var root := Node3D.new()
 	# Palette cartoon moderne : couleurs douces et pastels
@@ -110,10 +123,7 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 	var win_x := facade_w * 0.32
 	for side: float in [-1.0, 1.0]:
 		var wx: float = side * win_x
-		root.add_child(_box(Vector3(0.42, 0.5, 0.14), Vector3(wx, win_y, facade_z + 0.01), window_frame))
-		root.add_child(_box(Vector3(0.32, 0.4, 0.16), Vector3(wx, win_y, facade_z + 0.02), window))
-		root.add_child(_box(Vector3(0.02, 0.4, 0.17), Vector3(wx, win_y, facade_z + 0.03), window_frame))
-		root.add_child(_box(Vector3(0.32, 0.02, 0.17), Vector3(wx, win_y, facade_z + 0.03), window_frame))
+		_add_house_window(root, Vector3(wx, win_y, facade_z + 0.01), "z", 1.0, window_frame, window)
 
 	# Auvent au-dessus de la porte
 	root.add_child(_box(Vector3(door_w + 0.3, 0.08, 0.3), Vector3(0, door_h + 0.2, facade_z + 0.1), roof_dark))
@@ -142,10 +152,7 @@ func make_petite_maison_classique(building_level: int = 1) -> Node3D:
 	var back_z := body_z - body_d / 2.0 - 0.01
 	var back_win_x := -body_w * 0.25
 	var back_door_x := body_w * 0.25
-	root.add_child(_box(Vector3(0.42, 0.5, 0.14), Vector3(back_win_x, win_y, back_z), window_frame))
-	root.add_child(_box(Vector3(0.32, 0.4, 0.16), Vector3(back_win_x, win_y, back_z - 0.01), window))
-	root.add_child(_box(Vector3(0.02, 0.4, 0.17), Vector3(back_win_x, win_y, back_z - 0.02), window_frame))
-	root.add_child(_box(Vector3(0.32, 0.02, 0.17), Vector3(back_win_x, win_y, back_z - 0.02), window_frame))
+	_add_house_window(root, Vector3(back_win_x, win_y, back_z), "z", -1.0, window_frame, window)
 	root.add_child(_box(Vector3(door_w, door_h * 0.85, 0.14), Vector3(back_door_x, door_h * 0.425 + 0.08, back_z - 0.02), door))
 	root.add_child(_box(Vector3(door_top_w, door_h * 0.15, 0.14), Vector3(back_door_x, door_h * 0.85 + door_h * 0.075 + 0.08, back_z - 0.02), door))
 	root.add_child(_box(Vector3(0.08, 0.1, 0.14), Vector3(back_door_x - door_top_w / 2.0 - 0.04, door_h * 0.85 + 0.05 + 0.08, back_z - 0.02), door))
@@ -895,7 +902,42 @@ func _add_function_details(root: Node3D, kind: String, width: float, depth: floa
 			root.add_child(_box(Vector3(0.35, 0.2, 0.05), Vector3(0.18, height + 1.25, 0), Color(0.85, 0.2, 0.2)))
 
 
+func _make_commerce_shop() -> Node3D:
+	var root := Node3D.new()
+	var body := Color(0.3, 0.5, 0.8)
+	var roof := body.darkened(0.3)
+	var frame := Color(0.1, 0.1, 0.1)
+	var glass := Color(0.55, 0.75, 0.85)
+	var width := 3.2
+	var depth := 3.2
+	var base_y := 0.12
+	var floor_height := 1.2
+	var height := floor_height * 2.0
+	root.add_child(_box(Vector3(width + 0.16, 0.12, depth + 0.16), Vector3(0, 0.06, 0), roof))
+	root.add_child(_box(Vector3(width, height, depth), Vector3(0, base_y + height / 2.0, 0), body))
+	for floor_index in range(2):
+		var window_y := base_y + (float(floor_index) + 0.5) * floor_height
+		for face: float in [-1.0, 1.0]:
+			for window_x in [-width * 0.28, width * 0.28]:
+				_add_house_window(root, Vector3(window_x, window_y, face * (depth / 2.0 + 0.01)), "z", face, frame, glass)
+		for side: float in [-1.0, 1.0]:
+			for window_z in [-depth * 0.28, 0.0, depth * 0.28]:
+				_add_house_window(root, Vector3(side * (width / 2.0 + 0.01), window_y, window_z), "x", side, frame, glass)
+	root.add_child(_box(Vector3(width + 0.08, 0.06, depth + 0.08), Vector3(0, base_y + floor_height, 0), roof))
+	root.add_child(_box(Vector3(0.45, 0.8, 0.14), Vector3(0, base_y + 0.4, depth / 2.0 + 0.02), Color(0.55, 0.35, 0.22)))
+	root.add_child(_box(Vector3(width + 0.18, 0.12, depth + 0.18), Vector3(0, base_y + height + 0.06, 0), roof))
+	var first_object := root.get_child_count()
+	_add_shop_object(root, "commerce")
+	for index in range(first_object, root.get_child_count()):
+		var object_node := root.get_child(index) as Node3D
+		if object_node != null:
+			object_node.position.y += base_y + height + 0.30 - 1.55
+	return root
+
+
 func make_shop(kind: String) -> Node3D:
+	if kind == "commerce":
+		return _make_commerce_shop()
 	var colors := {
 		"epicerie": Color(0.25, 0.6, 0.3), "boulangerie": Color(0.85, 0.65, 0.35),
 		"poissonnerie": Color(0.3, 0.65, 0.8), "boucherie": Color(0.75, 0.3, 0.3),

@@ -88,23 +88,24 @@ La typographie utilise **Noto Sans**, police integree a Godot. Les boutons du me
 - **Deux doigts verticaux dans le meme sens** : baisser ou augmenter l'inclinaison de la camera.
 - **Deux doigts horizontaux** : ecarteler pour **zoomer**, rapprocher pour **dezoomer**.
 - **Deux doigts qui se deplacent ensemble** : deplacer la vue.
-- **Tracer une voirie** : avec **Route** ou **Chemin** sélectionné, maintiens le **clic gauche** sur une case puis glisse le curseur. Les fantômes bleus suivent toutes les cases traversées ; les cases rouges sont invalides et seront ignorées. Relâche le clic pour construire tout le tracé d'un coup, sans chevauchement.
+- **Tracer une voirie** : avec **Route**, **Chemin**, **Trottoir** ou **Trottoir pavé fin** sélectionné, maintiens le **clic gauche** ou le doigt sur une case puis glisse. Les fantômes bleus suivent les cases traversées ; les cases rouges sont invalides et seront ignorées. Relâche pour construire tout le tracé d'un coup. Sur téléphone, une petite zone de tolérance et un verrouillage horizontal/vertical filtrent les tremblements sans ralentir le doigt.
 - **Clic droit maintenu** ou **fleches du clavier** : deplacer la vue.
 - **Zoom** : **molette de la souris** ou gestes horizontaux a deux doigts sur Android.
 - **Toucher brièvement** : collecter une piece doree, toucher un batiment pour collecter ses revenus en attente, enlever un arbre/roche (mode Explorer) ou construire
-- **Double-tap sur un batiment ou decoration** : touche deux fois rapidement pour ouvrir sa fiche. Les **statistiques** sont en haut, les boutons **Tourner** et **Déplacer** en bas, et **Fermer** en dernier. **Tous les objets** (batiments, decorations, mairie, parcs) ont un bouton **Déplacer** dans leur fiche pour les transformer en **fantome**, puis **double-clic** pour les poser.
+- **Double-tap sur un batiment ou decoration** : touche deux fois rapidement pour ouvrir sa fiche. Les **statistiques** sont en haut, les boutons **Tourner** et **Déplacer** en bas, et **Fermer** en dernier. **Tous les objets** (batiments, decorations, mairie, parcs) ont un bouton **Déplacer** dans leur fiche pour les transformer en **fantome**. Glisse pour choisir la nouvelle position, puis utilise la **troisième icône à quatre flèches** pour valider ; une position invalide reste rouge et ne peut pas être validée.
 - **Compte a rebours** : pour les batiments productifs, la fiche affiche un **compte a rebours** (« Prochain paiement dans X min YY s ») qui se met a jour en temps reel.
 - **Double-tap sur une route** : active le **mode edition routiere**. Touche les segments pour les **selectionner** (ils s'illuminent en jaune), puis utilise le **X rouge** pour les vendre ou la **fleche circulaire** pour les tourner. Les routes non selectionnees gardent leur apparence normale. Touche le vide pour quitter.
-- **Curseur main** : une **main** remplace le curseur de souris. En la laissant immobile **0,25 seconde** pres d'un batiment (sauf les routes), une **grande bulle** affiche son nom.
+- **Curseur discret** : aucune main artificielle n'est affichée, sur ordinateur comme sur téléphone. La souris conserve sa flèche normale et le doigt sert directement à interagir.
 - **Maintien sur le vide** : deplace la camera en glissant le doigt ou la souris.
-- **Deplacement en fantome** : quand la **bulle de nom** est visible (ou meme en la gardant affichee), maintiens le doigt/souris sur le batiment (**0,8 seconde**) pour le transformer en **fantome**. Glisse pour le deplacer, puis **double-clic** pour le poser. **Sur Android**, le doigt qui touche le fantome le deplace sans bouger la camera ; un doigt sur une zone autour deplace la carte. Le **X rouge** vend l'objet, la **fleche circulaire** le tourne. **Les routes et decorations ne se transformed pas en fantome** : les maintenir deplace la camera.
+- **Deplacement en fantome** : maintiens le doigt/souris sur un batiment pour le transformer en **fantome**. Glisse pour le deplacer, puis utilise la **troisième icône à quatre flèches** pour le poser définitivement. **Sur Android**, le doigt qui touche le fantome le deplace sans bouger la camera ; un doigt sur une zone autour deplace la carte sans modifier le fantome. Le **X rouge** vend l'objet, la **fleche circulaire** le tourne. **Les routes, trottoirs et decorations ne se transforment pas en fantome** : les maintenir deplace la camera.
 - **Pose prioritaire** : en mode construction, toucher une case place l'objet sans ouvrir la fiche du bâtiment voisin.
 - **Rotation** : bouton **Rotation** ou touche **R**, par pas de **90°** jusqu'à **360°**. La fiche d'un bâtiment déjà placé propose aussi **Tourner 90°**.
-- **Aperçu transparent** : l'objet fantôme suit le doigt ou la souris pour aider à le positionner.
+- **Aperçu transparent** : le fantôme de construction apparaît dès la sélection. Sur téléphone, le toucher du fantôme le déplace sur la grille ; le toucher d'une autre zone déplace la camera sans le déplacer. Une case valide est bleue, une case invalide est rouge.
 - **Pose continue** : apres chaque placement, le jeu **reste en mode pose** avec le fantome de l'objet. Tu peux poser plusieurs objets de suite. En bas a gauche : le **X rouge** annule le mode pose, et a sa **droite** la **fleche circulaire** change la rotation.
 - **Notifications** : un message jaune en haut de l'ecran t'avertit quand des batiments ont de l'argent a recuperer (« Va leur dire bonjour ! »).
 - **Route** : gratuite, **2x2 cases**, avec trottoirs et lignes blanches, sans passage piéton. Le **X rouge** arrête le mode pose ; le **bouton flèche circulaire** change sa rotation. Les routes voisines forment automatiquement des lignes droites, des **virages a 90°** et des carrefours.
-- **Chemin** : gratuit, **1x1 case**, style **terre** (marron). Meme systeme de connexion automatique que les routes (lignes, virages, carrefours). Les chemins et routes se connectent entre eux.
+- **Chemin** : gratuit, **2x2 cases**, style **terre** (marron). Meme systeme de connexion automatique que les routes (lignes, virages, carrefours). Les chemins et routes se connectent entre eux.
+- **Trottoirs** : **1x1 case**, avec le même tracé par glisser-déposer, les fantômes et les validations que les routes et chemins. Les voitures restent limitées aux routes et chemins.
 - **Trafic** : des **personnages** (petits bonhommes) marchent librement sur toute la terre (pas dans l'eau), et des **voitures** circulent sur les routes de ta ville. Ils apparaissent regulierement.
 
 ## Collecte des revenus
@@ -172,7 +173,7 @@ Chaque commerce de proximité a son **design 3D unique** selon sa spécialité.
 - Choisis une **catégorie**, puis un **batiment**, puis touche une case d'**herbe libre**.
 - Tu commences avec **500** d'argent.
 - Les habitants **arrivent** si le bonheur est d'au moins 50 ; s'il passe sous 40, des habitants **partent**.
-- **Taille des objets** : les **routes** occupent **2x2 cases**, les **decorations** (arbres, rochers, fontaines) **2x2**, les **parcs** **3x3**, et les **batiments** **4x4** (le centre commercial aussi **4x4**).
+- **Taille des objets** : les **routes** et **chemins** occupent **2x2 cases**, les **trottoirs** **1x1**, les **decorations** (arbres, rochers, fontaines) **2x2**, les **parcs** **3x3**, le **commerce** **3x3 sur deux étages**, et les autres **batiments** **4x4** (le centre commercial aussi **4x4**).
 - **Pas d'empilement** : tu ne peux pas poser un objet sur une case deja occupee. Le fantome devient **rouge** quand la position est invalide.
 - **Socle en beton** : les batiments ont un socle en beton (gris clair, comme les trottoirs) qui remplit leur empreinte et joint parfaitement les routes voisines.
 - **Après une vente** : le jeu retourne automatiquement à l'**écran de base** (mode Explorer, panneaux fermés).

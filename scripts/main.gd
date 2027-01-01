@@ -5,6 +5,10 @@ const TAP_MAX_MOVE := 12.0
 const TOUCH_MOUSE_GUARD_MS := 250
 const TOUCH_GESTURE_MIN_TOTAL := 4.0
 const TOUCH_GESTURE_AXIS_RATIO := 1.2
+const TOUCH_STROKE_DEADZONE_PX := 8.0
+const TOUCH_STROKE_MIN_MOVE := 0.25
+const TOUCH_STROKE_LOCK_MIN := 0.45
+const TOUCH_STROKE_TURN_THRESHOLD := 1.0
 const BUILD_CELL := 2.0
 const MAP_CELLS := 125
 const MAX_LEVEL := 100
@@ -127,6 +131,11 @@ var road_stroke_ghosts: Dictionary = {}
 var road_stroke_invalid_cells: Dictionary = {}
 var road_stroke_last_point := Vector3.ZERO
 var road_stroke_has_last_point := false
+var road_stroke_touch := false
+var road_stroke_last_screen := Vector2.ZERO
+var road_stroke_start_point := Vector3.ZERO
+var road_stroke_lock_axis := "none"
+var road_stroke_lock_point := Vector3.ZERO
 var road_ghost_materials: Dictionary = {}
 var current_category := "service"
 var argent := 500
@@ -186,9 +195,6 @@ var moving_original: Node3D = null
 var moving_from_cell := Vector2i(-1, -1)
 var moving_to_cell := Vector2i(-1, -1)
 var moving_valid := false
-var hand_texture: ImageTexture
-var hand_texture_red: ImageTexture
-var hand_cursor: TextureRect
 var demolish_hover_cell := Vector2i(-1, -1)
 var demolish_click_cell := Vector2i(-1, -1)
 var demolish_last_pick_msec := -1000
@@ -206,8 +212,6 @@ var last_touch_msec := -1000
 var last_tap_time := 0.0
 var last_tap_cell := Vector2i(-1, -1)
 var notification_timer := 0.0
-var ghost_tap_count := 0
-var ghost_last_tap_time := 0.0
 var road_edit_mode := false
 var road_edit_cells: Dictionary = {}
 var road_edit_selected: Dictionary = {}
@@ -497,7 +501,7 @@ func _setup_ui() -> void:
 	move_item_button.offset_bottom = -20.0
 	move_item_button.icon = _make_move_icon()
 	move_item_button.expand_icon = true
-	move_item_button.tooltip_text = "Deplacer ou annuler le fantome"
+	move_item_button.tooltip_text = "Valider la nouvelle position du fantome"
 	move_item_button.visible = false
 	move_item_button.pressed.connect(_toggle_move_action)
 	layer.add_child(move_item_button)
@@ -567,14 +571,7 @@ func _setup_ui() -> void:
 	book_button.pressed.connect(_toggle_menu.bind(true))
 	layer.add_child(book_button)
 
-	hand_texture = _make_hand_icon()
-	hand_texture_red = _make_hand_icon(true)
-	hand_cursor = TextureRect.new()
-	hand_cursor.texture = hand_texture
-	hand_cursor.size = Vector2(48, 48)
-	hand_cursor.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hand_cursor.visible = false
-	layer.add_child(hand_cursor)
+	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 	hover_panel = PanelContainer.new()
 	hover_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hover_panel.visible = false
@@ -586,7 +583,6 @@ func _setup_ui() -> void:
 	hover_label = _make_label(40)
 	hover_label.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
 	hover_panel.add_child(hover_label)
-	_update_cursor_appearance()
 	_select_category("service")
 
 
@@ -630,28 +626,8 @@ func _make_label(font_size: int) -> Label:
 	return label
 
 
-func _cursor_texture() -> ImageTexture:
-	if mode == "demolish" and hand_texture_red != null:
-		return hand_texture_red
-	return hand_texture
-
-
-func _update_cursor_appearance() -> void:
-	var texture := _cursor_texture()
-	if texture == null:
-		return
-	Input.set_custom_mouse_cursor(texture, Input.CURSOR_ARROW, Vector2(12, 4))
-	Input.set_custom_mouse_cursor(texture, Input.CURSOR_POINTING_HAND, Vector2(12, 4))
-	if hand_cursor != null:
-		hand_cursor.texture = texture
-
-
 func _update_hand_cursor_position(screen_pos: Vector2) -> void:
 	hover_position = screen_pos
-	if hand_cursor != null:
-		hand_cursor.texture = _cursor_texture()
-		hand_cursor.position = screen_pos - Vector2(12, 4)
-		hand_cursor.visible = last_input_touch
 
 
 func _update_hand_cursor(screen_pos: Vector2) -> void:
@@ -756,7 +732,6 @@ func _select_tool(kind: String) -> void:
 	build_rotation_manual = false
 	if kind == "explorer":
 		mode = "explorer"
-		_update_cursor_appearance()
 		_set_selected("Mode : Explorer - touche un arbre ou une roche")
 		_update_road_controls()
 		return
@@ -764,7 +739,6 @@ func _select_tool(kind: String) -> void:
 		if road_edit_mode:
 			_exit_road_edit_mode()
 		mode = "demolish"
-		_update_cursor_appearance()
 		_set_selected("Mode suppression : survole un objet puis clique pour le vendre")
 		_toggle_menu(false)
 		_update_road_controls()
@@ -772,12 +746,10 @@ func _select_tool(kind: String) -> void:
 	if not DEFS.has(kind):
 		return
 	if level < DEFS[kind]["unlock"]:
-		_update_cursor_appearance()
 		_update_road_controls()
 		return
 	build_rotation = 0
 	mode = kind
-	_update_cursor_appearance()
 	var cost_text := "gratuit"
 	if int(DEFS[kind]["cost"]) > 0:
 		cost_text = str(DEFS[kind]["cost"])
@@ -785,6 +757,21 @@ func _select_tool(kind: String) -> void:
 	if rotation_button != null:
 		rotation_button.text = "Rotation : 0°"
 	_toggle_menu(false)
+	if is_inside_tree() and island != null and camera != null:
+		var viewport_size := get_viewport().get_visible_rect().size
+		if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
+			viewport_size = Vector2(1280, 720)
+		var initial_positions := [
+			viewport_size * Vector2(0.5, 0.5),
+			viewport_size * Vector2(0.5, 0.65),
+			viewport_size * Vector2(0.5, 0.35),
+			viewport_size * Vector2(0.35, 0.5),
+			viewport_size * Vector2(0.65, 0.5)
+		]
+		for initial_position in initial_positions:
+			_update_ghost(initial_position)
+			if ghost_node != null and ghost_node.visible:
+				break
 	_update_road_controls()
 
 
@@ -829,6 +816,11 @@ func _clear_road_stroke() -> void:
 	road_stroke_active = false
 	road_stroke_has_last_point = false
 	road_stroke_last_point = Vector3.ZERO
+	road_stroke_touch = false
+	road_stroke_last_screen = Vector2.ZERO
+	road_stroke_start_point = Vector3.ZERO
+	road_stroke_lock_axis = "none"
+	road_stroke_lock_point = Vector3.ZERO
 
 
 func _set_ghost_material(node: Node) -> void:
@@ -1015,8 +1007,47 @@ func _begin_road_stroke(screen_pos: Vector2) -> void:
 		return
 	road_stroke_last_point = hit
 	road_stroke_has_last_point = true
+	road_stroke_touch = last_input_touch
+	road_stroke_last_screen = screen_pos
+	road_stroke_start_point = hit
+	road_stroke_lock_point = hit
+	road_stroke_lock_axis = "none"
 	_add_road_stroke_cell(world_to_build_cell(hit))
 	_set_selected("Maintiens le clic et glisse pour tracer la voirie")
+
+
+func _stabilize_touch_stroke(screen_pos: Vector2, hit: Vector3) -> Variant:
+	if screen_pos.distance_to(road_stroke_last_screen) < TOUCH_STROKE_DEADZONE_PX:
+		return null
+	var delta := hit - road_stroke_start_point
+	if road_stroke_lock_axis == "none":
+		if delta.length() < TOUCH_STROKE_MIN_MOVE:
+			return null
+		var abs_x := absf(delta.x)
+		var abs_z := absf(delta.z)
+		var dominant := maxf(abs_x, abs_z)
+		var secondary := minf(abs_x, abs_z)
+		if dominant >= TOUCH_STROKE_LOCK_MIN and secondary < TOUCH_STROKE_MIN_MOVE:
+			road_stroke_lock_axis = "x" if abs_x >= abs_z else "z"
+			road_stroke_lock_point = road_stroke_start_point
+	if road_stroke_lock_axis != "none":
+		var locked := hit
+		var deviation := 0.0
+		if road_stroke_lock_axis == "x":
+			locked.z = road_stroke_lock_point.z
+			deviation = absf(hit.z - road_stroke_lock_point.z)
+		else:
+			locked.x = road_stroke_lock_point.x
+			deviation = absf(hit.x - road_stroke_lock_point.x)
+		if deviation > TOUCH_STROKE_TURN_THRESHOLD:
+			road_stroke_lock_axis = "none"
+			road_stroke_start_point = road_stroke_last_point
+			road_stroke_lock_point = hit
+		else:
+			road_stroke_last_screen = screen_pos
+			return locked
+	road_stroke_last_screen = screen_pos
+	return hit
 
 
 func _extend_road_stroke(screen_pos: Vector2) -> void:
@@ -1028,12 +1059,22 @@ func _extend_road_stroke(screen_pos: Vector2) -> void:
 		return
 	if not road_stroke_has_last_point:
 		road_stroke_last_point = hit
+		road_stroke_last_screen = screen_pos
+		road_stroke_start_point = hit
+		road_stroke_lock_point = hit
+		road_stroke_lock_axis = "none"
 		road_stroke_has_last_point = true
 		_add_road_stroke_cell(world_to_build_cell(hit))
 		return
-	for cell in _road_cells_between(road_stroke_last_point, hit):
+	var stroke_hit: Vector3 = hit
+	if road_stroke_touch:
+		var stabilized = _stabilize_touch_stroke(screen_pos, hit)
+		if stabilized == null:
+			return
+		stroke_hit = stabilized
+	for cell in _road_cells_between(road_stroke_last_point, stroke_hit):
 		_add_road_stroke_cell(cell)
-	road_stroke_last_point = hit
+	road_stroke_last_point = stroke_hit
 	road_stroke_has_last_point = true
 
 
@@ -1225,9 +1266,10 @@ func _begin_item_move(cell: Vector2i) -> void:
 	moving_ghost.rotation = original.rotation
 	moving_ghost.scale = original.scale
 	_set_ghost_material(moving_ghost)
+	moving_ghost.set_meta("valid", true)
 	add_child(moving_ghost)
 	original.visible = false
-	_set_selected("Glisse pour deplacer - relache pour poser")
+	_set_selected("Glisse pour deplacer - utilise la troisieme icône pour valider")
 	_update_item_action_controls()
 	touch_roles.clear()
 	if touches.size() == 1:
@@ -1254,21 +1296,29 @@ func _can_move_item(target: Vector2i, from: Vector2i) -> bool:
 	return not island.nature_near(center, _building_radius(def))
 
 
-func _touch_on_moving_item(screen_pos: Vector2) -> bool:
-	if moving_ghost == null or camera == null or not is_instance_valid(moving_ghost):
+func _touch_on_node(node: Node3D, screen_pos: Vector2) -> bool:
+	if node == null or camera == null or not is_instance_valid(node) or not node.visible:
 		return false
 	var ray_origin := camera.project_ray_origin(screen_pos)
 	var ray_direction := camera.project_ray_normal(screen_pos).normalized()
-	if moving_ghost.has_meta("pick_aabb"):
-		var box: AABB = moving_ghost.get_meta("pick_aabb")
-		var inverse := moving_ghost.global_transform.affine_inverse()
+	if node.has_meta("pick_aabb"):
+		var box: AABB = node.get_meta("pick_aabb")
+		var inverse := node.global_transform.affine_inverse()
 		var local_origin := inverse * ray_origin
 		var local_direction := inverse.basis * ray_direction
 		return _ray_aabb_distance(local_origin, local_direction, box) >= 0.0
-	if camera.is_position_behind(moving_ghost.global_position):
+	if camera.is_position_behind(node.global_position):
 		return false
-	var center := moving_ghost.global_position + Vector3(0, moving_ghost.scale.y, 0)
+	var center := node.global_position + Vector3(0, node.scale.y, 0)
 	return camera.unproject_position(center).distance_to(screen_pos) <= 100.0
+
+
+func _touch_on_moving_item(screen_pos: Vector2) -> bool:
+	return _touch_on_node(moving_ghost, screen_pos)
+
+
+func _touch_on_placement_ghost(screen_pos: Vector2) -> bool:
+	return _touch_on_node(ghost_node, screen_pos)
 
 
 func _update_moving_ghost(screen_pos: Vector2) -> void:
@@ -1290,6 +1340,9 @@ func _update_moving_ghost(screen_pos: Vector2) -> void:
 	moving_ghost.visible = true
 	moving_to_cell = cell
 	moving_valid = _can_move_item(cell, moving_from_cell)
+	if moving_ghost.get_meta("valid", true) != moving_valid:
+		moving_ghost.set_meta("valid", moving_valid)
+		_set_ghost_material_color(moving_ghost, moving_valid)
 
 
 func _commit_item_move() -> void:
@@ -1298,8 +1351,13 @@ func _commit_item_move() -> void:
 		return
 	var old_cell := moving_from_cell
 	var new_cell := moving_to_cell
-	if not moving_valid or new_cell == old_cell:
-		_cancel_item_move()
+	if not moving_valid:
+		moving_ghost.set_meta("valid", false)
+		_set_ghost_material_color(moving_ghost, false)
+		_message("Position invalide : choose une case libre et constructive")
+		return
+	if new_cell == old_cell:
+		_message("Deplace l'objet avant de valider sa nouvelle position")
 		return
 	var b: Dictionary = buildings[old_cell]
 	var def: Dictionary = DEFS[b["type"]]
@@ -1395,7 +1453,6 @@ func _return_to_base() -> void:
 	build_rotation = 0
 	build_rotation_manual = false
 	_clear_demolish_hover()
-	_update_cursor_appearance()
 	_clear_ghost()
 	if info_panel != null:
 		info_panel.visible = false
@@ -1429,7 +1486,7 @@ func _toggle_move_action() -> void:
 	if action_cell.x < 0 or not buildings.has(action_cell):
 		return
 	if moving_ghost != null:
-		_cancel_item_move()
+		_commit_item_move()
 	else:
 		_begin_item_move(action_cell)
 
@@ -1460,7 +1517,7 @@ func _on_long_press(screen_pos: Vector2) -> void:
 func _release_long_press(screen_pos: Vector2) -> void:
 	if moving_ghost != null:
 		_update_moving_ghost(screen_pos)
-		_set_selected("Double-clic pour poser - X pour annuler")
+		_set_selected("Utilise la troisieme icône pour valider - X pour annuler")
 	pan_after_press = false
 	long_press_done = false
 	press_active = false
@@ -1957,7 +2014,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			_update_ghost(event.position)
 		if camera_moved:
-			if ghost_node != null:
+			if ghost_node != null and not last_input_touch:
 				ghost_node.visible = false
 			_update_hand_cursor_position(event.position)
 		else:
@@ -1973,7 +2030,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				else:
 					touch_roles[event.index] = "camera"
 			else:
-				touch_roles[event.index] = "camera"
+				var placement_role := "camera"
+				if not _is_voirie_type(mode) and _touch_on_placement_ghost(event.position):
+					placement_role = "item"
+				touch_roles[event.index] = placement_role
 			if touches.size() == 1:
 				tap_candidate = true
 				moved = 0.0
@@ -1984,7 +2044,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					_update_demolish_hover(event.position, true)
 					demolish_click_cell = demolish_hover_cell
 				if moving_ghost == null:
-					press_active = mode != "demolish" and not _is_voirie_type(mode)
+					press_active = mode != "demolish" and not _is_voirie_type(mode) and touch_roles.get(event.index, "camera") != "item"
 					press_elapsed = 0.0
 					press_start = event.position
 					press_checked = false
@@ -1993,7 +2053,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					pan_after_press = false
 					if _is_voirie_type(mode):
 						_begin_road_stroke(event.position)
-					else:
+					elif touch_roles.get(event.index, "camera") == "item":
 						_update_ghost(event.position)
 			else:
 				tap_candidate = false
@@ -2017,9 +2077,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif long_press_done and touches.size() == 1:
 				_release_long_press(event.position)
 			else:
-				_update_ghost(event.position)
-				if touches.size() == 1 and tap_candidate and moved <= TAP_MAX_MOVE:
-					handle_tap(event.position)
+				if touch_role == "item" or (tap_candidate and moved <= TAP_MAX_MOVE):
+					_update_ghost(event.position)
+					if touches.size() == 1 and tap_candidate and moved <= TAP_MAX_MOVE:
+						handle_tap(event.position)
 			touch_roles.erase(event.index)
 			touches.erase(event.index)
 			tap_candidate = false
@@ -2064,17 +2125,22 @@ func _unhandled_input(event: InputEvent) -> void:
 				if _handle_two_finger_gesture(previous_positions):
 					camera_moved = true
 		else:
-			if touches.size() == 1 and moved <= TAP_MAX_MOVE:
-				_update_ghost(event.position)
+			if touches.size() == 1:
+				if touch_roles.get(event.index, "camera") == "item":
+					_update_ghost(event.position)
+				elif moved <= TAP_MAX_MOVE and not _is_building_placement_mode():
+					_update_ghost(event.position)
 			if touches.size() >= 2:
-				_clear_ghost()
-				if _handle_two_finger_gesture(previous_positions):
-					camera_moved = true
-			elif moved > TAP_MAX_MOVE:
+				if not _has_item_touch():
+					if not _is_building_placement_mode():
+						_clear_ghost()
+					if _handle_two_finger_gesture(previous_positions):
+						camera_moved = true
+			elif moved > TAP_MAX_MOVE and touch_roles.get(event.index, "camera") != "item":
 				_pan(delta)
 				camera_moved = true
 		if camera_moved:
-			if ghost_node != null:
+			if ghost_node != null and not last_input_touch:
 				ghost_node.visible = false
 			_update_hand_cursor_position(event.position)
 		else:
@@ -2094,18 +2160,8 @@ func handle_tap(screen_pos: Vector2) -> void:
 			_exit_road_edit_mode()
 		return
 	if moving_ghost != null:
-		var now := Time.get_ticks_msec() / 1000.0
-		if ghost_tap_count == 1 and now - ghost_last_tap_time < 0.6:
-			if moving_valid and moving_to_cell != moving_from_cell:
-				_commit_item_move()
-			else:
-				_cancel_item_move()
-			ghost_tap_count = 0
-		else:
-			ghost_tap_count = 1
-			ghost_last_tap_time = now
-			_update_moving_ghost(screen_pos)
-			_message("Double-clic pour poser l'objet !")
+		_update_moving_ghost(screen_pos)
+		_message("Utilise la troisieme icône pour valider le deplacement")
 		return
 	if mode == "demolish":
 		_sell_at_screen(screen_pos)
@@ -2168,7 +2224,7 @@ func world_to_build_cell(p: Vector3) -> Vector2i:
 	return Vector2i(floori((p.x + MAP_CELLS * BUILD_CELL / 2.0) / BUILD_CELL), floori((p.z + MAP_CELLS * BUILD_CELL / 2.0) / BUILD_CELL))
 
 
-func _road_neighbors(cell: Vector2i, planned: Dictionary = {}) -> Dictionary:
+func _road_neighbors(cell: Vector2i, planned: Dictionary = {}, traffic_only: bool = false) -> Dictionary:
 	var result := {}
 	var primary = cell_to_primary.get(cell, planned.get(cell, null))
 	if primary == null:
@@ -2177,12 +2233,17 @@ func _road_neighbors(cell: Vector2i, planned: Dictionary = {}) -> Dictionary:
 	var rotation := build_rotation
 	if buildings.has(primary):
 		var b: Dictionary = buildings[primary]
-		if not _is_road_type(b["type"]):
+		if traffic_only:
+			if not _is_traffic_road_type(b["type"]):
+				return result
+		elif not _is_road_type(b["type"]):
 			return result
 		def = DEFS[b["type"]]
 		rotation = int(b.get("rotation", 0))
 	elif planned.has(primary):
 		if not DEFS.has(mode):
+			return result
+		if traffic_only and not _is_traffic_road_type(mode):
 			return result
 		def = DEFS[mode]
 	else:
@@ -2200,7 +2261,12 @@ func _road_neighbors(cell: Vector2i, planned: Dictionary = {}) -> Dictionary:
 			if neighbor_primary != null and neighbor_primary != primary:
 				var neighbor_is_road := planned.has(neighbor_primary)
 				if buildings.has(neighbor_primary):
-					neighbor_is_road = _is_road_type(buildings[neighbor_primary]["type"])
+					if traffic_only:
+						neighbor_is_road = _is_traffic_road_type(buildings[neighbor_primary]["type"])
+					else:
+						neighbor_is_road = _is_road_type(buildings[neighbor_primary]["type"])
+				elif traffic_only and not _is_traffic_road_type(mode):
+					neighbor_is_road = false
 				if neighbor_is_road:
 					connected = true
 					break
@@ -2357,12 +2423,12 @@ func _spawn_traffic_agent() -> void:
 func _spawn_car() -> void:
 	var road_cells: Array = []
 	for cell in buildings:
-		if _is_road_type(buildings[cell]["type"]):
+		if _is_traffic_road_type(buildings[cell]["type"]):
 			road_cells.append(cell)
 	if road_cells.is_empty():
 		return
 	var start_cell: Vector2i = road_cells[rng.randi_range(0, road_cells.size() - 1)]
-	var neighbors := _road_neighbors(start_cell)
+	var neighbors := _road_neighbors(start_cell, {}, true)
 	if neighbors.is_empty():
 		return
 	var dirs := neighbors.keys()
@@ -2515,7 +2581,7 @@ func _update_car(agent: Dictionary, delta: float, index: int, to_remove: Array) 
 	agent["progress"] += delta * agent["speed"]
 	if agent["progress"] >= 1.0:
 		var next_from: Vector2i = agent["to"]
-		var neighbors := _road_neighbors(next_from)
+		var neighbors := _road_neighbors(next_from, {}, true)
 		neighbors.erase(_direction_between(next_from, agent["from"]))
 		if neighbors.is_empty():
 			to_remove.append(index)
@@ -2681,7 +2747,6 @@ func _cancel_road_mode() -> void:
 	mode = "explorer"
 	build_rotation = 0
 	build_rotation_manual = false
-	_update_cursor_appearance()
 	_set_selected("Mode Explorer - pose annulee")
 	_update_road_controls()
 
@@ -2957,7 +3022,6 @@ func _toggle_menu(open: bool) -> void:
 		if mode == "demolish":
 			mode = "explorer"
 			_clear_demolish_hover()
-			_update_cursor_appearance()
 	menu_panel.visible = open
 	_update_road_controls()
 
@@ -3063,21 +3127,6 @@ func _make_rotation_icon() -> ImageTexture:
 	_icon_circle(img, 24, 24, 12, Color(0, 0, 0, 0))
 	_icon_rect(img, 29, 0, 19, 13, Color(0, 0, 0, 0))
 	_icon_triangle(img, 39, 13, 7, 11, color)
-	return ImageTexture.create_from_image(img)
-
-
-func _make_hand_icon(red: bool = false) -> ImageTexture:
-	var img := Image.create(48, 48, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
-	var outline := Color(0.45, 0.08, 0.06) if red else Color(0.25, 0.18, 0.12)
-	var skin := Color(0.95, 0.25, 0.20) if red else Color(0.95, 0.75, 0.55)
-	_icon_rect(img, 12, 20, 26, 22, outline)
-	_icon_rect(img, 15, 23, 20, 16, skin)
-	for x in [13, 20, 27, 34]:
-		_icon_rect(img, x, 6, 7, 18, outline)
-		_icon_rect(img, x + 2, 8, 3, 14, skin)
-	_icon_rect(img, 5, 22, 12, 9, outline)
-	_icon_rect(img, 8, 24, 8, 5, skin)
 	return ImageTexture.create_from_image(img)
 
 
@@ -3943,11 +3992,19 @@ func _filter_defs() -> void:
 
 
 func _is_road_type(type: String) -> bool:
+	return _is_voirie_type(type)
+
+
+func _is_traffic_road_type(type: String) -> bool:
 	return type == "route" or type == "chemin"
 
 
 func _is_voirie_type(type: String) -> bool:
 	return DEFS.has(type) and str(DEFS[type].get("cat", "")) == "voirie"
+
+
+func _is_building_placement_mode() -> bool:
+	return DEFS.has(mode) and not _is_voirie_type(mode)
 
 
 func _setup_sizes() -> void:
@@ -3963,6 +4020,8 @@ func _setup_sizes() -> void:
 			var current: int = int(def.get("size", 1))
 			def["size"] = mini(current + 1, 4)
 		elif kind == "parc":
+			def["size"] = 3
+		elif kind == "commerce":
 			def["size"] = 3
 		elif kind == "centre_commercial":
 			def["size"] = 4
