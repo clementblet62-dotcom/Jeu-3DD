@@ -1,18 +1,19 @@
 extends RefCounted
 
+const Economy = preload("res://scripts/economy_config.gd")
 const RESOURCE_KEYS := ["electricity", "water", "gas"]
 const RESOURCE_NAMES := {"electricity": "Électricité", "water": "Eau", "gas": "Gaz"}
 const RESOURCE_UNITS := {"electricity": "kWh", "water": "m³", "gas": "m³"}
 const RESOURCE_SENDERS := {"electricity": "Fournisseur d'électricité", "water": "Service des eaux", "gas": "Fournisseur de gaz"}
-const TARIFFS := {"electricity": 0.12, "water": 0.08, "gas": 0.10}
-const FIXED_INVOICE_FEE := 0.50
+const TARIFFS := Economy.TARIFFS
+const FIXED_INVOICE_FEE := Economy.FIXED_INVOICE_FEE
 const UTILITY_GROUPS := {"electricity": "Électricité", "water": "Eau", "gas": "Gaz"}
 const UTILITY_DEFS := {
-	"eolienne": {"name": "Éolienne", "group": "electricity", "size_x": 1, "size_z": 1, "cost": 80, "xp": 10, "unlock": 1, "production": 40.0, "supply": 0.0, "storage": 20.0, "distribution": 0.0, "maintenance": 1.0, "efficiency": 0.80, "animated": true},
+	"eolienne": {"name": "Éolienne", "group": "electricity", "size_x": 2, "size_z": 2, "cost": 80, "xp": 10, "unlock": 1, "production": 40.0, "supply": 0.0, "storage": 20.0, "distribution": 0.0, "maintenance": 1.0, "efficiency": 0.80, "animated": true},
 	"centrale_electrique": {"name": "Centrale électrique", "group": "electricity", "size_x": 5, "size_z": 5, "cost": 350, "xp": 30, "unlock": 5, "production": 180.0, "supply": 0.0, "storage": 80.0, "distribution": 0.0, "maintenance": 8.0, "efficiency": 0.95, "animated": false},
 	"champ_solaire": {"name": "Champ de panneaux solaires", "group": "electricity", "size_x": 7, "size_z": 7, "cost": 500, "xp": 40, "unlock": 10, "production": 140.0, "supply": 0.0, "storage": 60.0, "distribution": 0.0, "maintenance": 4.0, "efficiency": 0.75, "animated": false},
 	"usine_nucleaire": {"name": "Usine nucléaire", "group": "electricity", "size_x": 10, "size_z": 12, "cost": 1200, "xp": 70, "unlock": 20, "production": 650.0, "supply": 0.0, "storage": 250.0, "distribution": 0.0, "maintenance": 20.0, "efficiency": 0.98, "animated": false},
-	"chateau_eau": {"name": "Château d'eau", "group": "water", "size_x": 1, "size_z": 1, "cost": 70, "xp": 8, "unlock": 1, "production": 0.0, "supply": 20.0, "storage": 80.0, "distribution": 60.0, "maintenance": 1.0, "efficiency": 0.90, "animated": false, "use": {"electricity": 0.5}},
+	"chateau_eau": {"name": "Château d'eau", "group": "water", "size_x": 2, "size_z": 2, "cost": 70, "xp": 8, "unlock": 1, "production": 0.0, "supply": 20.0, "storage": 80.0, "distribution": 60.0, "maintenance": 1.0, "efficiency": 0.90, "animated": false, "use": {"electricity": 0.5}},
 	"reservoir_eau": {"name": "Réservoir d'eau", "group": "water", "size_x": 4, "size_z": 6, "cost": 300, "xp": 25, "unlock": 5, "production": 0.0, "supply": 100.0, "storage": 300.0, "distribution": 220.0, "maintenance": 6.0, "efficiency": 0.95, "animated": false, "use": {"electricity": 2.0}},
 	"station_compression_gaz": {"name": "Station de compression", "group": "gas", "size_x": 4, "size_z": 4, "cost": 400, "xp": 35, "unlock": 12, "production": 0.0, "supply": 50.0, "storage": 100.0, "distribution": 80.0, "maintenance": 7.0, "efficiency": 0.90, "animated": false, "use": {"electricity": 2.0}},
 	"terminal_gazier": {"name": "Terminal gazier", "group": "gas", "size_x": 6, "size_z": 8, "cost": 900, "xp": 60, "unlock": 20, "production": 0.0, "supply": 150.0, "storage": 350.0, "distribution": 250.0, "maintenance": 15.0, "efficiency": 0.95, "animated": false, "use": {"electricity": 4.0}}
@@ -122,6 +123,10 @@ static func category_for_building(kind: String, def: Dictionary) -> String:
 static func cost_for_building(kind: String, def: Dictionary) -> Dictionary:
 	var defaults: Dictionary = PUBLIC_COST_DEFS.get(kind, {})
 	var category := category_for_building(kind, def)
+	if def.get("cat", "") == "commodites" and not def.has("maintenance"):
+		return {"operating": 0.0, "maintenance": 0.0, "personnel": 0.0, "equipment": 0.0, "total": 0.0}
+	if (def.get("utility", false) or def.get("public_service", false) or def.get("collective_residence", false) or def.get("urban_maintenance", false)) and int(def.get("cost", 0)) > 0:
+		defaults = Economy.cost_breakdown(kind, int(def["cost"]))
 	var fallback: Dictionary = CATEGORY_FALLBACK_COSTS.get(category, {})
 	var operating := float(def.get("operating", defaults.get("operating", fallback.get("operating", 0.0))))
 	var maintenance := float(def.get("maintenance", defaults.get("maintenance", fallback.get("maintenance", 0.0))))
@@ -181,7 +186,7 @@ static func housing_residents_for_cell(buildings: Dictionary, defs: Dictionary, 
 		var kind: String = b["type"]
 		if not defs.has(kind) or defs[kind]["cat"] != "habitation":
 			continue
-		var capacity := 10 + (clampi(int(b.get("level", 1)), 1, 10) - 1) * 2
+		var capacity := int(defs[kind].get("capacity", 10 + (clampi(int(b.get("level", 1)), 1, 10) - 1) * 2)) if defs[kind].get("collective_residence", false) else 10 + (clampi(int(b.get("level", 1)), 1, 10) - 1) * 2
 		total_capacity += capacity
 		if cell == target_cell:
 			target_capacity = capacity
@@ -218,6 +223,7 @@ func calculate_report(buildings: Dictionary, defs: Dictionary, population_value:
 		"coverage": {},
 		"happiness": 100.0,
 		"total_daily_cost": 0.0,
+		"other_daily_cost": 0.0,
 		"gas_active": gas_active(level_value),
 		"population": population_value
 	}
@@ -236,6 +242,8 @@ func calculate_report(buildings: Dictionary, defs: Dictionary, population_value:
 		var building_level := clampi(int(b.get("level", 1)), 1, 10)
 		var category := category_for_building(kind, def)
 		var cost := cost_for_building(kind, def)
+		if def.get("urban_maintenance", false) or def.get("collective_residence", false):
+			report["other_daily_cost"] += float(cost["total"])
 		if not category.is_empty():
 			var bucket: Dictionary = report["costs"][category]
 			bucket["count"] += 1
@@ -274,7 +282,7 @@ func calculate_report(buildings: Dictionary, defs: Dictionary, population_value:
 			report["distribution"][group] += float(def.get("distribution", 0.0))
 			report["maintenance"][group] += float(def.get("maintenance", 0.0))
 		elif def["cat"] == "habitation":
-			var capacity := 10 + (building_level - 1) * 2
+			var capacity := int(def.get("capacity", 10 + (building_level - 1) * 2)) if def.get("collective_residence", false) else 10 + (building_level - 1) * 2
 			housing.append({"cell": cell, "level": building_level, "capacity": capacity})
 			total_housing_capacity += capacity
 		if def.get("utility", false) or def["cat"] == "proximite" or def["cat"] == "commercial" or def["cat"] == "entreprise" or def["cat"] == "usine" or def["cat"] == "services_publics":
@@ -299,6 +307,7 @@ func calculate_report(buildings: Dictionary, defs: Dictionary, population_value:
 			bucket["consumption_cost"] = float(report["consumption"][category]) * float(TARIFFS[category])
 		bucket["total"] = float(bucket["operating"]) + float(bucket["maintenance"]) + float(bucket["personnel"]) + float(bucket["equipment"]) + float(bucket["consumption_cost"])
 		report["total_daily_cost"] += float(bucket["total"])
+	report["total_daily_cost"] += float(report["other_daily_cost"])
 	report["coverage"] = calculate_coverage(report, level_value)
 	report["happiness"] = calculate_happiness(report)
 	return report
@@ -532,8 +541,9 @@ func _generate_billing(report: Dictionary, billing_day: int, consumption: Dictio
 		maintenance_total += float(section["maintenance"])
 		if float(section["total"]) > 0.01 or (category in RESOURCE_KEYS and float(consumption.get(category, 0.0)) > 0.01):
 			has_charges = true
-	if not has_charges:
+	if not has_charges and float(report.get("other_daily_cost", 0.0)) <= 0.01:
 		return created
+	total += float(report.get("other_daily_cost", 0.0))
 	total += FIXED_INVOICE_FEE
 	var id := "global_%d" % billing_day
 	if invoice_by_id(id) != null:
@@ -551,8 +561,9 @@ func _generate_billing(report: Dictionary, billing_day: int, consumption: Dictio
 		"consumption": consumption.duplicate(true),
 		"details": consumption.duplicate(true),
 		"maintenance_total": maintenance_total,
+		"other_daily_cost": float(report.get("other_daily_cost", 0.0)),
 		"total": total,
-		"payment_amount": int(ceil(total)),
+		"payment_amount": Economy.payment_amount(total),
 		"status": "unpaid",
 		"read": false
 	}
@@ -566,7 +577,7 @@ func _generate_billing(report: Dictionary, billing_day: int, consumption: Dictio
 		"minute": BILLING_MINUTE,
 		"sender": invoice["sender"],
 		"subject": invoice["subject"],
-		"preview": "Total des charges : %.2f $" % total,
+		"preview": "Total des charges : %s" % Economy.format_exact(total),
 		"read": false,
 		"archived": false
 	})
@@ -653,6 +664,37 @@ func pay_invoice(id: String, argent_value: int, payment_day: int, payment_minute
 		message["archived"] = true
 		message["read"] = true
 	return {"ok": true, "argent": argent_value - amount, "amount": amount}
+
+
+func migrate_legacy_money(report: Dictionary) -> void:
+	var recalculated := {}
+	for invoice in invoices:
+		var consumption: Dictionary = invoice.get("consumption", invoice.get("details", {}))
+		var sections: Dictionary = {}
+		var total := FIXED_INVOICE_FEE
+		var costs: Dictionary = report.get("costs", empty_costs())
+		for category in SERVICE_CATEGORIES:
+			var section: Dictionary = costs.get(category, empty_costs()[category]).duplicate(true)
+			if category in RESOURCE_KEYS:
+				section["consumption_cost"] = maxf(0.0, float(consumption.get(category, 0.0))) * float(TARIFFS[category])
+			section["total"] = float(section["operating"]) + float(section["maintenance"]) + float(section["personnel"]) + float(section["equipment"]) + float(section["consumption_cost"])
+			sections[category] = section
+			total += float(section["total"])
+		invoice["sections"] = sections
+		invoice["other_daily_cost"] = float(report.get("other_daily_cost", 0.0))
+		total += float(report.get("other_daily_cost", 0.0))
+		invoice["total"] = total
+		invoice["payment_amount"] = Economy.payment_amount(total)
+		recalculated[str(invoice.get("id", ""))] = invoice
+		var message = message_by_id(str(invoice.get("id", "")))
+		if message != null:
+			message["preview"] = "Total des charges : %s" % Economy.format_exact(total)
+	for entry in payment_history:
+		var source = recalculated.get(str(entry.get("invoice_id", "")), null)
+		if source != null:
+			entry["amount"] = int(source["payment_amount"])
+			entry["sections"] = source["sections"].duplicate(true)
+			entry["consumption"] = source.get("consumption", entry.get("consumption", {})).duplicate(true)
 
 
 func to_dict() -> Dictionary:

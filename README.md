@@ -23,7 +23,7 @@ Un **bouton livre en bas a droite de l'ecran** ouvre une **fenetre** avec tous l
 - **Sauvegarde automatique** : ta ville est sauvegardée toutes les 30 secondes et à la fermeture. À la réouverture, tout est restauré (argent, bâtiments, niveaux, revenus en attente, arbres/roches enlevés, caméra, objectifs).
 - **Vendre un bâtiment** : dans le menu, choisis **Vendre**, puis touche un bâtiment pour le vendre et récupérer **50 %** de l'investissement.
 - **Améliorer tous les bâtiments productifs** (habitations, commerces, entreprises, usine, mairie) : touche le bâtiment pour le faire monter jusqu'au **niveau 10**. Coût d'une amélioration : **50 × le niveau actuel** (50, 100, 150... 450), pour que ce soit rapide et accessible.
-- **Objectifs** : des quêtes guident le jeu en haut de l'écran (première habitation, 10 habitants, 3 commerces, niveau 5, 500 d'argent collecté), avec des récompenses en argent et en XP.
+- **Objectifs** : des quêtes guident le jeu en haut de l'écran (première habitation, 10 habitants, 3 commerces, niveau 5, 500 000 W collectés), avec des récompenses en argent et en XP.
 
 ## Barème économique
 
@@ -44,11 +44,11 @@ La catégorie **Services publics** du menu de construction contient **huit infra
 
 | Ressource | Infrastructure | Emprise | Déblocage |
 |---|---|---:|---:|
-| Électricité | Éolienne | 1×1 | Niveau 1 |
+| Électricité | Éolienne | 2×2 | Niveau 1 |
 | Électricité | Centrale électrique | 5×5 | Niveau 5 |
 | Électricité | Champ de panneaux solaires | 7×7 | Niveau 10 |
 | Électricité | Usine nucléaire | 10×12 | Niveau 20 |
-| Eau | Château d'eau | 1×1 | Niveau 1 |
+| Eau | Château d'eau | 2×2 | Niveau 1 |
 | Eau | Réservoir d'eau | 4×6 | Niveau 5 |
 | Gaz | Station de compression | 4×4 | Niveau 12 |
 | Gaz | Terminal gazier | 6×8 | Niveau 20 |
@@ -75,8 +75,8 @@ La fiche des objets placés est agrandie pour le tactile. Un **cadre blanc horiz
 
 La catégorie **Commodités** du menu contient **30 éléments de décoration** :
 
-- **1×1 (10 argent)** : 10 arbres aux couleurs variées (Chêne, Pin, Palmier, Bouleau, Sapin, Cerisier, Olivier, Bambou, Magnolia, If), 5 rochers (Granit, Basalte, Calcaire, Schiste, Porphyre) et 5 fontaines (Ronde, Carrée, Cascade, Luxe, Moderne).
-- **2×2 (50 argent)** : 10 parcs (Fleuri, Zen, Japonais, Aventure, Aquatique, Romantique, Sportif, Écologique, Médiéval, Futuriste).
+- **Catalogue Aménagement urbain (106 modèles)** : 10 arbres aux couleurs variées (Chêne, Pin, Palmier, Bouleau, Sapin, Cerisier, Olivier, Bambou, Magnolia, If), 5 rochers (Granit, Basalte, Calcaire, Schiste, Porphyre) et 5 fontaines (Ronde, Carrée, Cascade, Luxe, Moderne).
+- **Résidences collectives (15 modèles)** : 10 parcs (Fleuri, Zen, Japonais, Aventure, Aquatique, Romantique, Sportif, Écologique, Médiéval, Futuriste).
 
 Les decorations ne modifient plus directement le bonheur. Le nouvel indicateur **Bonheur des habitants** est un pourcentage de **0 à 100 %**, calculé par moyenne pondérée des couvertures des services publics ; l’eau et l’électricité ont un poids plus important. **80–100 % : Très joyeux** (vert), **60–79 % : Moyennement joyeux** (orange), **moins de 60 % : Mécontents** (rouge). Au-dessus de 80 %, la population peut croître ; entre 60 et 79 %, elle reste stable ; sous 60 %, les départs sont progressifs selon le temps interne du jeu, sans supprimer les habitations.
 
@@ -127,9 +127,9 @@ La typographie utilise exclusivement **Rubik**, intégré au projet en **Regular
 
 ## Collecte des revenus
 
-Chaque batiment productif non résidentiel fabrique de l'argent selon sa periode. Quand un revenu est prêt, un **billet de banque vert** apparaît au-dessus du batiment.
+Chaque batiment productif non résidentiel fabrique de l'argent selon sa periode. Quand un revenu est prêt, le **pictogramme W barré** apparaît au-dessus du batiment.
 
-**Touche le billet vert** pour recevoir **l'argent ET l'XP** correspondants. Le billet disparait, et réapparaitra au prochain revenu. Les habitations continuent de générer leurs revenus, mais **aucune collecte individuelle n'est possible** : ouvre la fiche de la **mairie**, qui affiche le total de tous les revenus des habitations et permet de tout récupérer en un seul clic. Les revenus en attente sont remis à zéro après la récupération pour éviter les doubles paiements.
+**Touche le pictogramme W** pour recevoir **l'argent ET l'XP** correspondants. Le billet disparait, et réapparaitra au prochain revenu. Les habitations continuent de générer leurs revenus, mais **aucune collecte individuelle n'est possible** : ouvre la fiche de la **mairie**, qui affiche le total de tous les revenus des habitations et permet de tout récupérer en un seul clic. Les revenus en attente sont remis à zéro après la récupération pour éviter les doubles paiements.
 
 Quand plusieurs batiments non résidentiels ont de l'argent en attente, une **notification discrète à droite de l'écran** rappelle le nombre de batiments et le montant à collecter.
 
@@ -147,7 +147,7 @@ Les anciens types de bâtiments conservés dans les sauvegardes restent lisibles
 |---|---|
 | Services | Route, Parc |
 | Voirie | Route, Chemin, Trottoir, Trottoir pavé fin, **Voirie pavée** — surfaces continues et connexions automatiques |
-| Services publics | **Électricité** : éolienne 1×1, centrale 5×5, solaire 7×7, nucléaire 10×12 ; **Eau** : château 1×1, réservoir 4×6 ; **Gaz** : station 4×4, terminal 6×8 ; **Pompiers** : Caserne 5×5, Centre de secours 7×7 ; **Police** : Commissariat 5×5, Hôtel de police 7×7 ; **Santé** : Clinique 5×5, Hôpital 7×7 ; **Éducation** : École primaire 5×5, Collège 7×7, Lycée 7×7 |
+| Services publics | **Électricité** : éolienne 2×2, centrale 5×5, solaire 7×7, nucléaire 10×12 ; **Eau** : château 2×2, réservoir 4×6 ; **Gaz** : station 4×4, terminal 6×8 ; **Pompiers** : Caserne 5×5, Centre de secours 7×7 ; **Police** : Commissariat 5×5, Hôtel de police 7×7 ; **Santé** : Clinique 5×5, Hôpital 7×7 ; **Éducation** : École primaire 5×5, Collège 7×7, Lycée 7×7 |
 | Habitations | Petite maison classique + Maison familiale, contemporaine, de campagne, bourgeoise et méditerranéenne —emprise **4 × 4 cases** pour les cinq nouvelles architectures |
 | Commerce de proximité | Épicerie, Boucherie, Poissonnerie, Fleuriste, Primeur, Café, Restaurant —maximum 5 de chaque catégorie |
 | Commercial | Centre commercial (grand batiment, 4 cases) —cycles moyens |
@@ -209,7 +209,7 @@ Cinq architectures originales sont disponibles en plus de la Petite maison class
 ## Construction et gestion
 
 - Choisis une **catégorie** et un **bâtiment**, appuie sur **PLACER**, positionne le fantôme sur une case d’**herbe libre**, puis valide avec les **quatre flèches directionnelles**. Les voiries conservent leur tracé par glisser-déposer.
-- Tu commences avec **500** d'argent.
+- Tu commences avec **1 000 000 W**.
 - Les habitants **arrivent progressivement** si le bonheur est d'au moins 80 %, restent **stables** entre 60 et 79 %, et **partent progressivement** sous 60 % selon le temps interne du jeu.
 - **Taille des objets** : les **routes**, **chemins** et la **voirie pavée** occupent **2x2 cases**, les **trottoirs** **1x1**, les **decorations** (arbres, rochers, fontaines) **2x2**, les **parcs** **3x3**, les **commerces** reservent **3x3 cases** avec un batiment **2x3** et une terrasse pavee **1x3** a l'avant, les **cinq nouvelles maisons** **4x4**, la **mairie 8x7**, les **services publics** **5x5 ou 7x7**, les **infrastructures urbaines** selon leurs emprises **1x1 à 10x12**, et les autres **batiments** **4x4** (le centre commercial aussi **4x4**).
 - **Limite des commerces** : au maximum **5 commerces par categorie**, independamment des autres. Le compteur est affiche dans le menu et verifie une nouvelle fois lors de la pose ; vendre un commerce libere une place.
@@ -284,3 +284,15 @@ Ou directement depuis un terminal Linux :
 - `scripts/island.gd` : generation du terrain, de la mer, des arbres et des roches au nouveau style low-poly
 - `assets/fonts/` : polices Rubik Regular, Medium, SemiBold et Bold avec leur licence OFL
 - `icon.svg` : icone du projet
+
+## Économie W, résidences et aménagement urbain
+
+La monnaie du jeu est le **W**, représentée par un W majuscule traversé horizontalement. Les montants sont stockés en entiers 64 bits et les tarifs sont centralisés dans `scripts/economy_config.gd` : électricité **0,35 W/kWh**, eau **4,50 W/m³**, gaz **3,50 W/m³**. La facture globale reste émise à **16 h** avec les sept catégories de services publics.
+
+Les anciennes sauvegardes sont migrées sans coefficient arbitraire : les bâtiments, la progression et l'historique sont conservés, les revenus en attente sont recalculés depuis les bâtiments et les factures depuis les catégories et consommations réelles. Le versionnage de sauvegarde est **`save_version = 2`**.
+
+Le menu **RÉSIDENCES** contient 15 architectures collectives réparties en petites, intermédiaires et grandes résidences. Leur capacité, leur occupation, leurs revenus fiscaux et leur consommation dépendent de la population réelle.
+
+Le menu **AMÉNAGEMENT URBAIN** contient 106 modèles 3D : 20 arbres, 15 plantations, 10 haies, 10 petits espaces verts, 10 parcs de quartier, 8 grands parcs, 10 places, 15 mobiliers et 8 fontaines/bassins. Les emprises, rotations, collisions, aperçus et sauvegardes utilisent le système de placement existant.
+
+La **mairie** propose les onglets **Vue générale**, **Services publics**, **Population** et **Finances municipales**, actualisés depuis le rapport centralisé. Un didacticiel interactif accompagne une nouvelle partie et peut être relancé dans les paramètres. Les éoliennes et châteaux d'eau occupent désormais **2×2 cases**.

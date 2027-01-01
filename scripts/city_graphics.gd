@@ -1,5 +1,6 @@
 extends RefCounted
 
+const UrbanContent = preload("res://scripts/urban_content.gd")
 const BUILD_CELL := 2.0
 const STONE_BLOCK_W := 0.30
 const STONE_BLOCK_H := 0.16
@@ -19,6 +20,8 @@ func make_building(kind: String, def: Dictionary, building_level: int = 1, dims:
 	var pick_key := "%s:%d:%s" % [kind, building_level, str(dims)]
 	if kind == "petite_maison_classique":
 		return _batch_static_model(make_petite_maison_classique(building_level), kind, pick_key)
+	if def.get("content_model", false):
+		return _batch_static_model(UrbanContent.make_model(kind, def), kind, pick_key)
 	if def.get("utility", false):
 		return _batch_static_model(make_utility(kind, def), kind, pick_key)
 	if def.get("public_service", false):
@@ -1897,16 +1900,20 @@ func _make_chateau_eau(def: Dictionary) -> Node3D:
 	var root := _new_utility_building(def)
 	var concrete := Color(0.72, 0.73, 0.70)
 	var blue := Color(0.20, 0.48, 0.72)
-	root.add_child(_cylinder(Vector3(0, 0.15, 0), 0.55, 0.26, concrete))
-	root.add_child(_cylinder(Vector3(0, 1.35, 0), 0.18, 2.35, concrete, Vector3.ZERO, 0.14))
-	_utility_tank(root, Vector3(0, 2.45, 0), 0.55, 0.65, blue)
-	for y in [1.0, 1.35, 1.70, 2.05]:
-		root.add_child(_box(Vector3(0.30, 0.035, 0.035), Vector3(-0.38, y, 0.12), Color(0.30, 0.32, 0.33)))
-	for y in [0.90, 2.10]:
-		root.add_child(_box(Vector3(0.035, 1.25, 0.035), Vector3(-0.53, y, 0.12), Color(0.30, 0.32, 0.33)))
-	_utility_pipe_z(root, -0.45, 0.70, 0.28, 0.28, 0.055, blue)
-	root.add_child(_cylinder(Vector3(0.28, 0.48, 0.55), 0.13, 0.08, Color(0.85, 0.30, 0.20), Vector3(90, 0, 0)))
-	_public_sign(root, "EAU", Vector3(0, 2.82, 0.57), Color(0.90, 0.95, 0.98), blue)
+	root.add_child(_cylinder(Vector3(0, 0.15, 0), 0.85, 0.26, concrete))
+	for x in [-0.62, 0.62]:
+		for z in [-0.62, 0.62]:
+			root.add_child(_cylinder(Vector3(x, 1.20, z), 0.10, 2.10, concrete, Vector3.ZERO, 0.075))
+	root.add_child(_box(Vector3(1.65, 0.12, 1.65), Vector3(0, 2.05, 0), Color(0.48, 0.50, 0.50)))
+	root.add_child(_cylinder(Vector3(0, 1.25, 0), 0.20, 2.20, concrete, Vector3.ZERO, 0.15))
+	_utility_tank(root, Vector3(0, 2.65, 0), 0.82, 0.95, blue)
+	for y in [0.85, 1.20, 1.55, 1.90, 2.25]:
+		root.add_child(_box(Vector3(0.38, 0.035, 0.035), Vector3(-0.72, y, 0.20), Color(0.30, 0.32, 0.33)))
+	for y in [0.75, 2.10]:
+		root.add_child(_box(Vector3(0.035, 1.35, 0.035), Vector3(-0.93, y, 0.20), Color(0.30, 0.32, 0.33)))
+	_utility_pipe_z(root, -0.70, 0.85, 0.45, 0.35, 0.065, blue)
+	root.add_child(_cylinder(Vector3(0.45, 0.48, 0.75), 0.15, 0.08, Color(0.85, 0.30, 0.20), Vector3(90, 0, 0)))
+	_public_sign(root, "EAU", Vector3(0, 3.20, 0.84), Color(0.90, 0.95, 0.98), blue)
 	return root
 
 

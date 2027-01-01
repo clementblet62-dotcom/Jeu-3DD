@@ -1,6 +1,19 @@
 extends Node3D
 
 const Utilities = preload("res://scripts/utility_services.gd")
+const Economy = preload("res://scripts/economy_config.gd")
+const UrbanContent = preload("res://scripts/urban_content.gd")
+const TUTORIAL_STEPS := [
+	{"title": "Bienvenue dans ta ville", "text": "Ce didacticiel t'accompagne pour découvrir l'interface et construire ta première maison."},
+	{"title": "Barre supérieure", "text": "Habitants, solde en W, bonheur et niveau sont affichés en haut de l'écran."},
+	{"title": "Menus et notifications", "text": "Ouvre le menu de construction avec le livre. Les alertes apparaissent à droite."},
+	{"title": "Caméra", "text": "Sur ordinateur : clic et molette. Sur mobile : un doigt pour déplacer, deux doigts pour zoomer et incliner."},
+	{"title": "Construction guidée - 1/3", "text": "Ouvre le menu de construction, puis appuie sur SUIVANT."},
+	{"title": "Construction guidée - 2/3", "text": "Choisis une maison dans le catalogue et consulte sa fiche."},
+	{"title": "Construction guidée - 3/3", "text": "Place la maison sur la grille, déplace l'aperçu si besoin, puis valide avec les quatre flèches."},
+	{"title": "Services publics et finances", "text": "La mairie regroupe les services, la population et les finances. Les factures quotidiennes arrivent à 16 h."},
+	{"title": "À toi de jouer", "text": "Tu connais les bases. Construis, observe les jauges et développe ta ville."}
+]
 const PAN_SPEED := 80.0
 const TAP_MAX_MOVE := 12.0
 const TOUCH_MOUSE_GUARD_MS := 250
@@ -14,7 +27,7 @@ const BUILD_CELL := 2.0
 const MAP_CELLS := 125
 const MAX_LEVEL := 100
 const SAVE_PATH := "user://sauvegarde.json"
-const POP_TAX_PER_HABITANT := 1
+const POP_TAX_PER_HABITANT := Economy.POP_TAX_PER_HABITANT
 const HOUSE_BASE_POPULATION := 10
 const HOUSE_POPULATION_PER_LEVEL := 2
 const MAX_BUILDING_LEVEL := 10
@@ -26,7 +39,7 @@ const MIN_CAM_DIST := 24.0
 const MAX_CAM_DIST := 320.0
 const MAX_SHOPS_PER_CATEGORY := 5
 const SHOP_TYPES := ["epicerie", "boucherie", "poissonnerie", "fleuriste", "primeur", "cafe", "restaurant"]
-const CAT_NAMES := {"service": "Services", "services_publics": "Services publics", "utilities": "Services publics", "habitation": "Habitations", "commodites": "Commodités", "proximite": "Proximité", "commercial": "Commercial", "entreprise": "Entreprise", "usine": "Usine", "gouvernement": "Gouvernement", "voirie": "Voirie"}
+const CAT_NAMES := {"service": "Services", "services_publics": "Services publics", "utilities": "Services publics", "habitation": "Habitations", "commodites": "Commodités", "proximite": "Proximité", "commercial": "Commercial", "entreprise": "Entreprise", "usine": "Usine", "gouvernement": "Gouvernement", "voirie": "Voirie", "residences": "Résidences", "amenagement": "Aménagement urbain"}
 const HOUSING_CATS := {
 	"petite_maison": {"name": "Petite maison", "cost": 50, "time": 300.0, "income": 10, "capacity": 2, "unlock": 1, "xp": 15, "coin_h": 2.2},
 	"grande_maison": {"name": "Grande maison", "cost": 120, "time": 600.0, "income": 25, "capacity": 5, "unlock": 3, "xp": 25, "coin_h": 2.8},
@@ -199,7 +212,7 @@ var road_ghost_materials: Dictionary = {}
 var current_category := "service"
 var current_public_subcategory := ""
 var current_utility_subcategory := ""
-var argent := 500
+var argent: int = Economy.STARTING_BALANCE
 var population := 0
 var bonheur := 100
 var last_population_game_minute := -1.0
@@ -249,6 +262,14 @@ var info_rotate_button: Button
 var info_move_button: Button
 var services_box: VBoxContainer
 var info_cell := Vector2i(-1, -1)
+var mairie_tab := "overview"
+var tutorial_panel: PanelContainer
+var tutorial_title: Label
+var tutorial_text: Label
+var tutorial_progress: Label
+var tutorial_step := 0
+var tutorial_active := false
+var tutorial_flags: Dictionary = {}
 
 var cam_dist := 184.0
 var azimuth := 0.0
@@ -305,11 +326,14 @@ var traffic_mesh_cache: Dictionary = {}
 
 
 func _ready() -> void:
+	var had_save := FileAccess.file_exists(SAVE_PATH)
 	rng.randomize()
 	_add_housing_defs()
 	_add_commodite_defs()
 	_add_public_service_defs()
 	_add_utility_defs()
+	_add_content_defs()
+	_apply_economy_config()
 	_setup_sizes()
 	_filter_defs()
 	_setup_fonts()
@@ -324,9 +348,117 @@ func _ready() -> void:
 	_update_stats()
 	_update_camera()
 	load_game()
+	_initialize_tutorial(had_save)
 	_update_utility_services(0.0)
 	_update_objective_label()
 	_update_visibility()
+
+
+func _create_tutorial_ui(layer: CanvasLayer) -> void:
+	tutorial_panel = PanelContainer.new()
+	tutorial_panel.anchor_left = 0.20
+	tutorial_panel.anchor_right = 0.80
+	tutorial_panel.anchor_top = 1.0
+	tutorial_panel.anchor_bottom = 1.0
+	tutorial_panel.offset_top = -230.0
+	tutorial_panel.offset_bottom = -20.0
+	tutorial_panel.visible = false
+	layer.add_child(tutorial_panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	tutorial_panel.add_child(box)
+	tutorial_title = _make_label(21)
+	box.add_child(tutorial_title)
+	tutorial_text = _make_label(17)
+	tutorial_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(tutorial_text)
+	tutorial_progress = _make_label(15)
+	box.add_child(tutorial_progress)
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 5)
+	box.add_child(buttons)
+	var previous := _make_tool_button("PRÉCÉDENT", 15)
+	previous.pressed.connect(_tutorial_previous)
+	buttons.add_child(previous)
+	var next := _make_tool_button("SUIVANT", 15)
+	next.pressed.connect(_tutorial_next)
+	buttons.add_child(next)
+	var skip := _make_tool_button("PASSER", 15)
+	skip.pressed.connect(_tutorial_skip)
+	buttons.add_child(skip)
+
+
+func _initialize_tutorial(had_save: bool) -> void:
+	if not had_save:
+		tutorial_step = 0
+		tutorial_flags.clear()
+		tutorial_active = true
+	_refresh_tutorial()
+
+
+func _restart_tutorial() -> void:
+	tutorial_step = 0
+	tutorial_flags.clear()
+	tutorial_active = true
+	_refresh_tutorial()
+
+
+func _refresh_tutorial() -> void:
+	if tutorial_panel == null:
+		return
+	tutorial_panel.visible = tutorial_active
+	if not tutorial_active:
+		if book_button != null:
+			book_button.modulate = Color.WHITE
+		return
+	tutorial_step = clampi(tutorial_step, 0, TUTORIAL_STEPS.size() - 1)
+	var step: Dictionary = TUTORIAL_STEPS[tutorial_step]
+	tutorial_title.text = str(step["title"])
+	tutorial_text.text = str(step["text"])
+	tutorial_progress.text = "%d/%d" % [tutorial_step + 1, TUTORIAL_STEPS.size()]
+	if book_button != null:
+		book_button.modulate = Color(1.0, 0.92, 0.55) if tutorial_step in [2, 4, 5, 6] else Color.WHITE
+
+
+func _tutorial_next() -> void:
+	if not tutorial_active:
+		return
+	if tutorial_step == 4 and not bool(tutorial_flags.get("menu", false)):
+		_message("Ouvre d'abord le menu de construction avec le livre.")
+		return
+	if tutorial_step == 5 and not bool(tutorial_flags.get("house", false)):
+		_message("Choisis une maison et consulte sa fiche.")
+		return
+	if tutorial_step == 6 and not bool(tutorial_flags.get("placed", false)):
+		_message("Place une maison sur la grille pour continuer.")
+		return
+	tutorial_step += 1
+	if tutorial_step >= TUTORIAL_STEPS.size():
+		tutorial_active = false
+	_refresh_tutorial()
+
+
+func _tutorial_previous() -> void:
+	if not tutorial_active:
+		return
+	tutorial_step = maxi(0, tutorial_step - 1)
+	_refresh_tutorial()
+
+
+func _tutorial_skip() -> void:
+	if not tutorial_active:
+		return
+	tutorial_step += 1
+	if tutorial_step >= TUTORIAL_STEPS.size():
+		tutorial_active = false
+	_refresh_tutorial()
+
+
+func _tutorial_action(action: String) -> void:
+	if not tutorial_active:
+		return
+	tutorial_flags[action] = true
+	_refresh_tutorial()
 
 
 func _setup_fonts() -> void:
@@ -579,6 +711,9 @@ func _setup_ui() -> void:
 	animation_check.button_pressed = utilities_animation_enabled
 	animation_check.toggled.connect(_set_utilities_animation)
 	settings_vbox.add_child(animation_check)
+	var tutorial_button := _make_tool_button("Recommencer le didacticiel", 18)
+	tutorial_button.pressed.connect(_restart_tutorial)
+	settings_vbox.add_child(tutorial_button)
 	var reset_button := _make_tool_button("Refaire une partie", 18)
 	reset_button.add_theme_color_override("font_color", Color(1.0, 0.3, 0.3))
 	reset_button.pressed.connect(_confirm_reset)
@@ -783,6 +918,7 @@ func _setup_ui() -> void:
 	layer.add_child(notification_stack)
 	_create_build_info_panel(layer)
 	_create_utility_interfaces(layer)
+	_create_tutorial_ui(layer)
 	_select_category("service")
 
 
@@ -1075,16 +1211,16 @@ func _show_invoice_details(invoice: Dictionary) -> void:
 		lines.append("%s : %.2f %s" % [Utilities.RESOURCE_NAMES[key], float(details.get(key, 0.0)), Utilities.RESOURCE_UNITS[key]])
 	lines.append("")
 	lines.append("Consommation facturée : %.2f %s" % [float(invoice["consumption"]), Utilities.RESOURCE_UNITS[resource]])
-	lines.append("Prix unitaire : %.2f $/%s" % [float(invoice["unit_price"]), Utilities.RESOURCE_UNITS[resource]])
-	lines.append("Coût d'entretien : %.2f $" % float(invoice["maintenance"]))
-	lines.append("[b]Total : %.2f $ (%d $ à payer)[/b]" % [float(invoice["total"]), int(invoice["payment_amount"])])
+	lines.append("Prix unitaire : %s/%s" % [Economy.format_exact(float(invoice["unit_price"])), Utilities.RESOURCE_UNITS[resource]])
+	lines.append("Coût d'entretien : %s" % Economy.format_exact(float(invoice["maintenance"])))
+	lines.append("[b]Total : %s (%s à payer)[/b]" % [Economy.format_exact(float(invoice["total"])), Economy.format_money(int(invoice["payment_amount"]))])
 	if str(invoice["status"]) == "paid":
 		lines.append("Statut : PAYÉE")
 	else:
 		lines.append("Statut : EN ATTENTE DE PAIEMENT")
 	mail_detail.text = "\n".join(lines)
 	mail_pay_button.visible = str(invoice["status"]) != "paid"
-	mail_pay_button.text = "PAYER : %d $" % int(invoice["payment_amount"])
+	mail_pay_button.text = "PAYER : %s" % Economy.format_money(int(invoice["payment_amount"]))
 
 
 func _show_global_invoice_details(invoice: Dictionary) -> void:
@@ -1097,20 +1233,22 @@ func _show_global_invoice_details(invoice: Dictionary) -> void:
 	for category in Utilities.SERVICE_CATEGORIES:
 		var section: Dictionary = sections[category]
 		lines.append("[b]%s[/b] - %d bâtiment(s)" % [Utilities.SERVICE_NAMES[category], int(section["count"])])
-		lines.append("Fonctionnement : %.2f $ - Entretien : %.2f $ - Personnel : %.2f $ - Équipements : %.2f $" % [float(section["operating"]), float(section["maintenance"]), float(section["personnel"]), float(section["equipment"])])
+		lines.append("Fonctionnement : %s - Entretien : %s - Personnel : %s - Équipements : %s" % [Economy.format_exact(float(section["operating"])), Economy.format_exact(float(section["maintenance"])), Economy.format_exact(float(section["personnel"])), Economy.format_exact(float(section["equipment"]))])
 		if category in Utilities.RESOURCE_KEYS:
-			lines.append("Consommation : %.2f %s - Coût : %.2f $" % [float(invoice["details"].get(category, 0.0)), Utilities.RESOURCE_UNITS[category], float(section["consumption_cost"])])
-		lines.append("Total de la catégorie : %.2f $" % float(section["total"]))
+			lines.append("Consommation : %.2f %s - Coût : %s" % [float(invoice["details"].get(category, 0.0)), Utilities.RESOURCE_UNITS[category], Economy.format_exact(float(section["consumption_cost"]))])
+		lines.append("Total de la catégorie : %s" % Economy.format_exact(float(section["total"])))
 		lines.append("")
-	lines.append("Frais fixes : %.2f $" % Utilities.FIXED_INVOICE_FEE)
-	lines.append("[b]TOTAL DES CHARGES QUOTIDIENNES : %.2f $ (%d $ à payer)[/b]" % [float(invoice["total"]), int(invoice["payment_amount"])])
+	if float(invoice.get("other_daily_cost", 0.0)) > 0.01:
+		lines.append("Aménagement et résidences : %s" % Economy.format_exact(float(invoice["other_daily_cost"])))
+	lines.append("Frais fixes : %s" % Economy.format_exact(Utilities.FIXED_INVOICE_FEE))
+	lines.append("[b]TOTAL DES CHARGES QUOTIDIENNES : %s (%s à payer)[/b]" % [Economy.format_exact(float(invoice["total"])), Economy.format_money(int(invoice["payment_amount"]))])
 	if str(invoice["status"]) == "paid":
 		lines.append("Statut : PAYÉE")
 	else:
 		lines.append("Statut : EN ATTENTE DE PAIEMENT")
 	mail_detail.text = "\n".join(lines)
 	mail_pay_button.visible = str(invoice["status"]) != "paid"
-	mail_pay_button.text = "PAYER : %d $" % int(invoice["payment_amount"])
+	mail_pay_button.text = "PAYER : %s" % Economy.format_money(int(invoice["payment_amount"]))
 
 
 func _pay_selected_invoice() -> void:
@@ -1122,13 +1260,13 @@ func _pay_selected_invoice() -> void:
 			_message("Cette facture est déjà payée.")
 			return
 		"insufficient":
-			_message("Solde insuffisant : il manque %d $. La facture reste dans la boîte mail." % maxi(0, int(result.get("amount", 0)) - argent))
+			_message("Solde insuffisant : il manque %s. La facture reste dans la boîte mail." % Economy.format_money(maxi(0, int(result.get("amount", 0)) - argent)))
 			return
 		"missing":
 			_message("Facture introuvable.")
 			return
 	argent = int(result["argent"])
-	_message("Facture payée : -%d $." % int(result["amount"]))
+	_message("Facture payée : -%s." % Economy.format_money(int(result["amount"])))
 	var invoice = utility_services.invoice_by_id(selected_mail_id)
 	if invoice != null:
 		_show_invoice_details(invoice)
@@ -1176,14 +1314,14 @@ func _refresh_financial_history() -> void:
 	var lines: Array[String] = []
 	for index in range(utility_services.payment_history.size() - 1, -1, -1):
 		var entry: Dictionary = utility_services.payment_history[index]
-		lines.append("[b]%s[/b] - %d $" % [entry["service"], int(entry["amount"])])
+		lines.append("[b]%s[/b] - %s" % [entry["service"], Economy.format_money(int(entry["amount"]))])
 		lines.append("Facturation : Jour %d à %s" % [int(entry["invoice_day"]), Utilities.format_game_time(float(entry["invoice_minute"]))])
 		lines.append("Paiement : Jour %d à %s" % [int(entry["payment_day"]), Utilities.format_game_time(float(entry["payment_minute"]))])
 		lines.append("Période : %s" % entry["period"])
 		var sections: Dictionary = entry.get("sections", {})
 		for category in Utilities.SERVICE_CATEGORIES:
 			if sections.has(category):
-				lines.append("• %s : %.2f $" % [Utilities.SERVICE_NAMES[category], float(sections[category].get("total", 0.0))])
+				lines.append("• %s : %s" % [Utilities.SERVICE_NAMES[category], Economy.format_exact(float(sections[category].get("total", 0.0)))])
 		lines.append("")
 	history_text.text = "\n".join(lines)
 
@@ -1343,21 +1481,21 @@ func _refresh_utility_panel() -> void:
 		if float(coverage["ratio"]) < 1.0:
 			color = "#e69500" if float(coverage["ratio"]) >= 0.75 else "#d83535"
 		lines.append("[color=%s][b]%s : %s - %d bâtiment(s)[/b][/color]" % [color, Utilities.SERVICE_NAMES[category], "SUFFISANT" if float(coverage["ratio"]) >= 1.0 else "INSUFFISANT", int(bucket["count"])])
-		lines.append("Fonctionnement : %.2f $ - Entretien : %.2f $ - Personnel : %.2f $ - Équipements : %.2f $" % [float(bucket["operating"]), float(bucket["maintenance"]), float(bucket["personnel"]), float(bucket["equipment"])])
+		lines.append("Fonctionnement : %s - Entretien : %s - Personnel : %s - Équipements : %s" % [Economy.format_exact(float(bucket["operating"])), Economy.format_exact(float(bucket["maintenance"])), Economy.format_exact(float(bucket["personnel"])), Economy.format_exact(float(bucket["equipment"]))])
 		if category in Utilities.RESOURCE_KEYS:
 			lines.append("Production : %.2f %s/jour - Approvisionnement : %.2f %s/jour" % [float(report["production"][category]), Utilities.RESOURCE_UNITS[category], float(report["supply"][category]), Utilities.RESOURCE_UNITS[category]])
 			lines.append("Consommation : %.2f %s/jour - Disponible : %.2f %s - Stock : %.2f %s" % [float(report["consumption"][category]), Utilities.RESOURCE_UNITS[category], float(utility_services.available[category]), Utilities.RESOURCE_UNITS[category], float(report["storage"][category]), Utilities.RESOURCE_UNITS[category]])
 			lines.append("Capacité disponible : %.2f %s/jour - Manquant : %.2f %s/jour" % [utility_services.effective_supply(report, category), Utilities.RESOURCE_UNITS[category], float(coverage["deficit"]), Utilities.RESOURCE_UNITS[category]])
 		else:
 			lines.append("Couverture : %s / %s %s - Déficit : %s %s" % [_format_service_quantity(float(coverage["capacity"])), _format_service_quantity(float(coverage["need"])), coverage["unit"], _format_service_quantity(float(coverage["deficit"])), coverage["unit"]])
-		lines.append("Coût quotidien estimé : %.2f $" % float(bucket["total"]))
+		lines.append("Coût quotidien estimé : %s" % Economy.format_exact(float(bucket["total"])))
 		var infrastructure_count := 0
 		for item in report["infrastructures"]:
 			if item["category"] != category:
 				continue
 			infrastructure_count += 1
 			var state := "en service" if float(coverage["ratio"]) >= 1.0 else "capacité limitée"
-			lines.append("• %s - %s, charges %.2f $/jour" % [item["name"], state, float(item["cost_total"])])
+			lines.append("• %s - %s, charges %s/jour" % [item["name"], state, Economy.format_exact(float(item["cost_total"]))])
 		if infrastructure_count == 0:
 			lines.append("• Aucune infrastructure")
 		lines.append("")
@@ -1390,7 +1528,10 @@ func _update_utility_services(delta: float) -> void:
 		if population_panel != null and population_panel.visible:
 			_refresh_population_panel()
 		if info_panel != null and info_panel.visible and buildings.has(info_cell):
-			_update_building_charges_info(buildings[info_cell], DEFS[buildings[info_cell]["type"]])
+			if buildings[info_cell]["type"] == "mairie":
+				_open_public_services_info()
+			else:
+				_update_building_charges_info(buildings[info_cell], DEFS[buildings[info_cell]["type"]])
 	if clock_label != null:
 		clock_label.text = Utilities.format_game_time(utility_services.minute)
 	_update_mail_badge()
@@ -1616,6 +1757,8 @@ func _create_build_info_panel(layer: CanvasLayer) -> void:
 func _show_build_info(kind: String) -> void:
 	if not DEFS.has(kind) or level < int(DEFS[kind]["unlock"]):
 		return
+	if DEFS[kind]["cat"] == "habitation" and not DEFS[kind].get("collective_residence", false):
+		_tutorial_action("house")
 	build_info_kind = kind
 	mode = "explorer"
 	_clear_ghost()
@@ -1632,21 +1775,23 @@ func _show_build_info(kind: String) -> void:
 func _build_info_text(kind: String) -> String:
 	var def: Dictionary = DEFS[kind]
 	var lines: Array[String] = []
-	lines.append("Catégorie : %s" % CAT_NAMES.get(def["cat"], def["cat"]))
-	lines.append("Coût : %s" % ("gratuit" if int(def["cost"]) == 0 else str(def["cost"])))
+	lines.append("Catégorie : %s" % CAT_NAMES.get(def.get("menu_cat", def["cat"]), def["cat"]))
+	lines.append("Coût : %s" % ("gratuit" if int(def["cost"]) == 0 else Economy.format_money(int(def["cost"]))))
 	lines.append("XP à la construction : %d" % int(def["xp"]))
 	lines.append("Emprise : %d × %d cases" % [_size_x(def), _size_z(def)])
 	if def.get("public_service", false):
 		lines.append("Service : %s" % PUBLIC_SERVICE_GROUPS.get(def["public_group"], def["public_group"]))
-		lines.append("Charges journalières : %.2f $/jour" % float(Utilities.cost_for_building(kind, def)["total"]))
+		lines.append("Charges journalières : %s/jour" % Economy.format_exact(float(Utilities.cost_for_building(kind, def)["total"])))
 	if def.get("utility", false):
 		lines.append("Ressource : %s" % Utilities.RESOURCE_NAMES[def["group"]])
-		lines.append("Charges journalières : %.2f $/jour" % float(Utilities.cost_for_building(kind, def)["total"]))
+		lines.append("Charges journalières : %s/jour" % Economy.format_exact(float(Utilities.cost_for_building(kind, def)["total"])))
 		lines.append("Production / approvisionnement : %.1f %s/jour" % [float(def.get("production", 0.0)) + float(def.get("supply", 0.0)), Utilities.RESOURCE_UNITS[def["group"]]])
-		lines.append("Stock : %.1f %s - Entretien : %.1f $/jour" % [float(def.get("storage", 0.0)), Utilities.RESOURCE_UNITS[def["group"]], float(Utilities.cost_for_building(kind, def)["maintenance"])])
+		lines.append("Stock : %.1f %s - Entretien : %s/jour" % [float(def.get("storage", 0.0)), Utilities.RESOURCE_UNITS[def["group"]], Economy.format_exact(float(Utilities.cost_for_building(kind, def)["maintenance"]))])
 	if def["cat"] == "habitation":
-		lines.append("Capacité : %d habitants" % _housing_population(1))
-		lines.append("Revenus : %d par cycle" % int(def["income"]))
+		if def.get("collective_residence", false):
+			lines.append("Architecture : %d étages - %d appartements" % [int(def.get("floors", 0)), int(def.get("apartments", 0))])
+		lines.append("Capacité : %d habitants" % int(def.get("capacity", _housing_population(1))))
+		lines.append("Revenus : %s par cycle" % Economy.format_money(int(def["income"])))
 	if SHOP_TYPES.has(kind):
 		lines.append("Commerces construits : %d / %d" % [_shop_count(kind), MAX_SHOPS_PER_CATEGORY])
 	if _is_voirie_type(kind):
@@ -1951,8 +2096,8 @@ func _select_public_service_group(group: String) -> void:
 	var coverage: Dictionary = report["coverage"][group]
 	var summary := _make_tool_button("", 15)
 	summary.custom_minimum_size = Vector2(160, 72)
-	summary.text = "%d bât. - %.2f $/jour\nEntretien %.2f $ - Couverture %.0f %%" % [int(bucket["count"]), float(bucket["total"]), float(bucket["maintenance"]), float(coverage["ratio"]) * 100.0]
-	summary.tooltip_text = "Fonctionnement : %.2f $ - Personnel : %.2f $ - Équipements : %.2f $" % [float(bucket["operating"]), float(bucket["personnel"]), float(bucket["equipment"])]
+	summary.text = "%d bât. - %s/jour\nEntretien %s - Couverture %.0f %%" % [int(bucket["count"]), Economy.format_exact(float(bucket["total"])), Economy.format_exact(float(bucket["maintenance"])), float(coverage["ratio"]) * 100.0]
+	summary.tooltip_text = "Fonctionnement : %s - Personnel : %s - Équipements : %s" % [Economy.format_exact(float(bucket["operating"])), Economy.format_exact(float(bucket["personnel"])), Economy.format_exact(float(bucket["equipment"]))]
 	summary.pressed.connect(_show_utility_panel)
 	building_grid.add_child(summary)
 	for kind in CATEGORIES["services_publics"][group]:
@@ -1994,7 +2139,7 @@ func _select_utility_group(group: String) -> void:
 func _add_building_menu_button(kind: String) -> void:
 	var def: Dictionary = DEFS[kind]
 	var button := _make_tool_button("", 16)
-	var is_public_service: bool = def.get("public_service", false) or def.get("utility", false)
+	var is_public_service: bool = def.get("public_service", false) or def.get("utility", false) or def.get("content_model", false)
 	button.custom_minimum_size = Vector2(160, 160) if is_public_service else Vector2(144, 144)
 	button.expand_icon = true
 	button.add_theme_constant_override("icon_max_width", 72)
@@ -2010,9 +2155,9 @@ func _add_building_menu_button(kind: String) -> void:
 	if unlocked:
 		var cost_text := "gratuit"
 		if int(def["cost"]) > 0:
-			cost_text = str(def["cost"])
+			cost_text = Economy.format_money(int(def["cost"]))
 		if def["cat"] == "habitation" and def.has("capacity"):
-			button.text = "%s\n%d hab. (%s)%s" % [def["name"], _housing_population(1), cost_text, footprint_text]
+			button.text = "%s\n%d hab. (%s)%s" % [def["name"], int(def.get("capacity", _housing_population(1))), cost_text, footprint_text]
 		else:
 			button.text = "%s (%s%s)%s" % [def["name"], cost_text, count_text, footprint_text]
 	else:
@@ -2060,7 +2205,7 @@ func _select_tool(kind: String) -> void:
 	mode = kind
 	var cost_text := "gratuit"
 	if int(DEFS[kind]["cost"]) > 0:
-		cost_text = str(DEFS[kind]["cost"])
+		cost_text = Economy.format_money(int(DEFS[kind]["cost"]))
 	_set_selected("Construction : %s (%s)" % [DEFS[kind]["name"], cost_text])
 	if rotation_button != null:
 		rotation_button.text = "Rotation : 0°"
@@ -2532,6 +2677,8 @@ func _building_scale(kind: String, def: Dictionary, level: int, rotation: int, i
 		return Vector3.ONE
 	if kind == "mairie":
 		return Vector3.ONE * (float(maxi(_size_x(def), _size_z(def))) * 0.5)
+	if def.get("content_model", false):
+		return Vector3(float(_size_x(def)) * 0.5, float(maxi(_size_x(def), _size_z(def))) * 0.5, float(_size_z(def)) * 0.5)
 	if def.get("utility", false):
 		return Vector3.ONE * _size_scale(_size_x(def))
 	var size := maxi(_size_x(def), _size_z(def))
@@ -3040,6 +3187,8 @@ func _produce(delta: float) -> void:
 		while b["progress"] >= time:
 			b["progress"] -= time
 			var gain: int = int(def["income"]) * b["level"]
+			if def.get("collective_residence", false):
+				gain = int(Utilities.housing_residents_for_cell(buildings, DEFS, cell, population) * POP_TAX_PER_HABITANT)
 			if def.get("population_tax", false):
 				gain = population * POP_TAX_PER_HABITANT
 			if def["random"]:
@@ -3057,6 +3206,8 @@ func _produce(delta: float) -> void:
 func _coin_height(kind: String, building_level: int = 1) -> float:
 	building_level = 1
 	var def: Dictionary = DEFS[kind]
+	if def.get("collective_residence", false):
+		return float(def.get("coin_h", 6.0))
 	if def["cat"] == "habitation":
 		var height := housing_height(def["hcat"], building_level)
 		if def["hcat"] == "gratte_ciel":
@@ -3119,7 +3270,7 @@ func _collect_building(cell: Vector2i) -> void:
 	var xp_gain := 2 + int(gain / 25)
 	b["pending"] = 0
 	b["coin"].visible = false
-	_message("Revenus collectes : +%d  (+%d XP)" % [gain, xp_gain])
+	_message("Revenus collectes : +%s  (+%d XP)" % [Economy.format_money(gain), xp_gain])
 	add_xp(xp_gain)
 	_update_notification()
 
@@ -3156,7 +3307,7 @@ func _collect_all_housing_income() -> void:
 	argent += total
 	total_collected += total
 	add_xp(xp_gain)
-	_message("Revenus des habitations collectes : +%d (%d maison(s), +%d XP)" % [total, count, xp_gain])
+	_message("Revenus des habitations collectes : +%s (%d logement(s), +%d XP)" % [Economy.format_money(total), count, xp_gain])
 	_update_stats()
 	_update_notification()
 	if info_panel != null and info_panel.visible and info_cell.x >= 0 and buildings.has(info_cell):
@@ -4716,7 +4867,7 @@ func _place_building_at_cell(cell: Vector2i, defer_finish: bool = false, announc
 		if mode == "mairie":
 			node.scale = _building_scale(mode, def, 1, build_rotation)
 		else:
-			node.scale = Vector3.ONE * _size_scale(_size_x(def))
+			node.scale = _building_scale(mode, def, 1, build_rotation) if def.get("content_model", false) else Vector3.ONE * _size_scale(_size_x(def))
 	add_child(node)
 	for c in cells:
 		occupied[c] = true
@@ -4737,6 +4888,8 @@ func _place_building_at_cell(cell: Vector2i, defer_finish: bool = false, announc
 	if announce:
 		_message("%s construite !" % building_display_name(mode, 1))
 	add_xp(def["xp"])
+	if def["cat"] == "habitation" and not def.get("collective_residence", false):
+		_tutorial_action("placed")
 	if not defer_finish:
 		_finish_placement()
 	return true
@@ -4752,7 +4905,10 @@ func _capacity() -> int:
 	for cell in buildings:
 		var b: Dictionary = buildings[cell]
 		if DEFS[b["type"]]["cat"] == "habitation":
-			cap += _housing_population(int(b["level"]))
+			if DEFS[b["type"]].get("collective_residence", false):
+				cap += int(DEFS[b["type"]].get("capacity", 0))
+			else:
+				cap += _housing_population(int(b["level"]))
 	return cap
 
 
@@ -4800,7 +4956,7 @@ func _update_population() -> void:
 func _update_stats() -> void:
 	if habitants_value != null:
 		habitants_value.text = "%d / %d" % [population, _capacity()]
-	argent_value.text = "%d" % argent
+	argent_value.text = Economy.format_money(argent)
 	if pending_value != null:
 		pending_value.visible = false
 	var happiness_color := Color(0.20, 0.65, 0.25)
@@ -4857,7 +5013,7 @@ func _update_notification() -> void:
 		if pending_count != notification_shown_count or pending_total != notification_shown_total:
 			notification_shown_count = pending_count
 			notification_shown_total = pending_total
-			_push_notification("%d batiment(s) avec %d $ a recoverer ! Va leur dire bonjour !" % [pending_count, pending_total], 5.0)
+			_push_notification("%d batiment(s) avec %s a recoverer ! Va leur dire bonjour !" % [pending_count, Economy.format_money(pending_total)], 5.0)
 	else:
 		notification_shown_count = -1
 		notification_shown_total = -1
@@ -4919,6 +5075,8 @@ func housing_level_name(hcat: String, building_level: int) -> String:
 
 func building_display_name(kind: String, building_level: int = 1) -> String:
 	var def: Dictionary = DEFS[kind]
+	if def.get("collective_residence", false):
+		return str(def["name"])
 	if def["cat"] == "habitation":
 		return "%s %s" % [housing_level_name(def["hcat"], building_level), def["style"]]
 	return str(def["name"])
@@ -4972,6 +5130,8 @@ func _toggle_menu(open: bool) -> void:
 		elif current_category != "explorer" and CATEGORIES.has(current_category):
 			_select_category(current_category)
 	menu_panel.visible = open
+	if open:
+		_tutorial_action("menu")
 	_update_road_controls()
 
 
@@ -5072,16 +5232,17 @@ func _indicator_icon(kind: String) -> Texture2D:
 			_icon_rect(img, 10, 25, 5, 13, blue)
 			_icon_rect(img, 33, 25, 5, 13, blue)
 		"argent":
-			var dark_green := Color(0.05, 0.35, 0.16)
-			var green := Color(0.20, 0.68, 0.32)
-			var light_green := Color(0.55, 0.88, 0.58)
-			_icon_rect(img, 4, 12, 40, 24, dark_green)
-			_icon_rect(img, 6, 14, 36, 20, green)
-			_icon_rect(img, 9, 17, 30, 14, light_green)
-			_icon_circle(img, 24, 24, 6, dark_green)
-			_icon_circle(img, 24, 24, 4, light_green)
-			_icon_rect(img, 10, 19, 4, 2, dark_green)
-			_icon_rect(img, 34, 27, 4, 2, dark_green)
+			var w_color := Color(0.12, 0.28, 0.55)
+			var points := [Vector2i(9, 10), Vector2i(15, 37), Vector2i(24, 22), Vector2i(33, 37), Vector2i(39, 10)]
+			for segment in range(points.size() - 1):
+				var from: Vector2i = points[segment]
+				var to: Vector2i = points[segment + 1]
+				var steps := maxi(absi(to.x - from.x), absi(to.y - from.y))
+				for step in range(steps + 1):
+					var ratio := float(step) / float(maxi(1, steps))
+					var point := Vector2i(round(float(from.x) + float(to.x - from.x) * ratio), round(float(from.y) + float(to.y - from.y) * ratio))
+					_icon_rect(img, point.x - 1, point.y - 1, 4, 4, w_color)
+			_icon_rect(img, 5, 23, 38, 3, Color(0.95, 0.62, 0.12))
 		"bonheur":
 			var yellow := Color(1.0, 0.78, 0.20)
 			var dark := Color(0.25, 0.20, 0.10)
@@ -5193,6 +5354,23 @@ func _icon_for(kind: String) -> ImageTexture:
 		_icon_circle(img, 20, 20, 11, Color(0.3, 0.3, 0.35))
 		_icon_circle(img, 20, 20, 6, Color(0, 0, 0, 0))
 		_icon_rect(img, 28, 28, 14, 5, Color(0.3, 0.3, 0.35))
+	elif DEFS.has(kind) and DEFS[kind].get("content_model", false):
+		var content_def: Dictionary = DEFS[kind]
+		if content_def.get("collective_residence", false):
+			var floors := int(content_def.get("floors", 3))
+			var body := Color(0.72, 0.76, 0.82).lightened(float(content_def.get("variant", 0)) * 0.025)
+			_icon_rect(img, 12, 42 - floors * 2, 24, floors * 2, body)
+			for floor in range(floors):
+				_icon_rect(img, 16, 38 - floor * 2, 5, 2, Color(0.25, 0.48, 0.65))
+				_icon_rect(img, 27, 38 - floor * 2, 5, 2, Color(0.25, 0.48, 0.65))
+		else:
+			var group := str(content_def.get("urban_group", ""))
+			var color := Color(0.25, 0.55, 0.25)
+			if group in ["fleurs", "haies"]: color = Color(0.85, 0.35, 0.55)
+			elif group in ["fontaines", "places"]: color = Color(0.25, 0.55, 0.75)
+			elif group == "mobilier": color = Color(0.55, 0.35, 0.20)
+			_icon_circle(img, 24, 20, 13, color)
+			_icon_rect(img, 22, 28, 4, 14, Color(0.35, 0.22, 0.12))
 	elif ARCHITECTURE_HOUSES.has(kind):
 		match kind:
 			"maison_familiale":
@@ -5521,6 +5699,8 @@ func save_game() -> void:
 	if pivot == null:
 		return
 	var data := {
+		"save_version": Economy.SAVE_VERSION,
+		"currency": Economy.CURRENCY_NAME,
 		"argent": argent,
 		"population": population,
 		"bonheur": bonheur,
@@ -5537,7 +5717,8 @@ func save_game() -> void:
 		"objectives_done": _objectives_done_states(),
 		"utilities": utility_services.to_dict(),
 		"utilities_animation_enabled": utilities_animation_enabled,
-		"traffic": _traffic_to_dict()
+		"traffic": _traffic_to_dict(),
+		"tutorial": {"active": tutorial_active, "step": tutorial_step, "flags": tutorial_flags.duplicate(true)}
 	}
 	for cell in buildings:
 		var b: Dictionary = buildings[cell]
@@ -5590,7 +5771,8 @@ func load_game() -> void:
 	if parsed == null or not parsed is Dictionary:
 		return
 	_clear_traffic_agents()
-	argent = int(parsed.get("argent", 500))
+	var legacy_migration := int(parsed.get("save_version", 1)) < Economy.SAVE_VERSION
+	argent = int(parsed.get("argent", Economy.STARTING_BALANCE))
 	population = int(parsed.get("population", 0))
 	bonheur = clampi(int(parsed.get("bonheur", 100)), 0, 100)
 	level = int(parsed.get("level", 1))
@@ -5650,9 +5832,12 @@ func load_game() -> void:
 			if kind == "mairie":
 				node.scale = _building_scale(kind, def, lvl, rotation)
 			else:
-				var scale_factor := _size_scale(_size_x(def))
-				if scale_factor != 1.0:
-					node.scale = Vector3.ONE * scale_factor
+				if def.get("content_model", false):
+					node.scale = _building_scale(kind, def, lvl, rotation, false)
+				else:
+					var scale_factor := _size_scale(_size_x(def))
+					if scale_factor != 1.0:
+						node.scale = Vector3.ONE * scale_factor
 		add_child(node)
 		for c in cells:
 			occupied[c] = true
@@ -5661,7 +5846,7 @@ func load_game() -> void:
 			"type": kind,
 			"node": node,
 			"progress": float(entry.get("progress", 0.0)),
-			"pending": int(entry.get("pending", 0)),
+			"pending": int(def.get("income", 0)) * lvl if legacy_migration and float(def.get("time", 0.0)) > 0.0 else int(entry.get("pending", 0)),
 			"coin": null,
 			"level": lvl,
 			"rotation": rotation,
@@ -5704,7 +5889,17 @@ func load_game() -> void:
 		utility_services.from_dict(parsed["utilities"])
 	else:
 		utility_services.reset()
+	if legacy_migration:
+		argent = Economy.migrate_legacy_balance(buildings, DEFS, true)
+		total_collected = 0
+		for cell in buildings:
+			total_collected += int(buildings[cell].get("pending", 0))
+		utility_services.migrate_legacy_money(utility_services.calculate_report(buildings, DEFS, population, level))
 	utilities_animation_enabled = bool(parsed.get("utilities_animation_enabled", true))
+	if parsed.get("tutorial", null) is Dictionary:
+		tutorial_active = bool(parsed["tutorial"].get("active", false))
+		tutorial_step = int(parsed["tutorial"].get("step", 0))
+		tutorial_flags = parsed["tutorial"].get("flags", {}).duplicate(true)
 	last_population_game_minute = float(utility_services.day - 1) * Utilities.DAY_MINUTES + utility_services.minute
 	population_change_progress = 0.0
 	_update_utility_services(0.0)
@@ -5713,11 +5908,11 @@ func load_game() -> void:
 
 func _setup_objectives() -> void:
 	objectives = [
-		{"id": "first_home", "text": "Construis ta premiere habitation", "type": "housing_count", "target": 1, "reward_argent": 100, "reward_xp": 10, "done": false},
-		{"id": "pop10", "text": "Accueille 10 habitants", "type": "population", "target": 10, "reward_argent": 200, "reward_xp": 20, "done": false},
-		{"id": "shops3", "text": "Construis 3 commerces de proximite", "type": "proximite_count", "target": 3, "reward_argent": 150, "reward_xp": 15, "done": false},
-		{"id": "level5", "text": "Atteins le niveau 5", "type": "level", "target": 5, "reward_argent": 300, "reward_xp": 25, "done": false},
-		{"id": "collect500", "text": "Collecte 500 d'argent au total", "type": "total_collected", "target": 500, "reward_argent": 250, "reward_xp": 20, "done": false}
+		{"id": "first_home", "text": "Construis ta premiere habitation", "type": "housing_count", "target": 1, "reward_argent": 50000, "reward_xp": 10, "done": false},
+		{"id": "pop10", "text": "Accueille 10 habitants", "type": "population", "target": 10, "reward_argent": 100000, "reward_xp": 20, "done": false},
+		{"id": "shops3", "text": "Construis 3 commerces de proximite", "type": "proximite_count", "target": 3, "reward_argent": 75000, "reward_xp": 15, "done": false},
+		{"id": "level5", "text": "Atteins le niveau 5", "type": "level", "target": 5, "reward_argent": 150000, "reward_xp": 25, "done": false},
+		{"id": "collect500", "text": "Collecte 500 000 W au total", "type": "total_collected", "target": 500000, "reward_argent": 125000, "reward_xp": 20, "done": false}
 	]
 
 
@@ -5755,7 +5950,7 @@ func _check_objectives() -> void:
 		if _objective_progress(obj) >= int(obj["target"]):
 			obj["done"] = true
 			argent += int(obj["reward_argent"])
-			_message("Objectif termine : %s  (+%d argent, +%d XP)" % [obj["text"], obj["reward_argent"], obj["reward_xp"]])
+			_message("Objectif termine : %s  (+%s, +%d XP)" % [obj["text"], Economy.format_money(int(obj["reward_argent"])), obj["reward_xp"]])
 			add_xp(int(obj["reward_xp"]))
 	_update_objective_label()
 
@@ -5947,7 +6142,7 @@ func _sell_building(cell: Vector2i) -> void:
 	var def: Dictionary = DEFS[b["type"]]
 	var invested := int(def["cost"])
 	for l in range(1, int(b["level"])):
-		invested += 50 * l
+		invested += Economy.upgrade_cost(def, l)
 	var refund := int(invested * 0.5)
 	argent += refund
 	var kind: String = b["type"]
@@ -5969,7 +6164,7 @@ func _sell_building(cell: Vector2i) -> void:
 	if _is_road_type(kind):
 		_refresh_road_network()
 		_reconcile_traffic_with_roads()
-	_message("%s vendue : +%d d'argent" % [building_display_name(kind, int(b["level"])), refund])
+	_message("%s vendue : +%s" % [building_display_name(kind, int(b["level"])), Economy.format_money(refund)])
 
 
 func _close_info() -> void:
@@ -6009,7 +6204,15 @@ func _open_building_info(cell: Vector2i) -> void:
 	if info_charges != null:
 		info_charges.visible = false
 	var productive: bool = def["time"] > 0.0
-	if def["cat"] == "commodites" or b["type"] == "parc":
+	if def.get("collective_residence", false):
+		var residents := Utilities.housing_residents_for_cell(buildings, DEFS, cell, population)
+		var maximum := int(def.get("capacity", 0))
+		info_level.text = "%d étages - %d appartements" % [int(def.get("floors", 0)), int(def.get("apartments", 0))]
+		info_cost.text = "Capacité maximale : %d habitants" % maximum
+		info_income.text = "Habitants installés : %d / %d (%.0f %% d'occupation)" % [int(round(residents)), maximum, (residents / float(maxi(1, maximum))) * 100.0]
+		info_next.text = "Revenus fiscaux proportionnels à l'occupation"
+		upgrade_button.visible = false
+	elif (def["cat"] == "commodites" or b["type"] == "parc") and not def.get("urban_maintenance", false):
 		info_level.text = "Décoration"
 		info_cost.text = "Décoration - pas de charge quotidienne"
 		info_income.text = "Pas de production de revenus"
@@ -6021,17 +6224,17 @@ func _open_building_info(cell: Vector2i) -> void:
 			info_level.text = "Niveau %d / 10 - %s - %d habitants" % [lvl, def["name"], _housing_population(lvl)]
 		else:
 			info_level.text = "Niveau %d / 10 - %s" % [lvl, def["name"]]
-		info_income.text = "Recette actuelle : %d / cycle (%d s)" % [_building_income(b), int(def["time"])]
+		info_income.text = "Recette actuelle : %s / cycle (%d s)" % [Economy.format_money(_building_income(b)), int(def["time"])]
 		info_countdown.visible = true
 		_update_countdown_label(b)
 		if def["random"]:
 			info_income.text += " (profit aléatoire)"
 		if lvl < 10:
-			var cost := 50 * lvl
-			info_cost.text = "Coût prochain niveau : %d" % cost
-			info_next.text = "Recette niveau %d : %d / cycle" % [lvl + 1, _building_income_next(b)]
+			var cost := Economy.upgrade_cost(def, lvl)
+			info_cost.text = "Coût prochain niveau : %s" % Economy.format_money(cost)
+			info_next.text = "Recette niveau %d : %s / cycle" % [lvl + 1, Economy.format_money(_building_income_next(b))]
 			upgrade_button.visible = true
-			upgrade_button.text = "Améliorer (%d)" % cost
+			upgrade_button.text = "Améliorer (%s)" % Economy.format_money(cost)
 			upgrade_button.disabled = argent < cost
 		else:
 			info_cost.text = "Niveau maximum atteint"
@@ -6039,7 +6242,7 @@ func _open_building_info(cell: Vector2i) -> void:
 			upgrade_button.visible = false
 	elif def.get("utility", false):
 		info_level.text = "Infrastructure urbaine"
-		info_cost.text = "Entretien : %.1f $/jour" % float(Utilities.cost_for_building(b["type"], def)["maintenance"])
+		info_cost.text = "Entretien : %s/jour" % Economy.format_exact(float(Utilities.cost_for_building(b["type"], def)["maintenance"]))
 		info_income.text = "Production / approvisionnement : %.1f %s/jour" % [float(def.get("production", 0.0)) + float(def.get("supply", 0.0)), Utilities.RESOURCE_UNITS[def["group"]]]
 		info_next.text = "Stock : %.1f %s" % [float(def.get("storage", 0.0)), Utilities.RESOURCE_UNITS[def["group"]]]
 		upgrade_button.visible = false
@@ -6066,9 +6269,9 @@ func _update_building_charges_info(b: Dictionary, def: Dictionary) -> void:
 		return
 	var lines: Array[String] = []
 	if has_cost:
-		lines.append("Charges journalières : %.2f $/jour" % float(cost["total"]))
-		lines.append("Fonctionnement : %.2f $ - Entretien : %.2f $" % [float(cost["operating"]), float(cost["maintenance"])])
-		lines.append("Personnel : %.2f $ - Équipements : %.2f $" % [float(cost["personnel"]), float(cost["equipment"])])
+		lines.append("Charges journalières : %s/jour" % Economy.format_exact(float(cost["total"])))
+		lines.append("Fonctionnement : %s - Entretien : %s" % [Economy.format_exact(float(cost["operating"])), Economy.format_exact(float(cost["maintenance"]))])
+		lines.append("Personnel : %s - Équipements : %s" % [Economy.format_exact(float(cost["personnel"])), Economy.format_exact(float(cost["equipment"]))])
 	if not use.is_empty():
 		lines.append("Consommation quotidienne :")
 		for resource in Utilities.RESOURCE_KEYS:
@@ -6100,16 +6303,16 @@ func _update_countdown_label(b: Dictionary) -> void:
 
 
 func _open_public_services_info() -> void:
-	info_title.text = "Mairie - Services publics"
+	info_title.text = "Mairie - Tableau de bord municipal"
 	info_level.visible = false
 	info_cost.visible = false
 	info_income.visible = false
 	info_next.visible = false
 	var mairie_level := int(buildings[info_cell]["level"])
 	if mairie_level < 10:
-		var upgrade_cost := 50 * mairie_level
+		var upgrade_cost := Economy.upgrade_cost(DEFS["mairie"], mairie_level)
 		upgrade_button.visible = true
-		upgrade_button.text = "Améliorer (%d)" % upgrade_cost
+		upgrade_button.text = "Améliorer (%s)" % Economy.format_money(upgrade_cost)
 		upgrade_button.disabled = argent < upgrade_cost
 	else:
 		upgrade_button.visible = false
@@ -6120,41 +6323,146 @@ func _open_public_services_info() -> void:
 	for child in services_box.get_children():
 		services_box.remove_child(child)
 		child.queue_free()
-	var header := _make_label(20)
-	header.text = "Population : %d habitants" % population
-	services_box.add_child(header)
-	var level_row := _make_label(20)
-	level_row.text = "Mairie : niveau %d / 10" % mairie_level
-	services_box.add_child(level_row)
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 5)
+	services_box.add_child(tabs)
+	for tab in [["overview", "VUE GÉNÉRALE"], ["services", "SERVICES PUBLICS"], ["population", "POPULATION"], ["finances", "FINANCES MUNICIPALES"]]:
+		var button := _make_tool_button(str(tab[1]), 15)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.pressed.connect(_set_mairie_tab.bind(str(tab[0])))
+		tabs.add_child(button)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	services_box.add_child(scroll)
+	var content := VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation", 7)
+	scroll.add_child(content)
 	var report: Dictionary = utility_services.calculate_report(buildings, DEFS, population, level)
-	for category in Utilities.SERVICE_CATEGORIES:
-		var coverage: Dictionary = report["coverage"][category]
-		var bucket: Dictionary = report["costs"][category]
-		if not bool(coverage["active"]):
-			continue
-		var row := _make_label(18)
-		row.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		row.text = "%s : %s / %s %s (%.0f %%) - %d bât. - %.2f $/jour" % [Utilities.SERVICE_NAMES[category], _format_service_quantity(float(coverage["capacity"])), _format_service_quantity(float(coverage["need"])), coverage["unit"], float(coverage["ratio"]) * 100.0, int(bucket["count"]), float(bucket["total"])]
-		services_box.add_child(row)
-		if float(coverage["deficit"]) > 0.01:
-			var deficit_row := _make_label(16)
-			deficit_row.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			deficit_row.add_theme_color_override("font_color", Color(0.85, 0.15, 0.15))
-			deficit_row.text = Utilities.recommendation_for_service(report, category, level, DEFS)
-			services_box.add_child(deficit_row)
-	var global_row := _make_label(20)
-	global_row.text = "Bonheur des habitants : %d %% - %s" % [bonheur, _happiness_state()]
-	services_box.add_child(global_row)
-	var housing_income := _housing_pending_total()
-	var housing_row := _make_label(20)
-	housing_row.text = "Revenus des habitations a récupérer à la mairie : %d" % housing_income
-	services_box.add_child(housing_row)
-	var collect_housing_button := _make_tool_button("Récupérer %d en un seul clic" % housing_income, 18)
-	collect_housing_button.disabled = housing_income <= 0
-	collect_housing_button.pressed.connect(_collect_all_housing_income)
-	services_box.add_child(collect_housing_button)
+	if mairie_tab == "services":
+		_mairie_services_content(content, report)
+	elif mairie_tab == "population":
+		_mairie_population_content(content)
+	elif mairie_tab == "finances":
+		_mairie_finances_content(content, report)
+	else:
+		_mairie_overview_content(content, report)
 	info_panel.visible = true
 
+
+func _set_mairie_tab(tab: String) -> void:
+	mairie_tab = tab
+	if info_cell.x >= 0 and buildings.has(info_cell) and buildings[info_cell]["type"] == "mairie":
+		_open_public_services_info()
+
+
+func _mairie_label(content: VBoxContainer, text: String, color: Color = Color.BLACK) -> void:
+	var label := _make_label(17)
+	label.text = text
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.add_theme_color_override("font_color", color)
+	content.add_child(label)
+
+
+func _mairie_overview_content(content: VBoxContainer, report: Dictionary) -> void:
+	var residences := 0
+	var homes := 0
+	var shops := 0
+	var total_buildings := buildings.size()
+	for cell in buildings:
+		var def: Dictionary = DEFS[buildings[cell]["type"]]
+		if def.get("collective_residence", false):
+			residences += 1
+		elif def["cat"] == "habitation":
+			homes += 1
+		elif def["cat"] in ["proximite", "commercial"]:
+			shops += 1
+	_mairie_label(content, "Population : %d habitants - %d logements - %d résidences - %d commerces" % [population, homes, residences, shops])
+	_mairie_label(content, "Bonheur : %d %% - %s - Niveau %d - %d bâtiments" % [bonheur, _happiness_state(), level, total_buildings])
+	var insufficient := 0
+	var deficits := 0
+	for category in Utilities.SERVICE_CATEGORIES:
+		var coverage: Dictionary = report["coverage"][category]
+		if not bool(coverage["active"]):
+			continue
+		if float(coverage["ratio"]) < 1.0:
+			insufficient += 1
+		if float(coverage["deficit"]) > 0.01:
+			deficits += 1
+	var municipal_state := "Ville en bon état"
+	if insufficient > 0 or deficits > 0:
+		municipal_state = "Ville sous surveillance"
+	if insufficient >= 3 or deficits >= 3:
+		municipal_state = "Ville en difficulté"
+	_mairie_label(content, municipal_state, Color(0.20, 0.65, 0.25) if municipal_state == "Ville en bon état" else Color(0.85, 0.35, 0.12))
+	_mairie_label(content, "Services insuffisants : %d - Ressources en déficit : %d" % [insufficient, deficits])
+	_mairie_label(content, "Charges journalières des services publics : %s" % Economy.format_exact(float(report["total_daily_cost"])))
+	_mairie_label(content, "Population satisfaite : %d %% - Évolution : %s" % [int(clampf(float(bonheur), 0.0, 100.0)), "stable" if bonheur >= 60 else "départs progressifs"])
+
+
+func _mairie_services_content(content: VBoxContainer, report: Dictionary) -> void:
+	for category in Utilities.SERVICE_CATEGORIES:
+		var coverage: Dictionary = report["coverage"][category]
+		if not bool(coverage["active"]):
+			continue
+		var bucket: Dictionary = report["costs"][category]
+		var ratio := float(coverage["ratio"])
+		var color := Color(0.20, 0.65, 0.25)
+		if ratio < 1.0:
+			color = Color(0.90, 0.55, 0.10) if ratio >= 0.75 else Color(0.85, 0.15, 0.15)
+		_mairie_label(content, "%s - %.0f %% - %d bâtiment(s)" % [Utilities.SERVICE_NAMES[category], ratio * 100.0, int(bucket["count"])], color)
+		var gauge := ProgressBar.new()
+		gauge.max_value = 100.0
+		gauge.value = minf(100.0, ratio * 100.0)
+		gauge.show_percentage = false
+		gauge.custom_minimum_size = Vector2(0, 16)
+		var fill := StyleBoxFlat.new()
+		fill.bg_color = color
+		gauge.add_theme_stylebox_override("fill", fill)
+		content.add_child(gauge)
+		if category in Utilities.RESOURCE_KEYS:
+			_mairie_label(content, "Production %.2f / consommation %.2f %s - capacité %.2f - déficit %.2f %s" % [float(report["production"][category]), float(report["consumption"][category]), Utilities.RESOURCE_UNITS[category], utility_services.effective_supply(report, category), float(coverage["deficit"]), Utilities.SERVICE_UNITS[category]])
+			_mairie_label(content, "Stock %.2f %s - Coût journalier %s" % [float(report["storage"][category]), Utilities.RESOURCE_UNITS[category], Economy.format_exact(float(bucket["total"]))])
+		else:
+			_mairie_label(content, "Couverture %s / %s %s - déficit %s %s" % [_format_service_quantity(float(coverage["capacity"])), _format_service_quantity(float(coverage["need"])), coverage["unit"], _format_service_quantity(float(coverage["deficit"])), coverage["unit"]])
+			_mairie_label(content, "Population couverte : %d - non couverte : %d" % [int(float(coverage["capacity"])), int(float(coverage["deficit"]))])
+			_mairie_label(content, "Coût journalier : %s" % Economy.format_exact(float(bucket["total"])))
+		if float(coverage["deficit"]) > 0.01:
+			_mairie_label(content, Utilities.recommendation_for_service(report, category, level, DEFS), Color(0.85, 0.15, 0.15))
+
+
+func _mairie_population_content(content: VBoxContainer) -> void:
+	var residences := 0
+	var homes := 0
+	for cell in buildings:
+		var def: Dictionary = DEFS[buildings[cell]["type"]]
+		if def.get("collective_residence", false):
+			residences += 1
+		elif def["cat"] == "habitation":
+			homes += 1
+	_mairie_label(content, "Habitants : %d / %d - logements : %d - résidences collectives : %d" % [population, _capacity(), homes, residences])
+	_mairie_label(content, "Bonheur des habitants : %d %% - %s" % [bonheur, _happiness_state()])
+	_mairie_label(content, "Croissance : %s - progression : %.0f %%" % ["possible" if bonheur >= 80 else "ralentie" if bonheur >= 60 else "départs", population_change_progress * 100.0])
+	_mairie_label(content, "Les résidences consomment selon leur taux d'occupation réel.")
+
+
+func _mairie_finances_content(content: VBoxContainer, report: Dictionary) -> void:
+	_mairie_label(content, "Solde : %s" % Economy.format_money(argent))
+	_mairie_label(content, "Charges journalières totales : %s" % Economy.format_exact(float(report["total_daily_cost"])))
+	if float(report.get("other_daily_cost", 0.0)) > 0.01:
+		_mairie_label(content, "Aménagement et résidences : %s" % Economy.format_exact(float(report["other_daily_cost"])))
+	for category in Utilities.SERVICE_CATEGORIES:
+		var bucket: Dictionary = report["costs"][category]
+		if bool(report["coverage"][category]["active"]):
+			_mairie_label(content, "%s : %s - fonctionnement %s - entretien %s" % [Utilities.SERVICE_NAMES[category], Economy.format_exact(float(bucket["total"])), Economy.format_exact(float(bucket["operating"])), Economy.format_exact(float(bucket["maintenance"]))])
+	var pending := 0
+	for invoice in utility_services.invoices:
+		if str(invoice.get("status", "unpaid")) != "paid":
+			pending += 1
+	_mairie_label(content, "Factures en attente : %d" % pending)
+	var history_button := _make_tool_button("Ouvrir l'historique financier", 17)
+	history_button.pressed.connect(_show_financial_history)
+	content.add_child(history_button)
 
 func _on_info_rotate_pressed() -> void:
 	if info_cell.x < 0 or not buildings.has(info_cell):
@@ -6232,6 +6540,13 @@ func _filter_defs() -> void:
 	CATEGORIES["habitation"] = ["petite_maison_classique"]
 	for key in ARCHITECTURE_HOUSES:
 		CATEGORIES["habitation"].append(key)
+	CATEGORIES["residences"] = []
+	CATEGORIES["amenagement"] = []
+	for key in DEFS:
+		if DEFS[key].get("collective_residence", false):
+			CATEGORIES["residences"].append(key)
+		elif DEFS[key].get("content_model", false):
+			CATEGORIES["amenagement"].append(key)
 	CATEGORIES["proximite"] = SHOP_TYPES.duplicate()
 	CATEGORIES["services_publics"] = {}
 	for group in PUBLIC_SERVICE_GROUPS:
@@ -6266,10 +6581,58 @@ func _is_building_placement_mode() -> bool:
 	return DEFS.has(mode) and not _is_voirie_type(mode)
 
 
+func _add_content_defs() -> void:
+	for row in UrbanContent.def_residences():
+		var key := str(row["key"])
+		DEFS[key] = {
+			"name": row["name"], "cat": "habitation", "menu_cat": "residences", "cost": int(row["cost"]),
+			"xp": 30 + int(row["variant"]) * 3, "unlock": int(row["unlock"]), "time": 300.0,
+			"income": int(row["capacity"]) * Economy.POP_TAX_PER_HABITANT, "random": false,
+			"capacity": int(row["capacity"]), "floors": int(row["floors"]), "apartments": int(row["apartments"]),
+			"variant": int(row["variant"]), "size": maxi(int(row["size_x"]), int(row["size_z"])),
+			"size_x": int(row["size_x"]), "size_z": int(row["size_z"]), "collective_residence": true,
+			"content_model": true, "coin_h": 4.0 + float(row["floors"])
+		}
+	for row in UrbanContent.def_urban():
+		var key := str(row["key"])
+		DEFS[key] = {
+			"name": row["name"], "cat": "commodites", "menu_cat": "amenagement", "cost": int(row["cost"]),
+			"xp": int(row["xp"]), "unlock": int(row["unlock"]), "time": 0.0, "income": 0, "random": false,
+			"size": maxi(int(row["size_x"]), int(row["size_z"])), "size_x": int(row["size_x"]), "size_z": int(row["size_z"]),
+			"content_model": true, "urban_group": str(row["group"]), "urban_variant": int(row["variant"]),
+			"maintenance": float(row["maintenance"]), "urban_maintenance": bool(row["urban_maintenance"])
+		}
+
+
+func _apply_economy_config() -> void:
+	for kind in DEFS:
+		var def: Dictionary = DEFS[kind]
+		var category := str(def.get("cat", ""))
+		if Economy.PRICES.has(kind):
+			def["cost"] = Economy.price_for(kind, int(def.get("cost", 0)))
+		elif category == "habitation":
+			var base_prices := {"petite_maison": 300000, "grande_maison": 350000, "appart_banlieue": 500000, "grand_appart": 750000, "gratte_ciel": 1200000}
+			var base_price := int(base_prices.get(str(def.get("hcat", "petite_maison")), 300000))
+			var style_multiplier := 1.0
+			if def.get("style", "") == "moderne":
+				style_multiplier = 1.3
+			elif def.get("style", "") == "luxe":
+				style_multiplier = 1.8
+			def["cost"] = int(round(base_price * style_multiplier))
+		if category in ["proximite", "commercial", "entreprise", "usine", "habitation"]:
+			def["income"] = Economy.income_for(def)
+		if def.get("utility", false) or def.get("public_service", false) or def.get("urban_maintenance", false) or def.get("collective_residence", false):
+			var breakdown := Economy.cost_breakdown(kind, int(def["cost"]))
+			for field in breakdown:
+				def[field] = breakdown[field]
+
+
 func _setup_sizes() -> void:
 	for kind in DEFS:
 		var def: Dictionary = DEFS[kind]
-		if kind == "route" or kind == "chemin" or kind == "pave":
+		if def.get("content_model", false):
+			def["size"] = maxi(_size_x(def), _size_z(def))
+		elif kind == "route" or kind == "chemin" or kind == "pave":
 			def["size"] = 2
 		elif kind == "trottoir" or kind == "trottoir_2":
 			def["size"] = 1
@@ -6360,7 +6723,7 @@ func _add_commodite_defs() -> void:
 func make_building(kind: String, building_level: int = 1) -> Node3D:
 	building_level = 1
 	var dims: Dictionary = {}
-	if DEFS[kind]["cat"] == "habitation":
+	if DEFS[kind]["cat"] == "habitation" and not DEFS[kind].get("collective_residence", false):
 		dims = housing_dimensions(DEFS[kind]["hcat"], building_level)
 	return city_graphics.make_building(kind, DEFS[kind], building_level, dims)
 
@@ -6455,7 +6818,7 @@ func _rebuild_housing(b: Dictionary) -> void:
 	if b["type"] == "mairie":
 		new_node.scale = _building_scale(b["type"], def, int(b["level"]), 0, false)
 	elif size > 1 and not _is_road_type(b["type"]):
-		new_node.scale = Vector3.ONE * _size_scale(_size_x(def))
+		new_node.scale = _building_scale(b["type"], def, int(b["level"]), 0, false) if def.get("content_model", false) else Vector3.ONE * _size_scale(_size_x(def))
 	if old_node.get_parent() == self:
 		remove_child(old_node)
 	old_node.queue_free()
@@ -6469,9 +6832,9 @@ func _upgrade_building(cell: Vector2i) -> void:
 	if b["level"] >= 10:
 		_message("Ce batiment est deja au niveau maximum (10) !")
 		return
-	var cost := 50 * int(b["level"])
+	var cost := Economy.upgrade_cost(def, int(b["level"]))
 	if argent < cost:
-		_message("Amelioration niveau %d : %d d'argent requis !" % [b["level"] + 1, cost])
+		_message("Amelioration niveau %d : %s requis !" % [b["level"] + 1, Economy.format_money(cost)])
 		return
 	argent -= cost
 	b["level"] += 1
@@ -6479,7 +6842,9 @@ func _upgrade_building(cell: Vector2i) -> void:
 		_sync_population_to_capacity()
 	if b["coin"] != null:
 		b["coin"].position = b["node"].position + Vector3(0, _coin_height(b["type"], 1) * b["node"].scale.y + 1.0, 0)
-	if def["cat"] == "habitation":
+	if def.get("collective_residence", false):
+		_message("%s niveau %d" % [def["name"], b["level"]])
+	elif def["cat"] == "habitation":
 		_message("%s niveau %d : %s ! Plus d'habitants et plus d'impots." % [def["name"], b["level"], housing_level_name(def["hcat"], int(b["level"]))])
 	elif b["type"] == "mairie":
 		_message("Mairie niveau %d : batiment ameliore !" % b["level"])
