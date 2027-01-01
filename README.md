@@ -83,17 +83,21 @@ La typographie utilise **Noto Sans**, police integree a Godot. Les boutons du me
 
 ## Commandes
 
-- **Glisser du doigt** (ou glisser a la souris avec le bouton gauche), hors construction de voirie : tourner la vue a **360 degres**. **Quand le zoom est rapproche**, glisser **deplace** la vue a la place de la faire tourner.
+- **Glisser du doigt** : deplacer la carte sans la faire tourner. **Glisser a la souris avec le bouton gauche** : tourner la vue a **360 degres**. Quand le zoom est rapproche, glisser a la souris deplace la vue.
+- **Deux doigts verticaux en sens opposes** : faire tourner la carte a **360 degres**.
+- **Deux doigts verticaux dans le meme sens** : baisser ou augmenter l'inclinaison de la camera.
+- **Deux doigts horizontaux** : ecarteler pour **zoomer**, rapprocher pour **dezoomer**.
+- **Deux doigts qui se deplacent ensemble** : deplacer la vue.
 - **Tracer une voirie** : avec **Route** ou **Chemin** sélectionné, maintiens le **clic gauche** sur une case puis glisse le curseur. Les fantômes bleus suivent toutes les cases traversées ; les cases rouges sont invalides et seront ignorées. Relâche le clic pour construire tout le tracé d'un coup, sans chevauchement.
-- **Deux doigts** (ou **clic droit maintenu**, ou **fleches du clavier**) : se **deplacer**
-- **Zoom** : **molette de la souris** ou **pincer/ecarteler deux doigts**
+- **Clic droit maintenu** ou **fleches du clavier** : deplacer la vue.
+- **Zoom** : **molette de la souris** ou gestes horizontaux a deux doigts sur Android.
 - **Toucher brièvement** : collecter une piece doree, toucher un batiment pour collecter ses revenus en attente, enlever un arbre/roche (mode Explorer) ou construire
 - **Double-tap sur un batiment ou decoration** : touche deux fois rapidement pour ouvrir sa fiche. Les **statistiques** sont en haut, les boutons **Tourner** et **Déplacer** en bas, et **Fermer** en dernier. **Tous les objets** (batiments, decorations, mairie, parcs) ont un bouton **Déplacer** dans leur fiche pour les transformer en **fantome**, puis **double-clic** pour les poser.
 - **Compte a rebours** : pour les batiments productifs, la fiche affiche un **compte a rebours** (« Prochain paiement dans X min YY s ») qui se met a jour en temps reel.
 - **Double-tap sur une route** : active le **mode edition routiere**. Touche les segments pour les **selectionner** (ils s'illuminent en jaune), puis utilise le **X rouge** pour les vendre ou la **fleche circulaire** pour les tourner. Les routes non selectionnees gardent leur apparence normale. Touche le vide pour quitter.
 - **Curseur main** : une **main** remplace le curseur de souris. En la laissant immobile **0,25 seconde** pres d'un batiment (sauf les routes), une **grande bulle** affiche son nom.
 - **Maintien sur le vide** : deplace la camera en glissant le doigt ou la souris.
-- **Deplacement en fantome** : quand la **bulle de nom** est visible (ou meme en la gardant affichee), maintiens le doigt/souris sur le batiment (**0,8 seconde**) pour le transformer en **fantome**. Glisse pour le deplacer, puis **double-clic** pour le poser. Le **X rouge** vend l'objet, la **fleche circulaire** le tourne. **Les routes et decorations ne se transformed pas en fantome** : les maintenir deplace la camera.
+- **Deplacement en fantome** : quand la **bulle de nom** est visible (ou meme en la gardant affichee), maintiens le doigt/souris sur le batiment (**0,8 seconde**) pour le transformer en **fantome**. Glisse pour le deplacer, puis **double-clic** pour le poser. **Sur Android**, le doigt qui touche le fantome le deplace sans bouger la camera ; un doigt sur une zone autour deplace la carte. Le **X rouge** vend l'objet, la **fleche circulaire** le tourne. **Les routes et decorations ne se transformed pas en fantome** : les maintenir deplace la camera.
 - **Pose prioritaire** : en mode construction, toucher une case place l'objet sans ouvrir la fiche du bâtiment voisin.
 - **Rotation** : bouton **Rotation** ou touche **R**, par pas de **90°** jusqu'à **360°**. La fiche d'un bâtiment déjà placé propose aussi **Tourner 90°**.
 - **Aperçu transparent** : l'objet fantôme suit le doigt ou la souris pour aider à le positionner.

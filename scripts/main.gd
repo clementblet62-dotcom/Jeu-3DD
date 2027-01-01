@@ -3,6 +3,8 @@ extends Node3D
 const PAN_SPEED := 80.0
 const TAP_MAX_MOVE := 12.0
 const TOUCH_MOUSE_GUARD_MS := 250
+const TOUCH_GESTURE_MIN_TOTAL := 4.0
+const TOUCH_GESTURE_AXIS_RATIO := 1.2
 const BUILD_CELL := 2.0
 const MAP_CELLS := 125
 const MAX_LEVEL := 100
@@ -164,6 +166,9 @@ var right_down := false
 var tap_candidate := false
 var moved := 0.0
 var touches: Dictionary = {}
+var touch_roles: Dictionary = {}
+var touch_gesture := "none"
+var touch_gesture_start_positions: Dictionary = {}
 var pinch_dist := 0.0
 var press_active := false
 var press_elapsed := 0.0
@@ -1216,6 +1221,9 @@ func _begin_item_move(cell: Vector2i) -> void:
 	original.visible = false
 	_set_selected("Glisse pour deplacer - relache pour poser")
 	_update_item_action_controls()
+	touch_roles.clear()
+	if touches.size() == 1:
+		touch_roles[touches.keys()[0]] = "item"
 
 
 func _can_move_item(target: Vector2i, from: Vector2i) -> bool:
@@ -1236,6 +1244,23 @@ func _can_move_item(target: Vector2i, from: Vector2i) -> bool:
 	if h < 1.0:
 		return false
 	return not island.nature_near(center, _building_radius(def))
+
+
+func _touch_on_moving_item(screen_pos: Vector2) -> bool:
+	if moving_ghost == null or camera == null or not is_instance_valid(moving_ghost):
+		return false
+	var ray_origin := camera.project_ray_origin(screen_pos)
+	var ray_direction := camera.project_ray_normal(screen_pos).normalized()
+	if moving_ghost.has_meta("pick_aabb"):
+		var box: AABB = moving_ghost.get_meta("pick_aabb")
+		var inverse := moving_ghost.global_transform.affine_inverse()
+		var local_origin := inverse * ray_origin
+		var local_direction := inverse.basis * ray_direction
+		return _ray_aabb_distance(local_origin, local_direction, box) >= 0.0
+	if camera.is_position_behind(moving_ghost.global_position):
+		return false
+	var center := moving_ghost.global_position + Vector3(0, moving_ghost.scale.y, 0)
+	return camera.unproject_position(center).distance_to(screen_pos) <= 100.0
 
 
 func _update_moving_ghost(screen_pos: Vector2) -> void:
@@ -1312,6 +1337,9 @@ func _cancel_item_move() -> void:
 	moving_valid = false
 	_set_selected("Objet selectionne")
 	_update_item_action_controls()
+	touch_roles.clear()
+	touch_gesture = "none"
+	touch_gesture_start_positions.clear()
 
 
 func _clear_item_actions() -> void:
@@ -1332,6 +1360,9 @@ func _clear_item_actions() -> void:
 	if move_item_button != null:
 		move_item_button.visible = false
 	_update_road_controls()
+	touch_roles.clear()
+	touch_gesture = "none"
+	touch_gesture_start_positions.clear()
 
 
 func _sell_action_item() -> void:
@@ -1758,6 +1789,68 @@ func _zoom(factor: float) -> void:
 	visibility_timer = 1.0
 
 
+func _handle_two_finger_gesture(previous_positions: Dictionary) -> bool:
+	if touches.size() < 2:
+		return false
+	var ids := touches.keys()
+	var first_id = ids[0]
+	var second_id = ids[1]
+	var old_first: Vector2 = previous_positions.get(first_id, touches[first_id])
+	var old_second: Vector2 = previous_positions.get(second_id, touches[second_id])
+	var new_first: Vector2 = touches[first_id]
+	var new_second: Vector2 = touches[second_id]
+	var start_first: Vector2 = touch_gesture_start_positions.get(first_id, old_first)
+	var start_second: Vector2 = touch_gesture_start_positions.get(second_id, old_second)
+	var first_delta := new_first - old_first
+	var second_delta := new_second - old_second
+	var total_first := new_first - start_first
+	var total_second := new_second - start_second
+	var vertical_strength := minf(absf(total_first.y), absf(total_second.y))
+	var horizontal_strength := minf(absf(total_first.x), absf(total_second.x))
+	var vertical_opposed := total_first.y * total_second.y < 0.0 and vertical_strength >= 1.0
+	var vertical_same := total_first.y * total_second.y > 0.0 and vertical_strength >= 1.0
+	var horizontal_opposed := total_first.x * total_second.x < 0.0 and horizontal_strength >= 1.0
+	var horizontal_motion := absf(total_first.x) + absf(total_second.x)
+	var vertical_motion := absf(total_first.y) + absf(total_second.y)
+	if vertical_opposed and vertical_motion >= TOUCH_GESTURE_MIN_TOTAL and vertical_motion > horizontal_motion * TOUCH_GESTURE_AXIS_RATIO:
+		touch_gesture = "rotate"
+	elif horizontal_opposed and horizontal_motion >= TOUCH_GESTURE_MIN_TOTAL and horizontal_motion > vertical_motion * TOUCH_GESTURE_AXIS_RATIO:
+		touch_gesture = "zoom"
+	elif vertical_same and vertical_motion >= TOUCH_GESTURE_MIN_TOTAL and vertical_motion > horizontal_motion * TOUCH_GESTURE_AXIS_RATIO:
+		touch_gesture = "tilt"
+	else:
+		touch_gesture = "pan"
+	pinch_dist = new_first.distance_to(new_second)
+	match touch_gesture:
+		"rotate":
+			var rotation_delta := (first_delta.y - second_delta.y) * 0.005
+			if absf(rotation_delta) > 0.00001:
+				azimuth = wrapf(azimuth + rotation_delta, -PI, PI)
+				_update_camera()
+		"tilt":
+			var tilt_delta := (first_delta.y + second_delta.y) * 0.5 * 0.003
+			if absf(tilt_delta) > 0.00001:
+				elevation = clampf(elevation + tilt_delta, deg_to_rad(20.0), deg_to_rad(80.0))
+				_update_camera()
+		"zoom":
+			var old_distance := old_first.distance_to(old_second)
+			var new_distance := new_first.distance_to(new_second)
+			if old_distance > 0.1 and new_distance > 0.1 and absf(new_distance - old_distance) > 0.01:
+				_zoom(clampf(old_distance / new_distance, 0.9, 1.1))
+		_:
+			if first_delta.length() + second_delta.length() < 0.5:
+				return false
+			_pan((first_delta + second_delta) * 0.5)
+	return true
+
+
+func _has_item_touch() -> bool:
+	for role in touch_roles.values():
+		if role == "item":
+			return true
+	return false
+
+
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
 		last_input_touch = true
@@ -1864,10 +1957,21 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventScreenTouch:
 		if event.pressed:
 			touches[event.index] = event.position
+			if moving_ghost != null:
+				long_press_done = false
+				pan_after_press = false
+				if _touch_on_moving_item(event.position):
+					touch_roles[event.index] = "item"
+				else:
+					touch_roles[event.index] = "camera"
+			else:
+				touch_roles[event.index] = "camera"
 			if touches.size() == 1:
 				tap_candidate = true
 				moved = 0.0
 				pinch_dist = 0.0
+				touch_gesture = "none"
+				touch_gesture_start_positions = touches.duplicate()
 				if mode == "demolish":
 					_update_demolish_hover(event.position, true)
 					demolish_click_cell = demolish_hover_cell
@@ -1886,21 +1990,21 @@ func _unhandled_input(event: InputEvent) -> void:
 			else:
 				tap_candidate = false
 				press_active = false
-				if moving_ghost != null:
-					_cancel_item_move()
-				elif long_press_done:
-					long_press_done = false
-					pan_after_press = false
+				long_press_done = false
+				pan_after_press = false
+				touch_gesture = "none"
+				touch_gesture_start_positions = touches.duplicate()
 				if touches.size() == 2:
 					var ids := touches.keys()
 					var p1: Vector2 = touches[ids[0]]
 					var p2: Vector2 = touches[ids[1]]
 					pinch_dist = p1.distance_to(p2)
 		else:
+			var touch_role: String = touch_roles.get(event.index, "camera")
 			if road_stroke_active:
 				_finish_road_stroke(event.position)
 			elif moving_ghost != null:
-				if touches.size() == 1 and tap_candidate and moved <= TAP_MAX_MOVE:
+				if touch_role == "item" and touches.size() == 1 and tap_candidate and moved <= TAP_MAX_MOVE:
 					handle_tap(event.position)
 			elif long_press_done and touches.size() == 1:
 				_release_long_press(event.position)
@@ -1908,13 +2012,18 @@ func _unhandled_input(event: InputEvent) -> void:
 				_update_ghost(event.position)
 				if touches.size() == 1 and tap_candidate and moved <= TAP_MAX_MOVE:
 					handle_tap(event.position)
+			touch_roles.erase(event.index)
 			touches.erase(event.index)
 			tap_candidate = false
 			if touches.is_empty():
 				press_active = false
+				touch_roles.clear()
 			if touches.size() < 2:
 				pinch_dist = 0.0
+				touch_gesture = "none"
+				touch_gesture_start_positions = touches.duplicate()
 	elif event is InputEventScreenDrag:
+		var previous_positions := touches.duplicate()
 		var delta: Vector2 = event.position - touches.get(event.index, event.position)
 		touches[event.index] = event.position
 		if touches.size() == 1 and not long_press_done:
@@ -1931,34 +2040,30 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		var camera_moved := false
 		if moving_ghost != null:
-			_update_moving_ghost(event.position)
+			if touch_roles.get(event.index, "camera") == "item":
+				_update_moving_ghost(event.position)
+			elif not _has_item_touch() and touches.size() >= 2:
+				if _handle_two_finger_gesture(previous_positions):
+					camera_moved = true
+			else:
+				_pan(delta)
+				camera_moved = true
 		elif long_press_done:
 			if pan_after_press and touches.size() == 1:
 				_pan(delta)
 				camera_moved = true
+			elif touches.size() >= 2:
+				if _handle_two_finger_gesture(previous_positions):
+					camera_moved = true
 		else:
 			if touches.size() == 1 and moved <= TAP_MAX_MOVE:
 				_update_ghost(event.position)
 			if touches.size() >= 2:
 				_clear_ghost()
-				var ids := touches.keys()
-				var p1: Vector2 = touches[ids[0]]
-				var p2: Vector2 = touches[ids[1]]
-				var d := p1.distance_to(p2)
-				if pinch_dist <= 0.0:
-					pinch_dist = d
-				elif absf(d - pinch_dist) > 4.0:
-					_zoom(clampf(pinch_dist / d, 0.9, 1.1))
-					pinch_dist = d
-					camera_moved = true
-				else:
-					_pan(delta * 0.5)
+				if _handle_two_finger_gesture(previous_positions):
 					camera_moved = true
 			elif moved > TAP_MAX_MOVE:
-				if cam_dist < 184.0:
-					_pan(delta)
-				else:
-					_rotate_view(delta)
+				_pan(delta)
 				camera_moved = true
 		if camera_moved:
 			if ghost_node != null:
