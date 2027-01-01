@@ -1,13 +1,20 @@
 extends Node3D
 
-const GRID := 250
-const TERRAIN_CHUNK := 50
+const GRID := 1000
+const TERRAIN_CHUNK := 100
 const CELL := 1.0
 const SEA_LEVEL := 0.2
 const TREE_TARGET := 12
-const ROCK_TARGET := 0
+const ROCK_TARGET := 40
+const MOUNTAIN_ZONES := [
+	{"x": -0.68, "z": -0.42, "radius": 0.20, "height": 12.0},
+	{"x": 0.66, "z": 0.38, "radius": 0.24, "height": 18.0},
+	{"x": -0.48, "z": 0.67, "radius": 0.16, "height": 9.0}
+]
 
 var heights: PackedFloat32Array = PackedFloat32Array()
+var river_mask: PackedByteArray = PackedByteArray()
+var manual_river_originals: Dictionary = {}
 var terrain: MeshInstance3D
 var terrain_chunks: Array = []
 var trees: Array = []
@@ -38,10 +45,14 @@ func _idx(i: int, j: int) -> int:
 
 
 func _generate_heights() -> void:
-	heights.resize((GRID + 1) * (GRID + 1))
+	var count := (GRID + 1) * (GRID + 1)
+	heights.resize(count)
+	river_mask.resize(count)
+	river_mask.fill(0)
 	for j in GRID + 1:
 		for i in GRID + 1:
 			heights[_idx(i, j)] = _height_at(i, j)
+	_carve_natural_rivers()
 
 
 func _height_at(i: int, j: int) -> float:
@@ -51,7 +62,38 @@ func _height_at(i: int, j: int) -> float:
 	var coast := noise.get_noise_2d(x, z) * 0.08 + detail.get_noise_2d(x, z) * 0.02
 	var d := dist + coast
 	var land := clampf((1.0 - d) / 0.18, 0.0, 1.0)
-	return land * 1.8 - 0.3
+	var raw_height := land * 1.8 - 0.3
+	var height := 1.5 if raw_height >= 1.0 else raw_height
+	var nx := x / (GRID / 2.0)
+	var nz := z / (GRID / 2.0)
+	for zone in MOUNTAIN_ZONES:
+		var distance := Vector2(nx - float(zone["x"]), nz - float(zone["z"])).length() / float(zone["radius"])
+		if distance < 1.0:
+			var relief := pow(1.0 - distance, 1.35) * float(zone["height"])
+			relief += detail.get_noise_2d(x, z) * 0.35 * clampf(relief / 5.0, 0.0, 1.0)
+			height = maxf(height, relief)
+	return height
+
+
+func _carve_natural_rivers() -> void:
+	for j in GRID + 1:
+		for i in GRID + 1:
+			var x := i - GRID / 2.0
+			var z := j - GRID / 2.0
+			var nx := x / (GRID / 2.0)
+			var nz := z / (GRID / 2.0)
+			var river_x := -0.28 + 0.08 * sin(nz * 7.0)
+			var river_z := 0.30 + 0.06 * sin(nx * 8.0)
+			var diagonal_z := -0.58 + 0.18 * nx
+			var distance := minf(absf(nx - river_x), absf(nz - river_z)) * (GRID / 2.0)
+			distance = minf(distance, absf(nz - diagonal_z) * (GRID / 2.0))
+			var index := _idx(i, j)
+			if distance < 4.0:
+				heights[index] = SEA_LEVEL - 0.35
+				river_mask[index] = 1
+			elif distance < 7.0:
+				heights[index] = minf(heights[index], 0.65)
+				river_mask[index] = 2
 
 
 func _normal_at(i: int, j: int) -> Vector3:
@@ -68,8 +110,8 @@ func _color_for(h: float, variation: float) -> Color:
 		c = Color(0.82, 0.76, 0.58)
 	elif h < 1.0:
 		c = Color(0.9, 0.84, 0.62)
-	elif h > 7.0:
-		c = Color(0.42, 0.45, 0.48)
+	elif h > 4.0:
+		c = Color(0.42, 0.45, 0.48).lerp(Color(0.58, 0.54, 0.48), clampf((h - 4.0) / 14.0, 0.0, 1.0))
 	else:
 		var t := clampf((h - 1.0) / 6.0, 0.0, 1.0)
 		c = Color(0.28, 0.62, 0.32).lerp(Color(0.42, 0.55, 0.35), t)
@@ -87,6 +129,8 @@ func _build_terrain() -> void:
 			var chunk := MeshInstance3D.new()
 			chunk.mesh = _build_terrain_chunk(chunk_i, chunk_j)
 			chunk.material_override = mat
+			chunk.set_meta("chunk_i", chunk_i)
+			chunk.set_meta("chunk_j", chunk_j)
 			add_child(chunk)
 			terrain_chunks.append(chunk)
 			if terrain == null:
@@ -130,10 +174,73 @@ func _build_terrain_chunk(start_i: int, start_j: int) -> ArrayMesh:
 	return mesh
 
 
+func _river_vertex(x: float, z: float) -> Vector2i:
+	return Vector2i(
+		clampi(roundi(x + GRID / 2.0), 0, GRID),
+		clampi(roundi(z + GRID / 2.0), 0, GRID)
+	)
+
+
+func _rebuild_terrain_vertices(vertices: Array) -> void:
+	var chunk_keys := {}
+	for vertex in vertices:
+		var starts_i: Array[int] = [floori(float(vertex.x) / TERRAIN_CHUNK) * TERRAIN_CHUNK]
+		var starts_j: Array[int] = [floori(float(vertex.y) / TERRAIN_CHUNK) * TERRAIN_CHUNK]
+		if vertex.x % TERRAIN_CHUNK == 0:
+			starts_i.append(starts_i[0] - TERRAIN_CHUNK)
+		if vertex.y % TERRAIN_CHUNK == 0:
+			starts_j.append(starts_j[0] - TERRAIN_CHUNK)
+		for chunk_i in starts_i:
+			for chunk_j in starts_j:
+				chunk_keys["%d:%d" % [chunk_i, chunk_j]] = true
+	for chunk in terrain_chunks:
+		var chunk_i := int(chunk.get_meta("chunk_i", -1))
+		var chunk_j := int(chunk.get_meta("chunk_j", -1))
+		if chunk_keys.has("%d:%d" % [chunk_i, chunk_j]):
+			chunk.mesh = _build_terrain_chunk(chunk_i, chunk_j)
+
+
+func _rebuild_terrain_around(vertex: Vector2i) -> void:
+	_rebuild_terrain_vertices([vertex])
+
+
+func rebuild_terrain_at_points(points: Array) -> void:
+	var vertices: Array = []
+	for point in points:
+		vertices.append(_river_vertex(point.x, point.z))
+	_rebuild_terrain_vertices(vertices)
+
+
+func set_manual_river(x: float, z: float, active: bool, rebuild: bool = true) -> void:
+	var vertex := _river_vertex(x, z)
+	var index := _idx(vertex.x, vertex.y)
+	if active:
+		if not manual_river_originals.has(vertex):
+			manual_river_originals[vertex] = {"height": heights[index], "mask": river_mask[index]}
+		heights[index] = SEA_LEVEL - 0.35
+		river_mask[index] = 1
+	else:
+		if not manual_river_originals.has(vertex):
+			return
+		var original: Dictionary = manual_river_originals[vertex]
+		heights[index] = float(original["height"])
+		river_mask[index] = int(original["mask"])
+		manual_river_originals.erase(vertex)
+	if rebuild:
+		_rebuild_terrain_around(vertex)
+
+
+func clear_manual_rivers() -> void:
+	var vertices := manual_river_originals.keys()
+	for vertex in vertices:
+		set_manual_river(float(vertex.x) - GRID / 2.0, float(vertex.y) - GRID / 2.0, false, false)
+	_rebuild_terrain_vertices(vertices)
+
+
 func _build_water() -> void:
 	var water := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(400, 400)
+	plane.size = Vector2(GRID * 2.0, GRID * 2.0)
 	water.mesh = plane
 	water.position = Vector3(0, SEA_LEVEL, 0)
 	var mat := StandardMaterial3D.new()
@@ -299,6 +406,34 @@ func try_remove_at_screen(screen_pos: Vector2, cam: Camera3D) -> String:
 	return result
 
 
+func is_river_at(x: float, z: float) -> bool:
+	if river_mask.is_empty():
+		return false
+	var i := clampi(roundi(x + GRID / 2.0), 0, GRID)
+	var j := clampi(roundi(z + GRID / 2.0), 0, GRID)
+	return river_mask[_idx(i, j)] == 1
+
+
+func is_river_bank_at(x: float, z: float) -> bool:
+	if river_mask.is_empty():
+		return false
+	var vertex := _river_vertex(x, z)
+	return river_mask[_idx(vertex.x, vertex.y)] == 2
+
+
+func is_sea_at(x: float, z: float) -> bool:
+	return terrain_height_at(x, z) < 0.8 and not is_river_at(x, z) and not is_river_bank_at(x, z)
+
+
+func is_mountain_at(x: float, z: float) -> bool:
+	return terrain_height_at(x, z) > 1.6
+
+
+func is_constructible_at(x: float, z: float) -> bool:
+	var height := terrain_height_at(x, z)
+	return absf(height - 1.5) <= 0.001 and not is_river_at(x, z) and not is_river_bank_at(x, z)
+
+
 func terrain_height_at(x: float, z: float) -> float:
 	var fi := clampf(x + GRID / 2.0, 0.0, GRID)
 	var fj := clampf(z + GRID / 2.0, 0.0, GRID)
@@ -320,7 +455,7 @@ func screen_to_terrain(screen_pos: Vector2, cam: Camera3D) -> Variant:
 	var dir := cam.project_ray_normal(screen_pos)
 	var prev := from
 	var t := 1.0
-	while t < 600.0:
+	while t < maxf(600.0, GRID * 3.0):
 		var p := from + dir * t
 		if p.y < terrain_height_at(p.x, p.z):
 			var lo := prev

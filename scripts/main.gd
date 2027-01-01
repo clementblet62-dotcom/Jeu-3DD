@@ -4,6 +4,7 @@ const Utilities = preload("res://scripts/utility_services.gd")
 const Economy = preload("res://scripts/economy_config.gd")
 const UrbanContent = preload("res://scripts/urban_content.gd")
 const Construction = preload("res://scripts/construction_config.gd")
+const CoastalContent = preload("res://scripts/coastal_content.gd")
 const TUTORIAL_STEPS := [
 	{"title": "Bienvenue dans ta ville", "text": "Ce didacticiel t'accompagne pour découvrir l'interface et construire ta première maison."},
 	{"title": "Barre supérieure", "text": "Habitants, solde en W, bonheur et niveau sont affichés en haut de l'écran."},
@@ -25,7 +26,8 @@ const TOUCH_STROKE_MIN_MOVE := 0.25
 const TOUCH_STROKE_LOCK_MIN := 0.45
 const TOUCH_STROKE_TURN_THRESHOLD := 1.0
 const BUILD_CELL := 2.0
-const MAP_CELLS := 125
+const MAP_CELLS := 500
+const MAP_SAVE_VERSION := 2
 const MAX_LEVEL := 100
 const SAVE_PATH := "user://sauvegarde.json"
 const POP_TAX_PER_HABITANT := Economy.POP_TAX_PER_HABITANT
@@ -37,10 +39,10 @@ const MAX_PEDESTRIANS := 10
 const PEDESTRIANS_PER_RESIDENT := 10.0
 const MAX_VISIBLE_NOTIFICATIONS := 4
 const MIN_CAM_DIST := 24.0
-const MAX_CAM_DIST := 320.0
+const MAX_CAM_DIST := 600.0
 const MAX_SHOPS_PER_CATEGORY := 5
 const SHOP_TYPES := ["epicerie", "boucherie", "poissonnerie", "fleuriste", "primeur", "cafe", "restaurant"]
-const CAT_NAMES := {"service": "Services", "services_publics": "Services publics", "utilities": "Services publics", "habitation": "Habitations", "commodites": "Commodités", "proximite": "Proximité", "commercial": "Commercial", "entreprise": "Entreprise", "usine": "Usine", "gouvernement": "Gouvernement", "voirie": "Voirie", "residences": "Résidences", "amenagement": "Aménagement urbain"}
+const CAT_NAMES := {"service": "Services", "services_publics": "Services publics", "utilities": "Services publics", "habitation": "Habitations", "commodites": "Commodités", "proximite": "Proximité", "commercial": "Commercial", "entreprise": "Entreprise", "usine": "Usine", "gouvernement": "Gouvernement", "voirie": "Voirie", "residences": "Résidences", "amenagement": "Aménagement urbain", "cote": "Aménagement côtier"}
 const HOUSING_CATS := {
 	"petite_maison": {"name": "Petite maison", "cost": 50, "time": 300.0, "income": 10, "capacity": 2, "unlock": 1, "xp": 15, "coin_h": 2.2},
 	"grande_maison": {"name": "Grande maison", "cost": 120, "time": 600.0, "income": 25, "capacity": 5, "unlock": 3, "xp": 25, "coin_h": 2.8},
@@ -103,6 +105,7 @@ var CATEGORIES := {
 }
 var DEFS := {
 	"route": {"name": "Route", "cat": "voirie", "cost": 0, "xp": 5, "unlock": 1, "time": 0.0, "income": 0, "random": false},
+	"riviere": {"name": "Créer une rivière", "cat": "voirie", "cost": 0, "xp": 2, "unlock": 1, "time": 0.0, "income": 0, "random": false, "size": 2, "size_x": 2, "size_z": 2, "river_tool": true},
 	"chemin": {"name": "Chemin", "cat": "voirie", "cost": 0, "xp": 3, "unlock": 1, "time": 0.0, "income": 0, "random": false},
 	"trottoir": {"name": "Trottoir", "cat": "voirie", "cost": 0, "xp": 2, "unlock": 1, "time": 0.0, "income": 0, "random": false, "size": 1},
 	"trottoir_2": {"name": "Trottoir pavé fin", "cat": "voirie", "cost": 0, "xp": 2, "unlock": 1, "time": 0.0, "income": 0, "random": false, "size": 1},
@@ -188,6 +191,8 @@ var xp_needed_label: Label
 var xp_hold_active := false
 var hover_notified_cell := Vector2i(-1, -1)
 var buildings: Dictionary = {}
+var rivers: Dictionary = {}
+var river_cells: Dictionary = {}
 var occupied: Dictionary = {}
 var cell_to_primary: Dictionary = {}
 var rng := RandomNumberGenerator.new()
@@ -215,6 +220,7 @@ var current_public_subcategory := ""
 var current_utility_subcategory := ""
 var current_residence_subcategory := ""
 var current_urban_subcategory := ""
+var current_coastal_subcategory := ""
 var argent: int = Economy.STARTING_BALANCE
 var population := 0
 var bonheur := 100
@@ -340,6 +346,7 @@ func _ready() -> void:
 	_add_public_service_defs()
 	_add_utility_defs()
 	_add_content_defs()
+	_add_coastal_defs()
 	_apply_economy_config()
 	_setup_sizes()
 	_filter_defs()
@@ -517,7 +524,7 @@ func _setup_camera() -> void:
 	add_child(pivot)
 	camera = Camera3D.new()
 	camera.fov = 45.0
-	camera.far = 2000.0
+	camera.far = 3000.0
 	pivot.add_child(camera)
 	camera.current = true
 
@@ -2100,6 +2107,10 @@ func _select_category(cat: String) -> void:
 		_show_urban_groups()
 		_set_selected("Aménagement urbain - choisis une catégorie")
 		return
+	if cat == "cote":
+		_show_coastal_groups()
+		_set_selected("Aménagement côtier - choisis une catégorie")
+		return
 	if cat == "utilities":
 		_show_utility_groups()
 		_set_selected("Services urbains - choisis une ressource")
@@ -2167,6 +2178,30 @@ func _select_urban_group(group: String) -> void:
 	for kind in CATEGORIES["amenagement"]:
 		if str(DEFS[kind].get("urban_group", "")) == group:
 			_add_building_menu_button(kind)
+
+
+func _show_coastal_groups() -> void:
+	current_coastal_subcategory = ""
+	_clear_building_grid()
+	if building_grid == null:
+		return
+	for group in [["maison", "Maisons de plage"], ["commerce", "Commerces de plage"], ["loisir", "Loisirs et équipements"]]:
+		var button := _make_tool_button(str(group[1]), 18)
+		button.custom_minimum_size = Vector2(144, 96)
+		button.pressed.connect(_select_coastal_group.bind(str(group[0])))
+		building_grid.add_child(button)
+
+
+func _select_coastal_group(group: String) -> void:
+	current_coastal_subcategory = group
+	_clear_building_grid()
+	if building_grid == null:
+		return
+	var back_button := _make_tool_button("RETOUR", 16)
+	back_button.pressed.connect(_show_coastal_groups)
+	building_grid.add_child(back_button)
+	for kind in CATEGORIES["cote"][group]:
+		_add_building_menu_button(kind)
 
 
 func _show_public_service_groups() -> void:
@@ -2279,6 +2314,8 @@ func _refresh_unlocks() -> void:
 		_select_residence_group(current_residence_subcategory)
 	elif current_category == "amenagement" and not current_urban_subcategory.is_empty():
 		_select_urban_group(current_urban_subcategory)
+	elif current_category == "cote" and not current_coastal_subcategory.is_empty():
+		_select_coastal_group(current_coastal_subcategory)
 	elif current_category != "explorer" and CATEGORIES.has(current_category):
 		_select_category(current_category)
 
@@ -2418,11 +2455,12 @@ func _road_stroke_cell_valid(cell: Vector2i) -> bool:
 	if not _is_voirie_type(mode) or not DEFS.has(mode):
 		return false
 	var def: Dictionary = DEFS[mode]
+	var traffic_road := _is_traffic_road_type(mode)
 	for c in _building_cells(cell, def, build_rotation):
-		if c.x < 0 or c.x >= MAP_CELLS or c.y < 0 or c.y >= MAP_CELLS or occupied.has(c):
+		if occupied.has(c) and not (traffic_road and river_cells.has(c)):
 			return false
 	var center := _building_center(cell, def, build_rotation)
-	if island.terrain_height_at(center.x, center.z) < 1.0:
+	if not _terrain_allows_building(cell, def, build_rotation, mode):
 		return false
 	if island.nature_near(center, _building_radius(def)):
 		return false
@@ -2459,7 +2497,13 @@ func _update_road_stroke_ghost(cell: Vector2i) -> void:
 			remove_child(old_node)
 		old_node.queue_free()
 		road_stroke_ghosts.erase(cell)
-	var node := city_graphics.make_route_shape(shape, mode)
+	var node: Node3D
+	if _is_river_tool(mode):
+		node = city_graphics.make_river_segment()
+	elif _is_traffic_road_type(mode) and _road_crosses_river(cell, DEFS[mode], rotation):
+		node = city_graphics.make_bridge(shape, mode)
+	else:
+		node = city_graphics.make_route_shape(shape, mode)
 	node.set_meta("kind", mode)
 	node.set_meta("road_shape", shape)
 	node.set_meta("rotation", rotation)
@@ -2648,7 +2692,8 @@ func _finish_road_stroke(screen_pos: Vector2) -> void:
 	_clear_road_stroke()
 	var built := 0
 	for cell in cells_to_build:
-		if _place_building_at_cell(cell, true, false):
+		var placed := _place_river_at_cell(cell) if _is_river_tool(mode) else _place_building_at_cell(cell, true, false)
+		if placed:
 			built += 1
 	if built > 0:
 		_refresh_road_network()
@@ -2676,6 +2721,8 @@ func _update_ghost(screen_pos: Vector2) -> void:
 	var cell := world_to_build_cell(hit)
 	var ghost_shape := "straight"
 	var ghost_rotation := build_rotation
+	if DEFS[mode].get("coastal", false) and not build_rotation_manual:
+		ghost_rotation = _coastal_rotation_for_cell(cell, DEFS[mode])
 	if _is_road_type(mode):
 		ghost_shape = _road_shape_for_cell(cell)
 		if build_rotation_manual:
@@ -2684,7 +2731,11 @@ func _update_ghost(screen_pos: Vector2) -> void:
 			ghost_rotation = _road_rotation_for_shape(cell, ghost_shape, build_rotation)
 	if ghost_node == null or str(ghost_node.get_meta("kind", "")) != mode or ( _is_voirie_type(mode) and (str(ghost_node.get_meta("road_shape", "")) != ghost_shape or int(ghost_node.get_meta("rotation", -999)) != ghost_rotation)):
 		_clear_single_ghost()
-		if _is_voirie_type(mode):
+		if _is_river_tool(mode):
+			ghost_node = city_graphics.make_river_segment()
+		elif _is_traffic_road_type(mode) and _road_crosses_river(cell, DEFS[mode], ghost_rotation):
+			ghost_node = city_graphics.make_bridge(ghost_shape, mode)
+		elif _is_voirie_type(mode):
 			ghost_node = city_graphics.make_route_shape(ghost_shape, mode)
 		else:
 			ghost_node = make_building(mode)
@@ -2698,16 +2749,18 @@ func _update_ghost(screen_pos: Vector2) -> void:
 	var cells := _building_cells(cell, def, ghost_rotation)
 	var valid := true
 	for c in cells:
-		if c.x < 0 or c.x >= MAP_CELLS or c.y < 0 or c.y >= MAP_CELLS or occupied.has(c):
+		if c.x < 0 or c.x >= MAP_CELLS or c.y < 0 or c.y >= MAP_CELLS:
+			valid = false
+			break
+		if occupied.has(c) and not (_is_traffic_road_type(mode) and river_cells.has(c)):
 			valid = false
 			break
 	if valid and _shop_limit_reached(mode):
 		valid = false
-	if valid:
-		var center := _building_center(cell, def, ghost_rotation)
-		var h: float = island.terrain_height_at(center.x, center.z)
-		if h < 1.0:
-			valid = false
+	if valid and not _terrain_allows_building(cell, def, ghost_rotation, mode):
+		valid = false
+	if valid and def.get("coastal", false) and not _coastal_placement_valid(cell, def, ghost_rotation):
+		valid = false
 	if (_size_x(def) > 1 or _size_z(def) > 1) and not _is_voirie_type(mode):
 		ghost_node.scale = _building_scale(mode, def, 1, ghost_rotation, false)
 	if valid != ghost_node.get_meta("valid", true):
@@ -2748,6 +2801,78 @@ func _rotated_sizes(def: Dictionary, rotation: int) -> Vector2i:
 	if rotation % 180 != 0:
 		return Vector2i(sz, sx)
 	return Vector2i(sx, sz)
+
+
+func _road_crosses_river(cell: Vector2i, def: Dictionary, rotation: int) -> bool:
+	for c in _building_cells(cell, def, rotation):
+		var point := build_cell_center(c)
+		if river_cells.has(c) or island.is_river_at(point.x, point.z):
+			return true
+	return false
+
+
+func _coastal_rotation_for_cell(cell: Vector2i, def: Dictionary) -> int:
+	var center := _building_center(cell, def, 0)
+	var best_rotation := 0
+	var best_score := INF
+	for rotation in [0, 90, 180, 270]:
+		var angle := deg_to_rad(float(rotation))
+		var facade := Vector3(sin(angle), 0, cos(angle))
+		var score := 0.0
+		for distance in [4.0, 8.0, 12.0]:
+			var sample := center + facade * float(distance)
+			if island.is_sea_at(sample.x, sample.z):
+				score -= 100.0
+			else:
+				score += maxf(0.0, island.terrain_height_at(sample.x, sample.z))
+		if score < best_score:
+			best_score = score
+			best_rotation = int(rotation)
+	return best_rotation
+
+
+func _coastal_placement_valid(cell: Vector2i, def: Dictionary, rotation: int) -> bool:
+	var cells := _building_cells(cell, def, rotation)
+	var minimum_height := INF
+	for c in cells:
+		if c.x < 0 or c.x >= MAP_CELLS or c.y < 0 or c.y >= MAP_CELLS:
+			return false
+		var point := build_cell_center(c)
+		if not island.is_constructible_at(point.x, point.z):
+			return false
+		var height: float = island.terrain_height_at(point.x, point.z)
+		minimum_height = minf(minimum_height, height)
+	if minimum_height > 1.65:
+		return false
+	var center := _building_center(cell, def, rotation)
+	var radius := maxf(5.0, float(maxi(_size_x(def), _size_z(def))) * BUILD_CELL)
+	for distance in [radius * 0.55, radius]:
+		for index in range(16):
+			var angle := float(index) * TAU / 16.0
+			var sample := center + Vector3(cos(angle), 0, sin(angle)) * float(distance)
+			if island.is_sea_at(sample.x, sample.z):
+				return true
+	return false
+
+
+func _terrain_allows_building(cell: Vector2i, def: Dictionary, rotation: int, kind: String = "") -> bool:
+	var traffic_road := _is_traffic_road_type(kind)
+	for c in _building_cells(cell, def, rotation):
+		if c.x < 0 or c.x >= MAP_CELLS or c.y < 0 or c.y >= MAP_CELLS:
+			return false
+		var point := build_cell_center(c)
+		if island.is_mountain_at(point.x, point.z):
+			return false
+		var river: bool = island.is_river_at(point.x, point.z)
+		var bank: bool = island.is_river_bank_at(point.x, point.z)
+		if traffic_road:
+			if not island.is_constructible_at(point.x, point.z) and not river and not bank:
+				return false
+		elif not island.is_constructible_at(point.x, point.z) or river:
+			return false
+	if def.get("coastal", false) and not _coastal_placement_valid(cell, def, rotation):
+		return false
+	return true
 
 
 func _building_cells(cell: Vector2i, def: Dictionary, rotation: int = 0) -> Array:
@@ -2853,14 +2978,14 @@ func _can_move_item(target: Vector2i, from: Vector2i) -> bool:
 	var rotation := int(b.get("rotation", 0))
 	var target_cells := _building_cells(target, def, rotation)
 	var original_cells := _building_cells(from, def, rotation)
+	var traffic_move := _is_traffic_road_type(str(b["type"]))
 	for c in target_cells:
 		if c.x < 0 or c.x >= MAP_CELLS or c.y < 0 or c.y >= MAP_CELLS:
 			return false
-		if occupied.has(c) and not original_cells.has(c):
+		if occupied.has(c) and not original_cells.has(c) and not (traffic_move and river_cells.has(c)):
 			return false
 	var center := _building_center(target, def, rotation)
-	var h: float = island.terrain_height_at(center.x, center.z)
-	if h < 1.0:
+	if not _terrain_allows_building(target, def, rotation, str(b["type"])):
 		return false
 	return not island.nature_near(center, _building_radius(def))
 
@@ -2904,7 +3029,8 @@ func _update_moving_ghost(screen_pos: Vector2) -> void:
 	var rotation := int(b.get("rotation", 0))
 	var center := _building_center(cell, def, rotation)
 	var h: float = island.terrain_height_at(center.x, center.z)
-	moving_ghost.position = Vector3(center.x, h + 0.04, center.z)
+	var moving_height := maxf(h, 1.0) if bool(b.get("bridge", false)) else h
+	moving_ghost.position = Vector3(center.x, moving_height + 0.04, center.z)
 	moving_ghost.rotation.y = deg_to_rad(rotation)
 	moving_ghost.visible = true
 	moving_to_cell = cell
@@ -2933,12 +3059,16 @@ func _commit_item_move() -> void:
 	var rotation := int(b.get("rotation", 0))
 	var original: Node3D = b["node"]
 	for c in _building_cells(old_cell, def, rotation):
-		occupied.erase(c)
-		cell_to_primary.erase(c)
+		if bool(b.get("bridge", false)) and river_cells.has(c):
+			occupied[c] = true
+			cell_to_primary[c] = river_cells[c]
+		else:
+			occupied.erase(c)
+			cell_to_primary.erase(c)
 	buildings.erase(old_cell)
 	var center := _building_center(new_cell, def, rotation)
 	var h: float = island.terrain_height_at(center.x, center.z)
-	original.position = Vector3(center.x, h, center.z)
+	original.position = Vector3(center.x, maxf(h, 1.0) if bool(b.get("bridge", false)) else h, center.z)
 	original.visible = true
 	b["node"] = original
 	for c in _building_cells(new_cell, def, rotation):
@@ -3282,7 +3412,7 @@ func _set_construction_site_visual(b: Dictionary, active: bool) -> void:
 	var node: Node3D = b.get("node", null)
 	if node == null or not is_instance_valid(node):
 		return
-	var existing = node.get_meta("construction_site_node", null)
+	var existing = node.get_meta("construction_site_node") if node.has_meta("construction_site_node") else null
 	if not active:
 		if existing != null and is_instance_valid(existing):
 			existing.queue_free()
@@ -4073,7 +4203,7 @@ func _refresh_road_network() -> void:
 		b["shape"] = shape
 		b["_last_rotation"] = rotation
 		var old_node: Node3D = b["node"]
-		var new_node := city_graphics.make_route_shape(shape, buildings[cell]["type"])
+		var new_node := city_graphics.make_bridge(shape, buildings[cell]["type"]) if bool(b.get("bridge", false)) else city_graphics.make_route_shape(shape, buildings[cell]["type"])
 		new_node.position = old_node.position
 		new_node.rotation.y = deg_to_rad(rotation)
 		new_node.scale = old_node.scale
@@ -4196,6 +4326,8 @@ func _traffic_road_center(cell: Vector2i) -> Vector3:
 	var height := 1.0
 	if island != null:
 		height = island.terrain_height_at(center.x, center.z)
+	if bool(b.get("bridge", false)):
+		height = maxf(height, 1.0)
 	return Vector3(center.x, height + 0.08, center.z)
 
 
@@ -4585,7 +4717,12 @@ func _traffic_from_dict(data: Variant) -> void:
 			var direction = _traffic_vector_from_json(item.get("dir", null))
 			if pos == null or direction == null:
 				continue
-			if island != null and island.terrain_height_at(pos.x, pos.z) < 1.0:
+			var road_position := false
+			var pos_cell := world_to_build_cell(pos)
+			var pos_primary = cell_to_primary.get(pos_cell, null)
+			if pos_primary != null and buildings.has(pos_primary):
+				road_position = _is_road_type(buildings[pos_primary]["type"])
+			if island != null and island.terrain_height_at(pos.x, pos.z) < 1.0 and not road_position:
 				continue
 			agent["pos"] = pos
 			agent["dir"] = direction.normalized()
@@ -5025,31 +5162,97 @@ func _place_building(screen_pos: Vector2) -> void:
 	_place_building_at_cell(world_to_build_cell(hit))
 
 
+func _make_river_network_node(primary: Vector2i) -> Node3D:
+	if not rivers.has(primary):
+		return null
+	var river: Dictionary = rivers[primary]
+	var cells: Array = river.get("cells", [])
+	if cells.is_empty():
+		return null
+	var center := _building_center(primary, DEFS["riviere"], int(river.get("rotation", 0)))
+	var offsets := {}
+	for c in cells:
+		offsets[c] = build_cell_center(c) - center
+	var node := city_graphics.make_river_network(offsets, river_cells)
+	node.position = Vector3(center.x, island.SEA_LEVEL + 0.03, center.z)
+	return node
+
+
+func _refresh_river_visuals() -> void:
+	for primary in rivers:
+		var river: Dictionary = rivers[primary]
+		var old_node: Node3D = river.get("node", null)
+		if old_node != null and is_instance_valid(old_node):
+			if old_node.get_parent() == self:
+				remove_child(old_node)
+			old_node.queue_free()
+		var node := _make_river_network_node(primary)
+		if node != null:
+			add_child(node)
+			river["node"] = node
+
+
+func _place_river_at_cell(cell: Vector2i) -> bool:
+	if not DEFS.has("riviere"):
+		return false
+	var def: Dictionary = DEFS["riviere"]
+	var cells := _building_cells(cell, def, build_rotation)
+	for c in cells:
+		if c.x < 0 or c.x >= MAP_CELLS or c.y < 0 or c.y >= MAP_CELLS or occupied.has(c):
+			return false
+		var point := build_cell_center(c)
+		if not island.is_constructible_at(point.x, point.z) or island.is_river_at(point.x, point.z) or island.is_mountain_at(point.x, point.z):
+			return false
+	var center := _building_center(cell, def, build_rotation)
+	if island.nature_near(center, _building_radius(def)):
+		return false
+	var river_points: Array = []
+	for c in cells:
+		var point := build_cell_center(c)
+		river_points.append(point)
+		island.set_manual_river(point.x, point.z, true, false)
+	island.rebuild_terrain_at_points(river_points)
+	rivers[cell] = {"cells": cells, "node": null, "rotation": build_rotation}
+	for c in cells:
+		river_cells[c] = cell
+		occupied[c] = true
+		cell_to_primary[c] = cell
+	_refresh_river_visuals()
+	return true
+
+
 func _place_building_at_cell(cell: Vector2i, defer_finish: bool = false, announce: bool = true) -> bool:
 	if not DEFS.has(mode):
 		return false
 	var def: Dictionary = DEFS[mode]
+	if def.get("coastal", false) and not build_rotation_manual:
+		build_rotation = _coastal_rotation_for_cell(cell, def)
 	if _shop_limit_reached(mode):
 		if announce:
 			_message("Limite de 5 commerces atteinte pour cette catégorie")
 		return false
 	var cells := _building_cells(cell, def, build_rotation)
+	var crosses_river := _is_traffic_road_type(mode) and _road_crosses_river(cell, def, build_rotation)
 	for c in cells:
 		if c.x < 0 or c.x >= MAP_CELLS or c.y < 0 or c.y >= MAP_CELLS:
 			return false
-		if occupied.has(c):
+		if occupied.has(c) and not (crosses_river and river_cells.has(c)):
 			if announce:
 				_message("Case deja occupee !")
 			return false
 	var center := _building_center(cell, def, build_rotation)
 	var h: float = island.terrain_height_at(center.x, center.z)
-	if h < 1.0:
+	if not _terrain_allows_building(cell, def, build_rotation, mode):
 		if announce:
-			_message("Construis sur l'herbe, pas dans l'eau ou sur le sable !")
+			_message("Construis sur une zone plane constructible, hors eau, rivière et montagne !")
 		return false
 	if island.nature_near(center, _building_radius(def)):
 		if announce:
 			_message("Il y a un arbre ou une roche ici !")
+		return false
+	if def.get("coastal", false) and not _coastal_placement_valid(cell, def, build_rotation):
+		if announce:
+			_message("Construction réservée à une emprise constructible directement en bord de mer !")
 		return false
 	if mode == "usine" and enterprises == 0:
 		if announce:
@@ -5061,8 +5264,8 @@ func _place_building_at_cell(cell: Vector2i, defer_finish: bool = false, announc
 			_message("Pas assez d'argent !")
 		return false
 	argent -= cost
-	var node := make_building(mode)
-	node.position = Vector3(center.x, h, center.z)
+	var node := city_graphics.make_bridge("straight", mode) if crosses_river else make_building(mode)
+	node.position = Vector3(center.x, maxf(h, 1.0) if crosses_river else h, center.z)
 	node.rotation.y = deg_to_rad(build_rotation)
 	var size := maxi(_size_x(def), _size_z(def))
 	if size > 1 and not _is_road_type(mode):
@@ -5076,7 +5279,7 @@ func _place_building_at_cell(cell: Vector2i, defer_finish: bool = false, announc
 		cell_to_primary[c] = cell
 	var construction_duration := float(def.get("construction_minutes", Construction.duration_for_def(mode, def)))
 	buildings[cell] = {
-		"type": mode, "node": node, "progress": 0.0, "pending": 0, "coin": null, "level": 1, "rotation": build_rotation,
+		"type": mode, "node": node, "progress": 0.0, "pending": 0, "coin": null, "level": 1, "rotation": build_rotation, "bridge": crosses_river,
 		"construction_start": _current_game_minute(), "construction_duration": construction_duration,
 		"construction_complete": construction_duration <= 0.0, "construction_notified": construction_duration <= 0.0
 	}
@@ -5917,11 +6120,58 @@ func _notification(what: int) -> void:
 		save_game()
 
 
+func _rivers_to_dict() -> Array:
+	var result: Array = []
+	for primary in rivers:
+		var river: Dictionary = rivers[primary]
+		var cells: Array = []
+		for c in river["cells"]:
+			cells.append([c.x, c.y])
+		var node: Node3D = river.get("node", null)
+		var saved_rotation := float(river.get("rotation", rad_to_deg(node.rotation.y) if node != null else 0.0))
+		result.append({
+			"x": primary.x, "y": primary.y, "cells": cells,
+			"rotation": saved_rotation
+		})
+	return result
+
+
+func _restore_rivers(data: Variant, cell_offset: int) -> void:
+	if not data is Array:
+		return
+	var river_points: Array = []
+	for entry in data:
+		if not entry is Dictionary or not DEFS.has("riviere"):
+			continue
+		var primary := Vector2i(int(entry.get("x", 0)) + cell_offset, int(entry.get("y", 0)) + cell_offset)
+		var def: Dictionary = DEFS["riviere"]
+		var rotation := int(entry.get("rotation", 0.0))
+		var cells: Array = []
+		for pair in entry.get("cells", []):
+			if pair is Array and pair.size() >= 2:
+				cells.append(Vector2i(int(pair[0]) + cell_offset, int(pair[1]) + cell_offset))
+		if cells.is_empty():
+			cells = _building_cells(primary, def, rotation)
+		for c in cells:
+			var point := build_cell_center(c)
+			river_points.append(point)
+			island.set_manual_river(point.x, point.z, true, false)
+		rivers[primary] = {"cells": cells, "node": null, "rotation": rotation}
+		for c in cells:
+			river_cells[c] = primary
+			occupied[c] = true
+			cell_to_primary[c] = primary
+	island.rebuild_terrain_at_points(river_points)
+	_refresh_river_visuals()
+
+
 func save_game() -> void:
 	if pivot == null:
 		return
 	var data := {
 		"save_version": Economy.SAVE_VERSION,
+		"map_version": MAP_SAVE_VERSION,
+		"map_cells": MAP_CELLS,
 		"currency": Economy.CURRENCY_NAME,
 		"argent": argent,
 		"population": population,
@@ -5935,6 +6185,7 @@ func save_game() -> void:
 		"pivot_x": pivot.position.x,
 		"pivot_z": pivot.position.z,
 		"buildings": [],
+		"rivers": _rivers_to_dict(),
 		"nature": island.get_nature_state(),
 		"objectives_done": _objectives_done_states(),
 		"utilities": utility_services.to_dict(),
@@ -5954,6 +6205,7 @@ func save_game() -> void:
 			"level": b["level"],
 			"rotation": int(b.get("rotation", 0)),
 			"auto_rotation": bool(b.get("auto_rotation", true)),
+			"bridge": bool(b.get("bridge", false)),
 			"progress": b["progress"],
 			"pending": b["pending"],
 			"construction_start": float(b.get("construction_start", 0.0)),
@@ -5967,15 +6219,18 @@ func save_game() -> void:
 		file.close()
 
 
-func _load_cells_are_free(cell: Vector2i, def: Dictionary, rotation: int) -> bool:
+func _load_cells_are_free(cell: Vector2i, def: Dictionary, rotation: int, kind: String = "") -> bool:
+	var traffic_road := _is_traffic_road_type(kind)
 	for c in _building_cells(cell, def, rotation):
-		if c.x < 0 or c.x >= MAP_CELLS or c.y < 0 or c.y >= MAP_CELLS or occupied.has(c):
+		if c.x < 0 or c.x >= MAP_CELLS or c.y < 0 or c.y >= MAP_CELLS:
 			return false
-	return true
+		if occupied.has(c) and not (traffic_road and river_cells.has(c)):
+			return false
+	return _terrain_allows_building(cell, def, rotation, kind)
 
 
-func _find_available_load_cell(origin: Vector2i, def: Dictionary, rotation: int) -> Vector2i:
-	if _load_cells_are_free(origin, def, rotation):
+func _find_available_load_cell(origin: Vector2i, def: Dictionary, rotation: int, kind: String = "") -> Vector2i:
+	if _load_cells_are_free(origin, def, rotation, kind):
 		return origin
 	for radius in range(1, MAP_CELLS):
 		for dy in range(-radius, radius + 1):
@@ -5983,7 +6238,7 @@ func _find_available_load_cell(origin: Vector2i, def: Dictionary, rotation: int)
 				if maxi(absi(dx), absi(dy)) != radius:
 					continue
 				var candidate := origin + Vector2i(dx, dy)
-				if _load_cells_are_free(candidate, def, rotation):
+				if _load_cells_are_free(candidate, def, rotation, kind):
 					return candidate
 	return Vector2i(-1, -1)
 
@@ -6001,6 +6256,9 @@ func load_game() -> void:
 		return
 	_clear_traffic_agents()
 	var legacy_migration := int(parsed.get("save_version", 1)) < Economy.SAVE_VERSION
+	var saved_map_cells := int(parsed.get("map_cells", 125))
+	var map_migrated := saved_map_cells != MAP_CELLS
+	var cell_offset := int(round((MAP_CELLS - saved_map_cells) / 2.0)) if map_migrated else 0
 	argent = int(parsed.get("argent", Economy.STARTING_BALANCE))
 	population = int(parsed.get("population", 0))
 	protected_population_floor = int(parsed.get("protected_population_floor", int(floor(population * Construction.MIN_POPULATION_PROTECTED_RATIO))))
@@ -6017,17 +6275,26 @@ func load_game() -> void:
 	cam_dist = clampf(float(parsed.get("cam_dist", 184.0)), MIN_CAM_DIST, MAX_CAM_DIST)
 	pivot.position = Vector3(float(parsed.get("pivot_x", 0.0)), 0, float(parsed.get("pivot_z", 0.0)))
 	_clamp_pivot()
-	if parsed.has("nature"):
+	if parsed.has("nature") and not map_migrated:
 		island.apply_nature_state(parsed["nature"])
 	buildings.clear()
+	for river in rivers.values():
+		var old_river_node: Node3D = river.get("node", null)
+		if old_river_node != null and is_instance_valid(old_river_node):
+			old_river_node.queue_free()
+	island.clear_manual_rivers()
+	rivers.clear()
+	river_cells.clear()
 	occupied.clear()
 	cell_to_primary.clear()
+	if not map_migrated:
+		_restore_rivers(parsed.get("rivers", []), cell_offset)
 	schools = 0
 	enterprises = 0
 	var skipped_outside := 0
 	var relocated_count := 0
 	for entry in parsed.get("buildings", []):
-		var cell := Vector2i(int(entry["x"]), int(entry["y"]))
+		var cell := Vector2i(int(entry["x"]) + cell_offset, int(entry["y"]) + cell_offset)
 		var kind: String = entry["type"]
 		if not DEFS.has(kind):
 			continue
@@ -6043,23 +6310,20 @@ func load_game() -> void:
 		if not inside_map:
 			skipped_outside += 1
 			continue
-		var has_overlap := false
-		for c in cells:
-			if occupied.has(c):
-				has_overlap = true
-				break
+		var has_overlap := not _load_cells_are_free(cell, def, rotation, kind)
 		if has_overlap:
-			var available_cell := _find_available_load_cell(cell, def, rotation)
+			var available_cell := _find_available_load_cell(cell, def, rotation, kind)
 			if available_cell.x < 0:
 				skipped_outside += 1
 				continue
 			cell = available_cell
 			cells = _building_cells(cell, def, rotation)
 			relocated_count += 1
-		var node := make_building(kind, lvl)
+		var bridge := _is_traffic_road_type(kind) and _road_crosses_river(cell, def, rotation)
+		var node := city_graphics.make_bridge("straight", kind) if bridge else make_building(kind, lvl)
 		var center := _building_center(cell, def, rotation)
 		var h: float = island.terrain_height_at(center.x, center.z)
-		node.position = Vector3(center.x, h, center.z)
+		node.position = Vector3(center.x, maxf(h, 1.0) if bridge else h, center.z)
 		node.rotation.y = deg_to_rad(rotation)
 		var size := maxi(_size_x(def), _size_z(def))
 		if size > 1 and not _is_road_type(kind):
@@ -6085,6 +6349,7 @@ func load_game() -> void:
 			"level": lvl,
 			"rotation": rotation,
 			"auto_rotation": bool(entry.get("auto_rotation", true)),
+			"bridge": bridge,
 			"construction_start": float(entry.get("construction_start", 0.0)),
 			"construction_duration": float(entry.get("construction_duration", 0.0)),
 			"construction_complete": bool(entry.get("construction_complete", true)),
@@ -6109,14 +6374,15 @@ func load_game() -> void:
 				backup.store_string(text)
 				backup.close()
 				backup_saved = true
-		var warning := "Carte 250x250 : %d batiment(s) hors carte non charges." % skipped_outside
+		var warning := "Carte %d×%d : %d batiment(s) hors carte non charges." % [MAP_CELLS, MAP_CELLS, skipped_outside]
 		if backup_saved:
 			warning += " Sauvegarde originale conservee."
 		_message(warning)
 	if relocated_count > 0:
 		_message("%d batiment(s) repositionne(s) pour liberer les nouvelles emprises." % relocated_count)
 	_refresh_road_network()
-	_traffic_from_dict(parsed.get("traffic", []))
+	if not map_migrated:
+		_traffic_from_dict(parsed.get("traffic", []))
 	var done: Dictionary = parsed.get("objectives_done", {})
 	for obj in objectives:
 		obj["done"] = bool(done.get(obj["id"], false))
@@ -6334,6 +6600,10 @@ func _restore_demolish_hover_node() -> void:
 		var node = buildings[demolish_hover_cell]["node"]
 		if node != null and is_instance_valid(node):
 			_restore_demolish_material(node)
+	elif demolish_hover_cell.x >= 0 and rivers.has(demolish_hover_cell):
+		var river_node: Node3D = rivers[demolish_hover_cell].get("node", null)
+		if river_node != null and is_instance_valid(river_node):
+			_restore_demolish_material(river_node)
 	demolish_hover_cell = Vector2i(-1, -1)
 
 
@@ -6342,6 +6612,18 @@ func _clear_demolish_hover() -> void:
 	demolish_click_cell = Vector2i(-1, -1)
 	demolish_last_pick_msec = -1000
 	demolish_last_pick_position = Vector2(-1000, -1000)
+
+
+func _river_primary_at_screen(screen_pos: Vector2) -> Variant:
+	if island == null or camera == null:
+		return null
+	var hit = island.screen_to_terrain(screen_pos, camera)
+	if hit == null:
+		return null
+	var cell := world_to_build_cell(hit)
+	if river_cells.has(cell):
+		return river_cells[cell]
+	return null
 
 
 func _update_demolish_hover(screen_pos: Vector2, force: bool = false) -> void:
@@ -6354,7 +6636,8 @@ func _update_demolish_hover(screen_pos: Vector2, force: bool = false) -> void:
 	demolish_last_pick_position = screen_pos
 	var cell = _building_at_screen(screen_pos, 0.0, true)
 	if cell == null:
-		cell = Vector2i(-1, -1)
+		var river_primary = _river_primary_at_screen(screen_pos)
+		cell = river_primary if river_primary != null else Vector2i(-1, -1)
 	if cell == demolish_hover_cell:
 		return
 	_restore_demolish_hover_node()
@@ -6363,19 +6646,61 @@ func _update_demolish_hover(screen_pos: Vector2, force: bool = false) -> void:
 		var node = buildings[demolish_hover_cell]["node"]
 		if node != null and is_instance_valid(node):
 			_set_demolish_material(node)
+	elif demolish_hover_cell.x >= 0 and rivers.has(demolish_hover_cell):
+		var river_node: Node3D = rivers[demolish_hover_cell].get("node", null)
+		if river_node != null and is_instance_valid(river_node):
+			_set_demolish_material(river_node)
 
 
 func _sell_at_screen(screen_pos: Vector2) -> void:
 	var cell := demolish_click_cell
-	if cell.x < 0 or not buildings.has(cell):
+	if cell.x < 0 or (not buildings.has(cell) and not rivers.has(cell)):
 		_update_demolish_hover(screen_pos, true)
 		cell = demolish_hover_cell
-	if cell.x < 0 or not buildings.has(cell):
+	if cell.x < 0 or (not buildings.has(cell) and not rivers.has(cell)):
 		_message("Survole un objet pour le selectionner avant de cliquer.")
 		return
 	_clear_demolish_hover()
-	_sell_building(cell)
+	if rivers.has(cell):
+		_remove_river(cell)
+	else:
+		_sell_building(cell)
 	_set_selected("Mode suppression : survole un objet puis clique pour le vendre")
+
+
+func _remove_river(cell: Vector2i) -> bool:
+	if not rivers.has(cell):
+		return false
+	var river: Dictionary = rivers[cell]
+	var river_cells_to_remove: Array = river.get("cells", [])
+	for other_cell in buildings:
+		var other: Dictionary = buildings[other_cell]
+		if not bool(other.get("bridge", false)):
+			continue
+		var other_def: Dictionary = DEFS[other["type"]]
+		var other_cells := _building_cells(other_cell, other_def, int(other.get("rotation", 0)))
+		for c in river_cells_to_remove:
+			if other_cells.has(c):
+				_message("Supprime d'abord le pont de cette rivière.")
+				return false
+	var node: Node3D = river.get("node", null)
+	if node != null and is_instance_valid(node):
+		node.queue_free()
+	rivers.erase(cell)
+	var removed_points: Array = []
+	for c in river_cells_to_remove:
+		river_cells.erase(c)
+		occupied.erase(c)
+		cell_to_primary.erase(c)
+		var point := build_cell_center(c)
+		removed_points.append(point)
+		island.set_manual_river(point.x, point.z, false, false)
+	island.rebuild_terrain_at_points(removed_points)
+	_refresh_river_visuals()
+	_refresh_road_network()
+	_reconcile_traffic_with_roads()
+	_message("Rivière supprimée.")
+	return true
 
 
 func _sell_building(cell: Vector2i) -> void:
@@ -6393,8 +6718,12 @@ func _sell_building(cell: Vector2i) -> void:
 	var rotation := int(b.get("rotation", 0))
 	var cells := _building_cells(cell, def, rotation)
 	for c in cells:
-		occupied.erase(c)
-		cell_to_primary.erase(c)
+		if bool(b.get("bridge", false)) and river_cells.has(c):
+			occupied[c] = true
+			cell_to_primary[c] = river_cells[c]
+		else:
+			occupied.erase(c)
+			cell_to_primary.erase(c)
 	buildings.erase(cell)
 	if def["cat"] == "habitation":
 		_sync_population_to_capacity()
@@ -6734,18 +7063,29 @@ func _on_info_rotate_pressed() -> void:
 	var def: Dictionary = DEFS[b["type"]]
 	var old_rotation := int(b.get("rotation", 0))
 	var rotation := (old_rotation + 90) % 360
+	var rotation_target := info_cell
+	if _size_x(def) != _size_z(def):
+		rotation_target = _rotated_building_cell(info_cell, def, old_rotation, rotation)
+	if not _terrain_allows_building(rotation_target, def, rotation, str(b["type"])):
+		_message("Rotation incompatible avec le terrain ou le littoral !")
+		return
 	if _size_x(def) != _size_z(def):
 		var old_cell := info_cell
 		var new_cell := _rotated_building_cell(old_cell, def, old_rotation, rotation)
 		var old_cells := _building_cells(old_cell, def, old_rotation)
 		var new_cells := _building_cells(new_cell, def, rotation)
 		for c in new_cells:
-			if c.x < 0 or c.x >= MAP_CELLS or c.y < 0 or c.y >= MAP_CELLS or (occupied.has(c) and not old_cells.has(c)):
+			var traffic_rotation := _is_traffic_road_type(str(b["type"]))
+			if c.x < 0 or c.x >= MAP_CELLS or c.y < 0 or c.y >= MAP_CELLS or (occupied.has(c) and not old_cells.has(c) and not (traffic_rotation and river_cells.has(c))):
 				_message("Rotation impossible : cases libres requises !")
 				return
 		for c in old_cells:
-			occupied.erase(c)
-			cell_to_primary.erase(c)
+			if bool(b.get("bridge", false)) and river_cells.has(c):
+				occupied[c] = true
+				cell_to_primary[c] = river_cells[c]
+			else:
+				occupied.erase(c)
+				cell_to_primary.erase(c)
 		buildings.erase(old_cell)
 		for c in new_cells:
 			occupied[c] = true
@@ -6799,14 +7139,17 @@ func _shop_limit_reached(kind: String) -> bool:
 
 func _filter_defs() -> void:
 	CATEGORIES.clear()
-	CATEGORIES["voirie"] = ["route", "chemin", "trottoir", "trottoir_2", "pave"]
+	CATEGORIES["voirie"] = ["route", "chemin", "riviere", "trottoir", "trottoir_2", "pave"]
 	CATEGORIES["habitation"] = ["petite_maison_classique"]
 	for key in ARCHITECTURE_HOUSES:
 		CATEGORIES["habitation"].append(key)
 	CATEGORIES["residences"] = []
 	CATEGORIES["amenagement"] = []
+	CATEGORIES["cote"] = {"maison": [], "commerce": [], "loisir": []}
 	for key in DEFS:
-		if DEFS[key].get("collective_residence", false):
+		if DEFS[key].get("coastal", false):
+			CATEGORIES["cote"][str(DEFS[key]["coastal_group"])].append(key)
+		elif DEFS[key].get("collective_residence", false):
 			CATEGORIES["residences"].append(key)
 		elif DEFS[key].get("content_model", false):
 			CATEGORIES["amenagement"].append(key)
@@ -6828,8 +7171,12 @@ func _filter_defs() -> void:
 	CATEGORIES["gouvernement"] = ["mairie"]
 
 
+func _is_river_tool(type: String) -> bool:
+	return DEFS.has(type) and bool(DEFS[type].get("river_tool", false))
+
+
 func _is_road_type(type: String) -> bool:
-	return _is_voirie_type(type)
+	return _is_voirie_type(type) and not _is_river_tool(type)
 
 
 func _is_traffic_road_type(type: String) -> bool:
@@ -6867,13 +7214,48 @@ func _add_content_defs() -> void:
 		}
 
 
+func _add_coastal_defs() -> void:
+	var shop_incomes := [1800, 2200, 1600, 5000, 3500]
+	var shop_cycles := [180.0, 150.0, 120.0, 300.0, 240.0]
+	for row in CoastalContent.def_rows():
+		var key := str(row["key"])
+		var kind := str(row["kind"])
+		var def := {
+			"name": row["name"], "menu_cat": "cote", "coastal": true, "coastal_group": kind,
+			"cost": int(row["cost"]), "xp": 20 + int(row["variant"]) * 4, "unlock": int(row["unlock"]),
+			"time": 0.0, "income": 0, "random": false, "variant": int(row["variant"]),
+			"size": maxi(int(row["size_x"]), int(row["size_z"])), "size_x": int(row["size_x"]), "size_z": int(row["size_z"]),
+			"content_model": true, "construction_minutes": float(row["construction_minutes"])
+		}
+		if kind == "maison":
+			def["cat"] = "habitation"
+			def["collective_residence"] = true
+			def["coastal_house"] = true
+			def["capacity"] = int(row["capacity"])
+			def["floors"] = int(row["floors"])
+			def["apartments"] = int(row["floors"]) * 4
+			def["time"] = 300.0
+			def["income"] = int(row["capacity"]) * Economy.POP_TAX_PER_HABITANT
+			def["coin_h"] = 3.0 + float(row["floors"])
+		elif kind == "commerce":
+			def["cat"] = "proximite"
+			def["commercial"] = true
+			def["time"] = shop_cycles[int(row["variant"]) - 5]
+			def["income"] = shop_incomes[int(row["variant"]) - 5]
+		else:
+			def["cat"] = "commodites"
+			def["urban_maintenance"] = true
+			def["maintenance"] = maxf(10.0, float(row["cost"]) * 0.0003)
+		DEFS[key] = def
+
+
 func _apply_economy_config() -> void:
 	for kind in DEFS:
 		var def: Dictionary = DEFS[kind]
 		var category := str(def.get("cat", ""))
 		if Economy.PRICES.has(kind):
 			def["cost"] = Economy.price_for(kind, int(def.get("cost", 0)))
-		elif category == "habitation":
+		elif category == "habitation" and not def.get("coastal", false):
 			var base_prices := {"petite_maison": 300000, "grande_maison": 350000, "appart_banlieue": 500000, "grand_appart": 750000, "gratte_ciel": 1200000}
 			var base_price := int(base_prices.get(str(def.get("hcat", "petite_maison")), 300000))
 			var style_multiplier := 1.0
@@ -6882,7 +7264,7 @@ func _apply_economy_config() -> void:
 			elif def.get("style", "") == "luxe":
 				style_multiplier = 1.8
 			def["cost"] = int(round(base_price * style_multiplier))
-		if category in ["proximite", "commercial", "entreprise", "usine", "habitation"]:
+		if not def.get("coastal", false) and category in ["proximite", "commercial", "entreprise", "usine", "habitation"]:
 			def["income"] = Economy.income_for(def)
 		if def.get("utility", false) or def.get("public_service", false) or def.get("urban_maintenance", false) or def.get("collective_residence", false):
 			var breakdown := Economy.cost_breakdown(kind, int(def["cost"]))
@@ -6899,6 +7281,10 @@ func _setup_sizes() -> void:
 		var def: Dictionary = DEFS[kind]
 		if def.get("content_model", false):
 			def["size"] = maxi(_size_x(def), _size_z(def))
+		elif kind == "riviere":
+			def["size"] = 2
+			def["size_x"] = 2
+			def["size_z"] = 2
 		elif kind == "route" or kind == "chemin" or kind == "pave":
 			def["size"] = 2
 		elif kind == "trottoir" or kind == "trottoir_2":

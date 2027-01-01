@@ -1,6 +1,7 @@
 extends RefCounted
 
 const UrbanContent = preload("res://scripts/urban_content.gd")
+const CoastalContent = preload("res://scripts/coastal_content.gd")
 const BUILD_CELL := 2.0
 const STONE_BLOCK_W := 0.30
 const STONE_BLOCK_H := 0.16
@@ -20,6 +21,8 @@ func make_building(kind: String, def: Dictionary, building_level: int = 1, dims:
 	var pick_key := "%s:%d:%s" % [kind, building_level, str(dims)]
 	if kind == "petite_maison_classique":
 		return _batch_static_model(make_petite_maison_classique(building_level), kind, pick_key)
+	if def.get("coastal", false):
+		return _batch_static_model(CoastalContent.make_model(kind, def), kind, pick_key)
 	if def.get("content_model", false):
 		return _batch_static_model(UrbanContent.make_model(kind, def), kind, pick_key)
 	if def.get("utility", false):
@@ -2092,6 +2095,50 @@ func make_route_shape(shape: String, kind: String = "route") -> Node3D:
 			return _with_pick_aabb(_make_route_intersection())
 		_:
 			return _with_pick_aabb(_make_route_straight())
+
+
+func make_river_segment() -> Node3D:
+	var root := Node3D.new()
+	root.add_child(_box(Vector3(4.0, 0.10, 4.0), Vector3(0, 0.02, 0), Color(0.16, 0.48, 0.72)))
+	root.add_child(_box(Vector3(4.0, 0.08, 0.22), Vector3(0, 0.08, -1.9), Color(0.76, 0.70, 0.52)))
+	root.add_child(_box(Vector3(4.0, 0.08, 0.22), Vector3(0, 0.08, 1.9), Color(0.76, 0.70, 0.52)))
+	root.set_meta("river_segment", true)
+	return _with_pick_aabb(root)
+
+
+func make_river_network(cell_offsets: Dictionary, river_cells: Dictionary) -> Node3D:
+	var root := Node3D.new()
+	var directions := {
+		Vector2i(0, -1): Vector3(0, 0, -BUILD_CELL / 2.0 + 0.1),
+		Vector2i(1, 0): Vector3(BUILD_CELL / 2.0 - 0.1, 0, 0),
+		Vector2i(0, 1): Vector3(0, 0, BUILD_CELL / 2.0 - 0.1),
+		Vector2i(-1, 0): Vector3(-BUILD_CELL / 2.0 + 0.1, 0, 0)
+	}
+	for cell in cell_offsets:
+		var offset: Vector3 = cell_offsets[cell]
+		root.add_child(_box(Vector3(BUILD_CELL, 0.10, BUILD_CELL), offset + Vector3(0, 0.02, 0), Color(0.16, 0.48, 0.72)))
+		for direction in directions:
+			if river_cells.has(cell + direction):
+				continue
+			var bank_offset: Vector3 = offset + directions[direction] + Vector3(0, 0.08, 0)
+			var bank_size := Vector3(BUILD_CELL, 0.08, 0.22) if direction.x == 0 else Vector3(0.22, 0.08, BUILD_CELL)
+			root.add_child(_box(bank_size, bank_offset, Color(0.76, 0.70, 0.52)))
+	root.set_meta("river_segment", true)
+	return _with_pick_aabb(root)
+
+
+func make_bridge(shape: String = "straight", kind: String = "route") -> Node3D:
+	var root := make_route_shape(shape, kind)
+	if shape == "straight":
+		for x in [-1.75, 1.75]:
+			root.add_child(_box(Vector3(0.12, 0.42, 4.0), Vector3(x, 0.32, 0), Color(0.42, 0.45, 0.47)))
+			for z in [-1.5, 0.0, 1.5]:
+				root.add_child(_cylinder(Vector3(x, -0.45, z), 0.12, 1.0, Color(0.35, 0.38, 0.40)))
+	else:
+		for z in [-1.5, 1.5]:
+			root.add_child(_cylinder(Vector3(0, -0.45, z), 0.12, 1.0, Color(0.35, 0.38, 0.40)))
+	root.set_meta("bridge", true)
+	return root
 
 
 func _make_chemin_straight() -> Node3D:
