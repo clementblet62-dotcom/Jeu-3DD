@@ -1,9 +1,11 @@
 extends RefCounted
 
+const Construction = preload("res://scripts/construction_config.gd")
+
 const SAVE_VERSION := 2
 const CURRENCY_NAME := "W"
 const STARTING_BALANCE := 1000000
-const POP_TAX_PER_HABITANT := 250
+const POP_TAX_PER_HABITANT := 500
 const TARIFFS := {"electricity": 0.35, "water": 4.50, "gas": 3.50}
 const FIXED_INVOICE_FEE := 500.0
 const STARTING_LEVEL := 1
@@ -62,7 +64,7 @@ const PRICES := {
 	"btp": 800000,
 	"tech": 1200000,
 	"usine": 2000000,
-	"mairie": 5000000,
+	"mairie": 0,
 	"ecole": 5000000,
 	"college": 15000000,
 	"universite": 25000000,
@@ -75,23 +77,31 @@ const PRICES := {
 }
 
 const INCOMES := {
-	"petite_maison": 1800,
-	"grande_maison": 3200,
-	"appart_banlieue": 6500,
-	"grand_appart": 12000,
-	"gratte_ciel": 24000,
-	"proximite": 2400,
-	"commercial": 12000,
-	"entreprise": 7000,
-	"usine": 18000
+	"petite_maison": 3600,
+	"grande_maison": 6400,
+	"appart_banlieue": 13000,
+	"grand_appart": 24000,
+	"gratte_ciel": 48000,
+	"proximite": 12000,
+	"commercial": 60000,
+	"entreprise": 35000,
+	"usine": 180000
 }
+
+const COMMERCIAL_PAYBACK_HOURS := {
+	"proximite": 60.0,
+	"commercial": 96.0,
+	"entreprise": 120.0,
+	"usine": 180.0
+}
+const LARGE_SHOP_PAYBACK_HOURS := 96.0
 
 
 static func price_for(kind: String, fallback: int = 0) -> int:
 	return int(PRICES.get(kind, fallback))
 
 
-static func income_for(def: Dictionary) -> int:
+static func income_for(def: Dictionary, kind: String = "") -> int:
 	var category := str(def.get("cat", ""))
 	var base := int(INCOMES.get(category, 0))
 	if def.has("hcat"):
@@ -100,7 +110,24 @@ static func income_for(def: Dictionary) -> int:
 	match str(def.get("style", "classique")):
 		"moderne": style_multiplier = 1.2
 		"luxe": style_multiplier = 1.5
-	return int(round(float(base) * style_multiplier))
+	var base_income := int(round(float(base) * style_multiplier))
+	if not (category in ["proximite", "commercial", "entreprise", "usine"]):
+		return base_income
+	var cycle_seconds := maxf(0.0, float(def.get("time", 0.0)))
+	var construction_price := int(def.get("cost", 0))
+	if cycle_seconds <= 0.0 or construction_price <= 0:
+		return base_income
+	var target_payback := float(COMMERCIAL_PAYBACK_HOURS.get(category, 120.0))
+	if category == "proximite" and construction_price >= 500000:
+		target_payback = LARGE_SHOP_PAYBACK_HOURS
+	if bool(def.get("coastal", false)):
+		target_payback = maxf(target_payback, LARGE_SHOP_PAYBACK_HOURS)
+	var breakdown := cost_breakdown(kind, construction_price)
+	var daily_cost := float(breakdown["operating"]) + float(breakdown["maintenance"]) + float(breakdown["personnel"]) + float(breakdown["equipment"])
+	var cycle_minutes := cycle_seconds * Construction.GAME_MINUTES_PER_REAL_SECOND
+	var hourly_net_needed := float(construction_price) / target_payback
+	var hourly_gross_needed := hourly_net_needed + daily_cost / 24.0
+	return maxi(1, int(round(hourly_gross_needed * cycle_minutes / 60.0)))
 
 
 static func cost_breakdown(kind: String, construction_price: int) -> Dictionary:
@@ -121,6 +148,8 @@ static func cost_breakdown(kind: String, construction_price: int) -> Dictionary:
 
 
 static func upgrade_cost(def: Dictionary, current_level: int) -> int:
+	if str(def.get("cat", "")) == "gouvernement" and int(def.get("cost", 1)) == 0:
+		return 0
 	return maxi(1000, int(round(float(def.get("cost", 1000)) * 0.08 * float(maxi(1, current_level)))))
 
 

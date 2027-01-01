@@ -136,7 +136,7 @@ var DEFS := {
 	"btp": {"name": "Entreprise BTP", "cat": "entreprise", "cost": 300, "xp": 36, "unlock": 12, "time": 900.0, "income": 90, "random": true},
 	"tech": {"name": "Entreprise Tech", "cat": "entreprise", "cost": 450, "xp": 45, "unlock": 18, "time": 1200.0, "income": 135, "random": true},
 	"usine": {"name": "Usine", "cat": "usine", "cost": 600, "xp": 50, "unlock": 15, "time": 5400.0, "income": 400, "random": false},
-	"mairie": {"name": "Mairie", "cat": "gouvernement", "cost": 300, "xp": 30, "unlock": 2, "time": 1800.0, "income": 0, "random": false, "population_tax": true, "coin_h": 4.0}
+	"mairie": {"name": "Mairie", "cat": "gouvernement", "cost": 0, "xp": 30, "unlock": 1, "time": 1800.0, "income": 0, "random": false, "population_tax": true, "coin_h": 4.0}
 }
 
 var island
@@ -1259,7 +1259,7 @@ func _show_global_invoice_details(invoice: Dictionary) -> void:
 		lines.append("Total de la catégorie : %s" % Economy.format_exact(float(section["total"])))
 		lines.append("")
 	if float(invoice.get("other_daily_cost", 0.0)) > 0.01:
-		lines.append("Aménagement et résidences : %s" % Economy.format_exact(float(invoice["other_daily_cost"])))
+		lines.append("Aménagement, résidences et commerces : %s" % Economy.format_exact(float(invoice["other_daily_cost"])))
 	lines.append("Frais fixes : %s" % Economy.format_exact(Utilities.FIXED_INVOICE_FEE))
 	lines.append("[b]TOTAL DES CHARGES QUOTIDIENNES : %s (%s à payer)[/b]" % [Economy.format_exact(float(invoice["total"])), Economy.format_money(int(invoice["payment_amount"]))])
 	if str(invoice["status"]) == "paid":
@@ -1814,9 +1814,11 @@ func _commercial_profitability_lines(kind: String, def: Dictionary) -> Array[Str
 	lines.append("Revenus générés : %s / cycle" % Economy.format_money(int(values["income"])))
 	lines.append("Fréquence : toutes les %s de jeu" % Construction.format_minutes(float(values["cycle_minutes"])))
 	lines.append("Revenus bruts par heure de jeu : %s" % Economy.format_exact(float(values["hourly_gross"])))
+	lines.append("Bénéfice net estimé : %s / cycle" % Economy.format_exact(float(values["net_cycle"])))
+	lines.append("Bénéfice net par heure de jeu : %s" % Economy.format_exact(float(values["hourly_net"])))
 	lines.append("Charges journalières : %s" % Economy.format_exact(daily_cost))
 	lines.append("Rentabilisation brute : %s" % _format_payback_hours(float(values["payback_hours_gross"])))
-	lines.append("Rentabilité nette estimée : %s" % _format_payback_hours(float(values["payback_hours_net"])))
+	lines.append("Temps de rentabilisation nette estimé : %s" % _format_payback_hours(float(values["payback_hours_net"])))
 	return lines
 
 
@@ -1825,7 +1827,7 @@ func _build_info_text(kind: String) -> String:
 	var lines: Array[String] = []
 	lines.append("Catégorie : %s" % CAT_NAMES.get(def.get("menu_cat", def["cat"]), def["cat"]))
 	lines.append("Coût : %s" % ("gratuit" if int(def["cost"]) == 0 else Economy.format_money(int(def["cost"]))))
-	lines.append("XP à la construction : %d" % int(def["xp"]))
+	lines.append("XP à la construction : %d" % (0 if _is_voirie_type(kind) else int(def["xp"])))
 	lines.append("Emprise : %d × %d cases" % [_size_x(def), _size_z(def)])
 	if def.get("public_service", false):
 		lines.append("Service : %s" % PUBLIC_SERVICE_GROUPS.get(def["public_group"], def["public_group"]))
@@ -3599,11 +3601,14 @@ func _collect_building(cell: Vector2i) -> void:
 		return
 	argent += gain
 	total_collected += gain
-	var xp_gain := 2 + int(gain / 25)
+	var xp_gain := 0 if _is_voirie_type(str(b["type"])) else 2 + int(gain / 25)
 	b["pending"] = 0
 	b["coin"].visible = false
-	_message("Revenus collectes : +%s  (+%d XP)" % [Economy.format_money(gain), xp_gain])
-	add_xp(xp_gain)
+	if xp_gain > 0:
+		_message("Revenus collectes : +%s  (+%d XP)" % [Economy.format_money(gain), xp_gain])
+		add_xp(xp_gain)
+	else:
+		_message("Revenus collectes : +%s" % Economy.format_money(gain))
 	_update_notification()
 
 
@@ -5298,7 +5303,8 @@ func _place_building_at_cell(cell: Vector2i, defer_finish: bool = false, announc
 	bonheur = clampi(bonheur, 0, 100)
 	if announce:
 		_message("%s construite !" % building_display_name(mode, 1))
-	add_xp(def["xp"])
+	if not _is_voirie_type(mode):
+		add_xp(def["xp"])
 	if def["cat"] == "habitation" and not def.get("collective_residence", false):
 		_tutorial_action("placed")
 	if not defer_finish:
@@ -7042,7 +7048,7 @@ func _mairie_finances_content(content: VBoxContainer, report: Dictionary) -> voi
 	_mairie_label(content, "Solde : %s" % Economy.format_money(argent))
 	_mairie_label(content, "Charges journalières totales : %s" % Economy.format_exact(float(report["total_daily_cost"])))
 	if float(report.get("other_daily_cost", 0.0)) > 0.01:
-		_mairie_label(content, "Aménagement et résidences : %s" % Economy.format_exact(float(report["other_daily_cost"])))
+		_mairie_label(content, "Aménagement, résidences et commerces : %s" % Economy.format_exact(float(report["other_daily_cost"])))
 	for category in Utilities.SERVICE_CATEGORIES:
 		var bucket: Dictionary = report["costs"][category]
 		if bool(report["coverage"][category]["active"]):
@@ -7264,13 +7270,22 @@ func _apply_economy_config() -> void:
 			elif def.get("style", "") == "luxe":
 				style_multiplier = 1.8
 			def["cost"] = int(round(base_price * style_multiplier))
-		if not def.get("coastal", false) and category in ["proximite", "commercial", "entreprise", "usine", "habitation"]:
-			def["income"] = Economy.income_for(def)
-		if def.get("utility", false) or def.get("public_service", false) or def.get("urban_maintenance", false) or def.get("collective_residence", false):
+		if kind == "mairie":
+			def["cost"] = 0
+			def["unlock"] = 1
+		if category in ["proximite", "commercial", "entreprise", "usine"]:
+			def["income"] = Economy.income_for(def, kind)
+		elif category == "habitation":
+			if def.get("collective_residence", false):
+				def["income"] = int(def.get("capacity", 0)) * Economy.POP_TAX_PER_HABITANT
+			else:
+				def["income"] = Economy.income_for(def, kind)
+		if def.get("utility", false) or def.get("public_service", false) or def.get("urban_maintenance", false) or def.get("collective_residence", false) or category in ["proximite", "commercial", "entreprise", "usine"]:
 			var breakdown := Economy.cost_breakdown(kind, int(def["cost"]))
 			for field in breakdown:
 				def[field] = breakdown[field]
 		if _is_voirie_type(kind):
+			def["xp"] = 0
 			def["construction_minutes"] = 0.0
 		else:
 			def["construction_minutes"] = Construction.duration_for_def(kind, def)

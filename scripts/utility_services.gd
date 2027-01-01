@@ -126,7 +126,7 @@ static func cost_for_building(kind: String, def: Dictionary) -> Dictionary:
 	var category := category_for_building(kind, def)
 	if def.get("cat", "") == "commodites" and not def.has("maintenance"):
 		return {"operating": 0.0, "maintenance": 0.0, "personnel": 0.0, "equipment": 0.0, "total": 0.0}
-	if (def.get("utility", false) or def.get("public_service", false) or def.get("collective_residence", false) or def.get("urban_maintenance", false)) and int(def.get("cost", 0)) > 0:
+	if (def.get("utility", false) or def.get("public_service", false) or def.get("collective_residence", false) or def.get("urban_maintenance", false) or category in ["proximite", "commercial", "entreprise", "usine"]) and int(def.get("cost", 0)) > 0:
 		defaults = Economy.cost_breakdown(kind, int(def["cost"]))
 	var fallback: Dictionary = CATEGORY_FALLBACK_COSTS.get(category, {})
 	var operating := float(def.get("operating", defaults.get("operating", fallback.get("operating", 0.0))))
@@ -246,7 +246,7 @@ func calculate_report(buildings: Dictionary, defs: Dictionary, population_value:
 		var building_level := clampi(int(b.get("level", 1)), 1, 10)
 		var category := category_for_building(kind, def)
 		var cost := cost_for_building(kind, def)
-		if def.get("urban_maintenance", false) or def.get("collective_residence", false):
+		if def.get("urban_maintenance", false) or def.get("collective_residence", false) or def["cat"] in ["proximite", "commercial", "entreprise", "usine"]:
 			report["other_daily_cost"] += float(cost["total"])
 		if not category.is_empty():
 			var bucket: Dictionary = report["costs"][category]

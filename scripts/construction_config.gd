@@ -112,12 +112,14 @@ static func profitability(def: Dictionary, daily_cost: float) -> Dictionary:
 	var cycle_minutes := cycle_seconds * GAME_MINUTES_PER_REAL_SECOND
 	var hourly_gross := income * 60.0 / maxf(1.0, cycle_minutes) if income > 0.0 else 0.0
 	var hourly_net := hourly_gross - maxf(0.0, daily_cost) / 24.0
+	var net_cycle := income - maxf(0.0, daily_cost) * cycle_minutes / 1440.0
 	var construction_price := maxf(0.0, float(def.get("cost", 0)))
 	return {
 		"cycle_minutes": cycle_minutes,
 		"income": income,
 		"hourly_gross": hourly_gross,
 		"hourly_net": hourly_net,
+		"net_cycle": net_cycle,
 		"daily_cost": daily_cost,
 		"payback_hours_gross": construction_price / hourly_gross if hourly_gross > 0.001 else -1.0,
 		"payback_hours_net": construction_price / hourly_net if hourly_net > 0.001 else -1.0
