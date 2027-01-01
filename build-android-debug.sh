@@ -10,6 +10,9 @@ JDK="$BUILD/jdk"
 TEMPLATES="$HOME/.local/share/godot/export_templates/4.2.2.stable"
 
 download() {
+  if [ -s "$2" ]; then
+    return 0
+  fi
   if command -v curl >/dev/null 2>&1; then
     curl -L --fail --retry 2 -o "$2" "$1"
   else
@@ -41,8 +44,9 @@ if [ ! -f "$TEMPLATES/android_debug.apk" ]; then
   download "https://github.com/godotengine/godot/releases/download/4.2.2-stable/Godot_v4.2.2-stable_export_templates.tpz" "$BUILD/downloads/templates.tpz"
   rm -rf "$BUILD/templates"
   mkdir -p "$BUILD/templates" "$TEMPLATES"
-  unzip -q -o "$BUILD/downloads/templates.tpz" -d "$BUILD/templates"
+  unzip -q -o "$BUILD/downloads/templates.tpz" "templates/android_debug.apk" "templates/android_release.apk" -d "$BUILD/templates"
   cp -a "$BUILD/templates/templates/." "$TEMPLATES/"
+  rm -rf "$BUILD/templates" "$BUILD/downloads/templates.tpz"
 fi
 
 if [ ! -x "$JDK/bin/java" ]; then
@@ -51,6 +55,7 @@ if [ ! -x "$JDK/bin/java" ]; then
   mkdir -p "$JDK"
   download "https://api.adoptium.net/v3/binary/latest/17/ga/linux/x64/jdk/hotspot/normal/eclipse" "$BUILD/downloads/jdk.tar.gz"
   tar -xzf "$BUILD/downloads/jdk.tar.gz" -C "$JDK" --strip-components=1
+  rm -f "$BUILD/downloads/jdk.tar.gz"
 fi
 
 if [ ! -f "$SDK/platforms/android-34/android.jar" ]; then
@@ -60,6 +65,7 @@ if [ ! -f "$SDK/platforms/android-34/android.jar" ]; then
   download "https://dl.google.com/android/repository/platform-34-ext8_r01.zip" "$BUILD/downloads/platform.zip"
   unzip -q -o "$BUILD/downloads/platform.zip" -d "$BUILD/platform-extract"
   mv "$BUILD/platform-extract/android-34" "$SDK/platforms/android-34"
+  rm -rf "$BUILD/platform-extract" "$BUILD/downloads/platform.zip"
 fi
 
 if [ ! -x "$SDK/build-tools/34.0.0/apksigner" ]; then
@@ -69,12 +75,14 @@ if [ ! -x "$SDK/build-tools/34.0.0/apksigner" ]; then
   download "https://dl.google.com/android/repository/build-tools_r34-linux.zip" "$BUILD/downloads/build-tools.zip"
   unzip -q -o "$BUILD/downloads/build-tools.zip" -d "$BUILD/buildtools-extract"
   mv "$BUILD/buildtools-extract/android-14" "$SDK/build-tools/34.0.0"
+  rm -rf "$BUILD/buildtools-extract" "$BUILD/downloads/build-tools.zip"
 fi
 
 if [ ! -x "$SDK/platform-tools/adb" ]; then
   echo "Telechargement des tools Android..."
   download "https://dl.google.com/android/repository/platform-tools_r34.0.0-linux.zip" "$BUILD/downloads/platform-tools.zip"
   unzip -q -o "$BUILD/downloads/platform-tools.zip" -d "$SDK"
+  rm -f "$BUILD/downloads/platform-tools.zip"
 fi
 
 export JAVA_HOME="$JDK"
