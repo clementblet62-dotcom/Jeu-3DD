@@ -3,6 +3,7 @@ extends Node3D
 const Utilities = preload("res://scripts/utility_services.gd")
 const Economy = preload("res://scripts/economy_config.gd")
 const UrbanContent = preload("res://scripts/urban_content.gd")
+const Construction = preload("res://scripts/construction_config.gd")
 const TUTORIAL_STEPS := [
 	{"title": "Bienvenue dans ta ville", "text": "Ce didacticiel t'accompagne pour découvrir l'interface et construire ta première maison."},
 	{"title": "Barre supérieure", "text": "Habitants, solde en W, bonheur et niveau sont affichés en haut de l'écran."},
@@ -219,6 +220,9 @@ var population := 0
 var bonheur := 100
 var last_population_game_minute := -1.0
 var population_change_progress := 0.0
+var protected_population_floor := 0
+var population_departure_active := false
+var loaded_save_timestamp := -1.0
 var level := 1
 var xp := 0
 var schools := 0
@@ -257,6 +261,7 @@ var info_level: Label
 var info_cost: Label
 var info_income: Label
 var info_next: Label
+var construction_progress_bar: ProgressBar
 var info_charges: Label
 var info_countdown: Label
 var upgrade_button: Button
@@ -656,6 +661,12 @@ func _setup_ui() -> void:
 	info_vbox.add_child(info_income)
 	info_next = _make_label(20)
 	info_vbox.add_child(info_next)
+	construction_progress_bar = ProgressBar.new()
+	construction_progress_bar.max_value = 100.0
+	construction_progress_bar.show_percentage = false
+	construction_progress_bar.custom_minimum_size = Vector2(0, 18)
+	construction_progress_bar.visible = false
+	info_vbox.add_child(construction_progress_bar)
 	info_charges = _make_label(17)
 	info_charges.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	info_charges.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1507,6 +1518,7 @@ func _refresh_utility_panel() -> void:
 func _update_utility_services(delta: float) -> void:
 	var report: Dictionary = utility_services.calculate_report(buildings, DEFS, population, level)
 	var events: Array = utility_services.advance_time(delta, report)
+	_update_constructions()
 	utility_services.update_shortage(report)
 	for invoice in events:
 		var invoice_name := "globale des services publics" if str(invoice["resource"]) == "global" else str(Utilities.RESOURCE_NAMES[invoice["resource"]])
@@ -1774,6 +1786,33 @@ func _show_build_info(kind: String) -> void:
 	_update_road_controls()
 
 
+func _format_payback_hours(hours: float) -> String:
+	if hours < 0.0:
+		return "non rentable avec les charges actuelles"
+	var total_minutes := int(round(hours * 60.0))
+	return "%d h %02d min" % [total_minutes / 60, total_minutes % 60]
+
+
+func _commercial_profitability_lines(kind: String, def: Dictionary) -> Array[String]:
+	var lines: Array[String] = []
+	if not (def["cat"] in ["proximite", "commercial", "entreprise", "usine"] or def.get("commercial", false)):
+		return lines
+	var daily_cost := float(Utilities.cost_for_building(kind, def)["total"])
+	var values := Construction.profitability(def, daily_cost)
+	lines.append("RENTABILITÉ DU COMMERCE")
+	lines.append("Prix de construction : %s" % Economy.format_money(int(def["cost"])))
+	if float(values["income"]) <= 0.0:
+		lines.append("Revenus : aucun - rentabilisation non applicable")
+		return lines
+	lines.append("Revenus générés : %s / cycle" % Economy.format_money(int(values["income"])))
+	lines.append("Fréquence : toutes les %s de jeu" % Construction.format_minutes(float(values["cycle_minutes"])))
+	lines.append("Revenus bruts par heure de jeu : %s" % Economy.format_exact(float(values["hourly_gross"])))
+	lines.append("Charges journalières : %s" % Economy.format_exact(daily_cost))
+	lines.append("Rentabilisation brute : %s" % _format_payback_hours(float(values["payback_hours_gross"])))
+	lines.append("Rentabilité nette estimée : %s" % _format_payback_hours(float(values["payback_hours_net"])))
+	return lines
+
+
 func _build_info_text(kind: String) -> String:
 	var def: Dictionary = DEFS[kind]
 	var lines: Array[String] = []
@@ -1798,6 +1837,9 @@ func _build_info_text(kind: String) -> String:
 		lines.append("Commerces construits : %d / %d" % [_shop_count(kind), MAX_SHOPS_PER_CATEGORY])
 	if _is_voirie_type(kind):
 		lines.append("Maintiens le clic ou le doigt et glisse pour tracer.")
+	if not _is_voirie_type(kind):
+		lines.append("TEMPS DE CONSTRUCTION : %s" % Construction.format_minutes(float(def.get("construction_minutes", Construction.duration_for_def(kind, def)))))
+	lines.append_array(_commercial_profitability_lines(kind, def))
 	if level < int(def["unlock"]):
 		lines.append("Disponible au niveau %d." % int(def["unlock"]))
 	return "\n".join(lines)
@@ -3232,9 +3274,100 @@ func _process(delta: float) -> void:
 		_clamp_pivot()
 
 
-func _update_progress(delta: float) -> void:
+func _current_game_minute() -> float:
+	return Construction.absolute_minute(utility_services.day, utility_services.minute)
+
+
+func _set_construction_site_visual(b: Dictionary, active: bool) -> void:
+	var node: Node3D = b.get("node", null)
+	if node == null or not is_instance_valid(node):
+		return
+	var existing = node.get_meta("construction_site_node", null)
+	if not active:
+		if existing != null and is_instance_valid(existing):
+			existing.queue_free()
+		if node.has_meta("construction_site_node"):
+			node.remove_meta("construction_site_node")
+		return
+	if existing != null:
+		return
+	var site := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(3.6, 0.18, 3.6)
+	site.mesh = mesh
+	site.position = Vector3(0, 0.12, 0)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.95, 0.65, 0.12, 0.55)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	site.material_override = mat
+	site.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_child(site)
+	node.set_meta("construction_site_node", site)
+
+
+func _update_construction_progress(b: Dictionary) -> void:
+	if construction_progress_bar == null:
+		return
+	var active := not Construction.is_operational(b, _current_game_minute())
+	construction_progress_bar.visible = active
+	if active:
+		construction_progress_bar.value = Construction.progress_ratio(b, _current_game_minute()) * 100.0
+
+
+func _update_constructions(notify: bool = true) -> void:
+	var current := _current_game_minute()
+	var refresh_info := false
 	for cell in buildings:
 		var b: Dictionary = buildings[cell]
+		if not b.has("construction_duration") or float(b["construction_duration"]) <= 0.0:
+			continue
+		if not bool(b.get("construction_complete", false)) and Construction.remaining_minutes(b, current) <= 0.001:
+			b["construction_complete"] = true
+			refresh_info = refresh_info or cell == info_cell
+		var complete := bool(b.get("construction_complete", false))
+		_set_construction_site_visual(b, not complete)
+		if complete and not bool(b.get("construction_notified", false)):
+			b["construction_notified"] = true
+			if notify:
+				_message("Construction terminée : %s" % building_display_name(str(b["type"]), int(b.get("level", 1))))
+	if refresh_info and info_panel != null and info_panel.visible and buildings.has(info_cell):
+		_open_building_info(info_cell)
+	elif info_panel != null and info_panel.visible and buildings.has(info_cell):
+		_update_construction_progress(buildings[info_cell])
+		if not Construction.is_operational(buildings[info_cell], current):
+			info_next.text = "Avancement : %.0f %%" % (Construction.progress_ratio(buildings[info_cell], current) * 100.0)
+			_update_countdown_label(buildings[info_cell])
+
+
+func _apply_offline_construction_time(parsed: Dictionary) -> void:
+	var saved_timestamp := float(parsed.get("saved_at_unix", 0.0))
+	if saved_timestamp <= 0.0 or is_equal_approx(saved_timestamp, loaded_save_timestamp):
+		return
+	loaded_save_timestamp = saved_timestamp
+	var offline_seconds := maxf(0.0, Time.get_unix_time_from_system() - saved_timestamp)
+	var offline_minutes := offline_seconds * Construction.GAME_MINUTES_PER_REAL_SECOND
+	if offline_minutes <= 0.0:
+		return
+	var current := _current_game_minute()
+	for cell in buildings:
+		var b: Dictionary = buildings[cell]
+		if not b.has("construction_duration") or float(b["construction_duration"]) <= 0.0 or bool(b.get("construction_complete", false)):
+			continue
+		var remaining := Construction.remaining_minutes(b, current)
+		if offline_minutes >= remaining:
+			b["construction_complete"] = true
+			b["construction_start"] = current - float(b["construction_duration"])
+			b["construction_notified"] = false
+		else:
+			b["construction_start"] = float(b.get("construction_start", current)) - offline_minutes
+
+
+func _update_progress(delta: float) -> void:
+	var current := _current_game_minute()
+	for cell in buildings:
+		var b: Dictionary = buildings[cell]
+		if not Construction.is_operational(b, current):
+			continue
 		var def: Dictionary = DEFS[b["type"]]
 		var time: float = def["time"]
 		if time <= 0.0:
@@ -3244,8 +3377,11 @@ func _update_progress(delta: float) -> void:
 
 func _produce(delta: float) -> void:
 	var produced := false
+	var current := _current_game_minute()
 	for cell in buildings:
 		var b: Dictionary = buildings[cell]
+		if not Construction.is_operational(b, current):
+			continue
 		var def: Dictionary = DEFS[b["type"]]
 		var time: float = def["time"]
 		if time <= 0.0:
@@ -4938,7 +5074,13 @@ func _place_building_at_cell(cell: Vector2i, defer_finish: bool = false, announc
 	for c in cells:
 		occupied[c] = true
 		cell_to_primary[c] = cell
-	buildings[cell] = {"type": mode, "node": node, "progress": 0.0, "pending": 0, "coin": null, "level": 1, "rotation": build_rotation}
+	var construction_duration := float(def.get("construction_minutes", Construction.duration_for_def(mode, def)))
+	buildings[cell] = {
+		"type": mode, "node": node, "progress": 0.0, "pending": 0, "coin": null, "level": 1, "rotation": build_rotation,
+		"construction_start": _current_game_minute(), "construction_duration": construction_duration,
+		"construction_complete": construction_duration <= 0.0, "construction_notified": construction_duration <= 0.0
+	}
+	_set_construction_site_visual(buildings[cell], construction_duration > 0.0)
 	if def["cat"] == "habitation":
 		_sync_population_to_capacity()
 	if _is_road_type(mode):
@@ -4967,9 +5109,14 @@ func _housing_population(building_level: int) -> int:
 
 
 func _capacity() -> int:
-	var cap := schools * 2
+	var cap := 0
+	var current := _current_game_minute()
 	for cell in buildings:
 		var b: Dictionary = buildings[cell]
+		if not Construction.is_operational(b, current):
+			continue
+		if b["type"] == "ecole":
+			cap += 2
 		if DEFS[b["type"]]["cat"] == "habitation":
 			if DEFS[b["type"]].get("collective_residence", false):
 				cap += int(DEFS[b["type"]].get("capacity", 0))
@@ -4980,11 +5127,19 @@ func _capacity() -> int:
 
 func _sync_population_to_capacity() -> void:
 	population = clampi(population, 0, _capacity())
+	protected_population_floor = mini(protected_population_floor, population)
 
 
 func _update_population() -> void:
 	var capacity := _capacity()
 	population = clampi(population, 0, capacity)
+	if bonheur < 60 and not population_departure_active:
+		population_departure_active = true
+		protected_population_floor = int(floor(population * Construction.MIN_POPULATION_PROTECTED_RATIO))
+	elif bonheur >= 60 and population_departure_active:
+		population_departure_active = false
+		protected_population_floor = 0
+	protected_population_floor = mini(protected_population_floor, population)
 	var current_minute: float = float(utility_services.day - 1) * Utilities.DAY_MINUTES + utility_services.minute
 	if last_population_game_minute < 0.0:
 		last_population_game_minute = current_minute
@@ -5009,12 +5164,13 @@ func _update_population() -> void:
 	else:
 		var departure_interval := 30.0 + 210.0 * (float(bonheur) / 60.0)
 		population_change_progress += elapsed / departure_interval
-		while population_change_progress >= 1.0 and population > 0:
+		var minimum_population := mini(protected_population_floor, population)
+		while population_change_progress >= 1.0 and population > minimum_population:
 			population -= 1
 			population_change_progress -= 1.0
 			if population <= 1 or population % 5 == 0:
 				_message("Des habitants sont partis progressivement...")
-		if population <= 0:
+		if population <= minimum_population:
 			population_change_progress = 0.0
 	_update_stats()
 
@@ -5784,6 +5940,9 @@ func save_game() -> void:
 		"utilities": utility_services.to_dict(),
 		"utilities_animation_enabled": utilities_animation_enabled,
 		"traffic": _traffic_to_dict(),
+		"saved_at_unix": Time.get_unix_time_from_system(),
+		"protected_population_floor": protected_population_floor,
+		"population_departure_active": population_departure_active,
 		"tutorial": {"active": tutorial_active, "step": tutorial_step, "flags": tutorial_flags.duplicate(true)}
 	}
 	for cell in buildings:
@@ -5796,7 +5955,11 @@ func save_game() -> void:
 			"rotation": int(b.get("rotation", 0)),
 			"auto_rotation": bool(b.get("auto_rotation", true)),
 			"progress": b["progress"],
-			"pending": b["pending"]
+			"pending": b["pending"],
+			"construction_start": float(b.get("construction_start", 0.0)),
+			"construction_duration": float(b.get("construction_duration", 0.0)),
+			"construction_complete": bool(b.get("construction_complete", true)),
+			"construction_notified": bool(b.get("construction_notified", true))
 		})
 	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if file != null:
@@ -5840,7 +6003,12 @@ func load_game() -> void:
 	var legacy_migration := int(parsed.get("save_version", 1)) < Economy.SAVE_VERSION
 	argent = int(parsed.get("argent", Economy.STARTING_BALANCE))
 	population = int(parsed.get("population", 0))
+	protected_population_floor = int(parsed.get("protected_population_floor", int(floor(population * Construction.MIN_POPULATION_PROTECTED_RATIO))))
+	population_departure_active = bool(parsed.get("population_departure_active", false))
 	bonheur = clampi(int(parsed.get("bonheur", 100)), 0, 100)
+	if not parsed.has("population_departure_active") and bonheur < 60:
+		population_departure_active = true
+		protected_population_floor = int(floor(population * Construction.MIN_POPULATION_PROTECTED_RATIO))
 	level = int(parsed.get("level", 1))
 	xp = int(parsed.get("xp", 0))
 	total_collected = int(parsed.get("total_collected", 0))
@@ -5916,9 +6084,14 @@ func load_game() -> void:
 			"coin": null,
 			"level": lvl,
 			"rotation": rotation,
-			"auto_rotation": bool(entry.get("auto_rotation", true))
+			"auto_rotation": bool(entry.get("auto_rotation", true)),
+			"construction_start": float(entry.get("construction_start", 0.0)),
+			"construction_duration": float(entry.get("construction_duration", 0.0)),
+			"construction_complete": bool(entry.get("construction_complete", true)),
+			"construction_notified": bool(entry.get("construction_notified", true))
 		}
 		buildings[cell] = b
+		_set_construction_site_visual(b, not bool(b["construction_complete"]) and float(b["construction_duration"]) > 0.0)
 		if int(entry.get("pending", 0)) > 0:
 			_ensure_coin(b)
 			if b["coin"] != null:
@@ -5955,6 +6128,8 @@ func load_game() -> void:
 		utility_services.from_dict(parsed["utilities"])
 	else:
 		utility_services.reset()
+	_apply_offline_construction_time(parsed)
+	_update_constructions(false)
 	if legacy_migration:
 		argent = Economy.migrate_legacy_balance(buildings, DEFS, true)
 		total_collected = 0
@@ -6269,6 +6444,19 @@ func _open_building_info(cell: Vector2i) -> void:
 	services_box.visible = false
 	if info_charges != null:
 		info_charges.visible = false
+	if construction_progress_bar != null:
+		construction_progress_bar.visible = false
+	if not Construction.is_operational(b, _current_game_minute()):
+		info_level.text = "EN CONSTRUCTION"
+		info_cost.text = "Durée totale : %s" % Construction.format_minutes(float(def.get("construction_minutes", 0.0)))
+		info_income.text = "Aucun service, ressource ou revenu avant la fin des travaux"
+		info_next.text = "Avancement : %.0f %%" % (Construction.progress_ratio(b, _current_game_minute()) * 100.0)
+		info_countdown.visible = true
+		upgrade_button.visible = false
+		_update_construction_progress(b)
+		_update_countdown_label(b)
+		info_panel.visible = true
+		return
 	var productive: bool = def["time"] > 0.0
 	if def.get("collective_residence", false):
 		var residents := Utilities.housing_residents_for_cell(buildings, DEFS, cell, population)
@@ -6353,6 +6541,13 @@ func _update_countdown_label(b: Dictionary) -> void:
 	if not buildings.has(info_cell):
 		return
 	var def: Dictionary = DEFS[b["type"]]
+	if not Construction.is_operational(b, _current_game_minute()):
+		var remaining_game_minutes := Construction.remaining_minutes(b, _current_game_minute())
+		var total_seconds := int(ceil(remaining_game_minutes * 60.0))
+		var construction_minutes := total_seconds / 60
+		var construction_seconds := total_seconds % 60
+		info_countdown.text = "%d min %02d s" % [construction_minutes, construction_seconds]
+		return
 	var cycle_time: float = def["time"]
 	if cycle_time <= 0.0:
 		info_countdown.visible = false
@@ -6385,6 +6580,8 @@ func _open_public_services_info() -> void:
 	info_rotate_button.visible = true
 	info_move_button.visible = true
 	info_countdown.visible = false
+	if construction_progress_bar != null:
+		construction_progress_bar.visible = false
 	services_box.visible = true
 	for child in services_box.get_children():
 		services_box.remove_child(child)
@@ -6691,6 +6888,10 @@ func _apply_economy_config() -> void:
 			var breakdown := Economy.cost_breakdown(kind, int(def["cost"]))
 			for field in breakdown:
 				def[field] = breakdown[field]
+		if _is_voirie_type(kind):
+			def["construction_minutes"] = 0.0
+		else:
+			def["construction_minutes"] = Construction.duration_for_def(kind, def)
 
 
 func _setup_sizes() -> void:

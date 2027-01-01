@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Economy = preload("res://scripts/economy_config.gd")
+const Construction = preload("res://scripts/construction_config.gd")
 const RESOURCE_KEYS := ["electricity", "water", "gas"]
 const RESOURCE_NAMES := {"electricity": "Électricité", "water": "Eau", "gas": "Gaz"}
 const RESOURCE_UNITS := {"electricity": "kWh", "water": "m³", "gas": "m³"}
@@ -233,8 +234,11 @@ func calculate_report(buildings: Dictionary, defs: Dictionary, population_value:
 		report["storage"][resource] = float(BASE_STORAGE[resource])
 	var housing: Array = []
 	var total_housing_capacity := 0
+	var current_absolute := Construction.absolute_minute(day, minute)
 	for cell in buildings:
 		var b: Dictionary = buildings[cell]
+		if not Construction.is_operational(b, current_absolute):
+			continue
 		var kind: String = b["type"]
 		if not defs.has(kind):
 			continue
