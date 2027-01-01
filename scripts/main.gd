@@ -115,6 +115,14 @@ var build_rotation := 0
 var build_rotation_manual := false
 var ghost_node: Node3D = null
 var ghost_cell := Vector2i(-1, -1)
+var road_stroke_active := false
+var road_stroke_order: Array = []
+var road_stroke_primary: Dictionary = {}
+var road_stroke_ghosts: Dictionary = {}
+var road_stroke_invalid_cells: Dictionary = {}
+var road_stroke_last_point := Vector3.ZERO
+var road_stroke_has_last_point := false
+var road_ghost_materials: Dictionary = {}
 var current_category := "service"
 var argent := 500
 var population := 0
@@ -729,15 +737,40 @@ func _rotate_build_item() -> void:
 	build_rotation_manual = true
 	if rotation_button != null:
 		rotation_button.text = "Rotation : %d°" % build_rotation
-	if ghost_node != null:
+	if road_stroke_active:
+		for cell in road_stroke_ghosts.keys():
+			_update_road_stroke_ghost(cell)
+	elif ghost_node != null:
 		ghost_node.rotation.y = deg_to_rad(build_rotation)
 
 
-func _clear_ghost() -> void:
+func _clear_single_ghost() -> void:
 	if ghost_node != null:
+		if ghost_node.get_parent() == self:
+			remove_child(ghost_node)
 		ghost_node.queue_free()
 		ghost_node = null
 	ghost_cell = Vector2i(-1, -1)
+
+
+func _clear_ghost() -> void:
+	_clear_single_ghost()
+	_clear_road_stroke()
+
+
+func _clear_road_stroke() -> void:
+	for node in road_stroke_ghosts.values():
+		if is_instance_valid(node):
+			if node.get_parent() == self:
+				remove_child(node)
+			node.queue_free()
+	road_stroke_ghosts.clear()
+	road_stroke_order.clear()
+	road_stroke_primary.clear()
+	road_stroke_invalid_cells.clear()
+	road_stroke_active = false
+	road_stroke_has_last_point = false
+	road_stroke_last_point = Vector3.ZERO
 
 
 func _set_ghost_material(node: Node) -> void:
@@ -750,6 +783,222 @@ func _set_ghost_material(node: Node) -> void:
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for child in node.get_children():
 		_set_ghost_material(child)
+
+
+func _road_stroke_material(valid: bool) -> StandardMaterial3D:
+	if not road_ghost_materials.has(valid):
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.35, 0.8, 1.0, 0.35) if valid else Color(1.0, 0.2, 0.2, 0.5)
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.roughness = 1.0
+		road_ghost_materials[valid] = mat
+	return road_ghost_materials[valid]
+
+
+func _set_road_stroke_material(node: Node, valid: bool) -> void:
+	if node is GeometryInstance3D:
+		node.material_override = _road_stroke_material(valid)
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for child in node.get_children():
+		_set_road_stroke_material(child, valid)
+
+
+func _road_stroke_cell_valid(cell: Vector2i) -> bool:
+	if not _is_road_type(mode) or not DEFS.has(mode):
+		return false
+	var def: Dictionary = DEFS[mode]
+	for c in _building_cells(cell, def, build_rotation):
+		if c.x < 0 or c.x >= MAP_CELLS or c.y < 0 or c.y >= MAP_CELLS or occupied.has(c):
+			return false
+	var center := _building_center(cell, def, build_rotation)
+	if island.terrain_height_at(center.x, center.z) < 1.0:
+		return false
+	if island.nature_near(center, _building_radius(def)):
+		return false
+	return argent >= int(def["cost"])
+
+
+func _road_stroke_overlaps_planned(cell: Vector2i) -> bool:
+	for c in _building_cells(cell, DEFS[mode], build_rotation):
+		if road_stroke_primary.has(c):
+			return true
+	return false
+
+
+func _update_road_stroke_ghost(cell: Vector2i) -> void:
+	if not road_stroke_active or not _is_road_type(mode) or not DEFS.has(mode):
+		return
+	var valid := not road_stroke_invalid_cells.has(cell)
+	var planned: Dictionary = road_stroke_primary
+	if not planned.has(cell):
+		planned = road_stroke_primary.duplicate()
+		for c in _building_cells(cell, DEFS[mode], build_rotation):
+			planned[c] = cell
+	var shape := _road_shape_for_cell(cell, planned)
+	var rotation := build_rotation
+	if not build_rotation_manual:
+		rotation = _road_rotation_for_shape(cell, shape, build_rotation, planned)
+	var old_node = road_stroke_ghosts.get(cell)
+	if old_node != null and is_instance_valid(old_node):
+		if str(old_node.get_meta("road_shape", "")) == shape and int(old_node.get_meta("rotation", -999)) == rotation and bool(old_node.get_meta("valid", true)) == valid:
+			return
+		if old_node.get_parent() == self:
+			remove_child(old_node)
+		old_node.queue_free()
+		road_stroke_ghosts.erase(cell)
+	var node := city_graphics.make_route_shape(shape, mode)
+	node.set_meta("kind", mode)
+	node.set_meta("road_shape", shape)
+	node.set_meta("rotation", rotation)
+	node.set_meta("valid", valid)
+	_set_road_stroke_material(node, valid)
+	var def: Dictionary = DEFS[mode]
+	var center := _building_center(cell, def, rotation)
+	var h: float = island.terrain_height_at(center.x, center.z)
+	if h < 1.0:
+		h = 1.0
+	node.position = Vector3(center.x, h + 0.04, center.z)
+	node.rotation.y = deg_to_rad(rotation)
+	add_child(node)
+	road_stroke_ghosts[cell] = node
+
+
+func _refresh_road_stroke_neighbors(origin: Vector2i) -> void:
+	var def: Dictionary = DEFS[mode]
+	var size := maxi(_size_x(def), _size_z(def))
+	for dx in range(-size - 1, size + 2):
+		for dy in range(-size - 1, size + 2):
+			var cell := origin + Vector2i(dx, dy)
+			if road_stroke_ghosts.has(cell):
+				_update_road_stroke_ghost(cell)
+
+
+func _add_road_stroke_cell(cell: Vector2i) -> void:
+	if not road_stroke_active or not _is_road_type(mode) or road_stroke_ghosts.has(cell):
+		return
+	var valid := _road_stroke_cell_valid(cell)
+	if valid and _road_stroke_overlaps_planned(cell):
+		return
+	if valid:
+		road_stroke_order.append(cell)
+		for c in _building_cells(cell, DEFS[mode], build_rotation):
+			road_stroke_primary[c] = cell
+		road_stroke_invalid_cells.erase(cell)
+	else:
+		road_stroke_invalid_cells[cell] = true
+	_update_road_stroke_ghost(cell)
+	if valid:
+		_refresh_road_stroke_neighbors(cell)
+
+
+func _road_cells_between(from: Vector3, to: Vector3) -> Array:
+	var result: Array = []
+	var half := MAP_CELLS * BUILD_CELL / 2.0
+	var start := Vector2((from.x + half) / BUILD_CELL, (from.z + half) / BUILD_CELL)
+	var end := Vector2((to.x + half) / BUILD_CELL, (to.z + half) / BUILD_CELL)
+	var current := Vector2i(floori(start.x), floori(start.y))
+	var target := Vector2i(floori(end.x), floori(end.y))
+	result.append(current)
+	var delta := end - start
+	var step := Vector2i.ZERO
+	var t_max := Vector2(INF, INF)
+	var t_delta := Vector2(INF, INF)
+	if absf(delta.x) > 0.00001:
+		step.x = 1 if delta.x > 0.0 else -1
+		var boundary_x := float(current.x) + (1.0 if step.x > 0 else 0.0)
+		t_max.x = (boundary_x - start.x) / delta.x
+		t_delta.x = absf(1.0 / delta.x)
+	if absf(delta.y) > 0.00001:
+		step.y = 1 if delta.y > 0.0 else -1
+		var boundary_y := float(current.y) + (1.0 if step.y > 0 else 0.0)
+		t_max.y = (boundary_y - start.y) / delta.y
+		t_delta.y = absf(1.0 / delta.y)
+	var guard := 0
+	while current != target and guard < MAP_CELLS * 4:
+		if t_max.x < t_max.y:
+			current.x += step.x
+			t_max.x += t_delta.x
+			result.append(current)
+		elif t_max.y < t_max.x:
+			current.y += step.y
+			t_max.y += t_delta.y
+			result.append(current)
+		else:
+			if t_max.x == INF and t_max.y == INF:
+				break
+			if step.x != 0 and step.y != 0:
+				var side_x := current + Vector2i(step.x, 0)
+				var side_y := current + Vector2i(0, step.y)
+				if not result.has(side_x):
+					result.append(side_x)
+				if not result.has(side_y):
+					result.append(side_y)
+			current += Vector2i(step.x, step.y)
+			t_max.x += t_delta.x
+			t_max.y += t_delta.y
+			result.append(current)
+		guard += 1
+	if result[-1] != target:
+		result.append(target)
+	return result
+
+
+func _begin_road_stroke(screen_pos: Vector2) -> void:
+	if not _is_road_type(mode) or moving_ghost != null:
+		return
+	_clear_single_ghost()
+	_clear_road_stroke()
+	road_stroke_active = true
+	var hit = island.screen_to_terrain(screen_pos, camera)
+	if hit == null:
+		_set_selected("Maintiens le clic et glisse sur l'ile pour tracer")
+		return
+	road_stroke_last_point = hit
+	road_stroke_has_last_point = true
+	_add_road_stroke_cell(world_to_build_cell(hit))
+	_set_selected("Maintiens le clic et glisse pour tracer la voirie")
+
+
+func _extend_road_stroke(screen_pos: Vector2) -> void:
+	if not road_stroke_active:
+		return
+	var hit = island.screen_to_terrain(screen_pos, camera)
+	if hit == null:
+		road_stroke_has_last_point = false
+		return
+	if not road_stroke_has_last_point:
+		road_stroke_last_point = hit
+		road_stroke_has_last_point = true
+		_add_road_stroke_cell(world_to_build_cell(hit))
+		return
+	for cell in _road_cells_between(road_stroke_last_point, hit):
+		_add_road_stroke_cell(cell)
+	road_stroke_last_point = hit
+	road_stroke_has_last_point = true
+
+
+func _finish_road_stroke(screen_pos: Vector2) -> void:
+	if not road_stroke_active:
+		return
+	_extend_road_stroke(screen_pos)
+	var cells_to_build := road_stroke_order.duplicate()
+	var invalid_count := road_stroke_invalid_cells.size()
+	_clear_road_stroke()
+	var built := 0
+	for cell in cells_to_build:
+		if _place_building_at_cell(cell, true, false):
+			built += 1
+	if built > 0:
+		_refresh_road_network()
+	var skipped := invalid_count + cells_to_build.size() - built
+	if built > 0:
+		_message("%d element(s) de voirie construit(s), %d case(s) ignoree(s)" % [built, skipped])
+	elif invalid_count > 0:
+		_message("Aucune case constructible : les cases rouges sont ignorees")
+	else:
+		_message("Touche le sol de l'ile pour tracer")
+	_finish_placement()
+	_update_stats()
 
 
 func _update_ghost(screen_pos: Vector2) -> void:
@@ -772,7 +1021,7 @@ func _update_ghost(screen_pos: Vector2) -> void:
 		else:
 			ghost_rotation = _road_rotation_for_shape(cell, ghost_shape, build_rotation)
 	if ghost_node == null or str(ghost_node.get_meta("kind", "")) != mode or ( _is_road_type(mode) and (str(ghost_node.get_meta("road_shape", "")) != ghost_shape or int(ghost_node.get_meta("rotation", -999)) != ghost_rotation)):
-		_clear_ghost()
+		_clear_single_ghost()
 		if _is_road_type(mode):
 			ghost_node = city_graphics.make_route_shape(ghost_shape, mode)
 		else:
@@ -1197,7 +1446,7 @@ func _process(delta: float) -> void:
 	if visibility_timer >= 0.5:
 		visibility_timer = 0.0
 		_update_visibility()
-	if press_active and not long_press_done and moving_ghost == null:
+	if press_active and not long_press_done and moving_ghost == null and not road_stroke_active:
 		press_elapsed += delta
 		if not press_checked and press_elapsed >= 0.35:
 			press_checked = true
@@ -1473,6 +1722,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if last_input_touch and Time.get_ticks_msec() - last_touch_msec < TOUCH_MOUSE_GUARD_MS:
 			return
 		last_input_touch = false
+	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE and road_stroke_active:
+		_cancel_road_mode()
 	if event is InputEventKey and event.pressed and event.keycode == KEY_R:
 		_rotate_build_item()
 	if event is InputEventKey and event.pressed and event.keycode == KEY_F11:
@@ -1491,17 +1742,22 @@ func _unhandled_input(event: InputEvent) -> void:
 			tap_candidate = true
 			moved = 0.0
 			if moving_ghost == null:
-				press_active = true
+				press_active = not _is_road_type(mode)
 				press_elapsed = 0.0
 				press_start = event.position
 				press_checked = false
 				press_target_cell = Vector2i(-1, -1)
 				long_press_done = false
 				pan_after_press = false
-				_update_ghost(event.position)
+				if _is_road_type(mode):
+					_begin_road_stroke(event.position)
+				else:
+					_update_ghost(event.position)
 		else:
 			mouse_down = false
-			if moving_ghost != null:
+			if road_stroke_active:
+				_finish_road_stroke(event.position)
+			elif moving_ghost != null:
 				if tap_candidate and moved <= TAP_MAX_MOVE:
 					handle_tap(event.position)
 			elif long_press_done:
@@ -1525,7 +1781,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			if moved > TAP_MAX_MOVE:
 				tap_candidate = false
 				press_active = false
-		if right_down:
+		if road_stroke_active and mouse_down:
+			_extend_road_stroke(event.position)
+		elif right_down:
 			_pan(event.relative)
 		elif moving_ghost != null:
 			_update_moving_ghost(event.position)
@@ -1707,18 +1965,26 @@ func world_to_build_cell(p: Vector3) -> Vector2i:
 	return Vector2i(floori((p.x + MAP_CELLS * BUILD_CELL / 2.0) / BUILD_CELL), floori((p.z + MAP_CELLS * BUILD_CELL / 2.0) / BUILD_CELL))
 
 
-func _road_neighbors(cell: Vector2i) -> Dictionary:
+func _road_neighbors(cell: Vector2i, planned: Dictionary = {}) -> Dictionary:
 	var result := {}
-	if not cell_to_primary.has(cell):
+	var primary = cell_to_primary.get(cell, planned.get(cell, null))
+	if primary == null:
 		return result
-	var primary: Vector2i = cell_to_primary[cell]
-	if not buildings.has(primary):
+	var def: Dictionary = {}
+	var rotation := build_rotation
+	if buildings.has(primary):
+		var b: Dictionary = buildings[primary]
+		if not _is_road_type(b["type"]):
+			return result
+		def = DEFS[b["type"]]
+		rotation = int(b.get("rotation", 0))
+	elif planned.has(primary):
+		if not DEFS.has(mode):
+			return result
+		def = DEFS[mode]
+	else:
 		return result
-	var b: Dictionary = buildings[primary]
-	if not _is_road_type(b["type"]):
-		return result
-	var def: Dictionary = DEFS[b["type"]]
-	var footprint := _building_cells(primary, def, int(buildings[primary].get("rotation", 0)))
+	var footprint := _building_cells(primary, def, rotation)
 	var directions := {"N": Vector2i(0, -1), "E": Vector2i(1, 0), "S": Vector2i(0, 1), "W": Vector2i(-1, 0)}
 	for direction in directions:
 		var offset: Vector2i = directions[direction]
@@ -1727,9 +1993,12 @@ func _road_neighbors(cell: Vector2i) -> Dictionary:
 			var neighbor: Vector2i = fc + offset
 			if footprint.has(neighbor):
 				continue
-			if cell_to_primary.has(neighbor):
-				var n_primary: Vector2i = cell_to_primary[neighbor]
-				if n_primary != primary and buildings.has(n_primary) and _is_road_type(buildings[n_primary]["type"]):
+			var neighbor_primary = cell_to_primary.get(neighbor, planned.get(neighbor, null))
+			if neighbor_primary != null and neighbor_primary != primary:
+				var neighbor_is_road := planned.has(neighbor_primary)
+				if buildings.has(neighbor_primary):
+					neighbor_is_road = _is_road_type(buildings[neighbor_primary]["type"])
+				if neighbor_is_road:
 					connected = true
 					break
 		if connected:
@@ -1737,8 +2006,8 @@ func _road_neighbors(cell: Vector2i) -> Dictionary:
 	return result
 
 
-func _road_shape_for_cell(cell: Vector2i) -> String:
-	var neighbors := _road_neighbors(cell)
+func _road_shape_for_cell(cell: Vector2i, planned: Dictionary = {}) -> String:
+	var neighbors := _road_neighbors(cell, planned)
 	var count := neighbors.size()
 	var horizontal: bool = neighbors.get("E", false) or neighbors.get("W", false)
 	var vertical: bool = neighbors.get("N", false) or neighbors.get("S", false)
@@ -1771,10 +2040,10 @@ func _route_ports(shape: String, rotation: int) -> Array:
 	return []
 
 
-func _road_rotation_for_shape(cell: Vector2i, shape: String, current: int) -> int:
+func _road_rotation_for_shape(cell: Vector2i, shape: String, current: int, planned: Dictionary = {}) -> int:
 	if shape == "intersection":
 		return current
-	var neighbors := _road_neighbors(cell)
+	var neighbors := _road_neighbors(cell, planned)
 	if shape == "curve":
 		for candidate in [0, 90, 180, 270]:
 			var ports := _route_ports("curve", candidate)
@@ -2176,6 +2445,11 @@ func _cancel_road_mode() -> void:
 	if road_edit_mode:
 		_exit_road_edit_mode()
 		return
+	mouse_down = false
+	tap_candidate = false
+	press_active = false
+	long_press_done = false
+	pan_after_press = false
 	_clear_ghost()
 	mode = "explorer"
 	build_rotation = 0
@@ -2204,30 +2478,40 @@ func _place_building(screen_pos: Vector2) -> void:
 	if hit == null:
 		_message("Touche le sol de l'ile !")
 		return
-	var cell := world_to_build_cell(hit)
+	_place_building_at_cell(world_to_build_cell(hit))
+
+
+func _place_building_at_cell(cell: Vector2i, defer_finish: bool = false, announce: bool = true) -> bool:
+	if not DEFS.has(mode):
+		return false
 	var def: Dictionary = DEFS[mode]
 	var cells := _building_cells(cell, def, build_rotation)
 	for c in cells:
 		if c.x < 0 or c.x >= MAP_CELLS or c.y < 0 or c.y >= MAP_CELLS:
-			return
+			return false
 		if occupied.has(c):
-			_message("Case deja occupee !")
-			return
+			if announce:
+				_message("Case deja occupee !")
+			return false
 	var center := _building_center(cell, def, build_rotation)
 	var h: float = island.terrain_height_at(center.x, center.z)
 	if h < 1.0:
-		_message("Construis sur l'herbe, pas dans l'eau ou sur le sable !")
-		return
+		if announce:
+			_message("Construis sur l'herbe, pas dans l'eau ou sur le sable !")
+		return false
 	if island.nature_near(center, _building_radius(def)):
-		_message("Il y a un arbre ou une roche ici !")
-		return
+		if announce:
+			_message("Il y a un arbre ou une roche ici !")
+		return false
 	if mode == "usine" and enterprises == 0:
-		_message("Construis d'abord une entreprise !")
-		return
+		if announce:
+			_message("Construis d'abord une entreprise !")
+		return false
 	var cost: int = def["cost"]
 	if argent < cost:
-		_message("Pas assez d'argent !")
-		return
+		if announce:
+			_message("Pas assez d'argent !")
+		return false
 	argent -= cost
 	var node := make_building(mode)
 	node.position = Vector3(center.x, h, center.z)
@@ -2248,7 +2532,8 @@ func _place_building(screen_pos: Vector2) -> void:
 	if _is_road_type(mode):
 		buildings[cell]["auto_rotation"] = not build_rotation_manual
 		buildings[cell]["shape"] = "straight"
-		_refresh_road_network()
+		if not defer_finish:
+			_refresh_road_network()
 	if def["cat"] == "entreprise":
 		enterprises += 1
 	if mode == "ecole":
@@ -2260,9 +2545,12 @@ func _place_building(screen_pos: Vector2) -> void:
 	elif mode == "parc":
 		bonheur += 10
 	bonheur = clampi(bonheur, 0, 9999)
-	_message("%s construite !" % building_display_name(mode, 1))
+	if announce:
+		_message("%s construite !" % building_display_name(mode, 1))
 	add_xp(def["xp"])
-	_finish_placement()
+	if not defer_finish:
+		_finish_placement()
+	return true
 
 
 func _housing_population(building_level: int) -> int:

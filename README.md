@@ -83,7 +83,8 @@ La typographie utilise **Noto Sans**, police integree a Godot. Les boutons du me
 
 ## Commandes
 
-- **Glisser du doigt** (ou glisser a la souris avec le bouton gauche) : tourner la vue a **360 degres**. **Quand le zoom est rapproche**, glisser **deplace** la vue a la place de la faire tourner.
+- **Glisser du doigt** (ou glisser a la souris avec le bouton gauche), hors construction de voirie : tourner la vue a **360 degres**. **Quand le zoom est rapproche**, glisser **deplace** la vue a la place de la faire tourner.
+- **Tracer une voirie** : avec **Route** ou **Chemin** sélectionné, maintiens le **clic gauche** sur une case puis glisse le curseur. Les fantômes bleus suivent toutes les cases traversées ; les cases rouges sont invalides et seront ignorées. Relâche le clic pour construire tout le tracé d'un coup, sans chevauchement.
 - **Deux doigts** (ou **clic droit maintenu**, ou **fleches du clavier**) : se **deplacer**
 - **Zoom** : **molette de la souris** ou **pincer/ecarteler deux doigts**
 - **Toucher brièvement** : collecter une piece doree, toucher un batiment pour collecter ses revenus en attente, enlever un arbre/roche (mode Explorer) ou construire
