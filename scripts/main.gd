@@ -114,6 +114,13 @@ var book_button: Button
 var rotation_button: Button
 var cancel_road_button: Button
 var icon_cache: Dictionary = {}
+var indicator_icon_cache: Dictionary = {}
+var rubik_regular: FontFile
+var rubik_medium: FontFile
+var rubik_semibold: FontFile
+var rubik_bold: FontFile
+var ui_theme: Theme
+var top_bar: HBoxContainer
 var buildings: Dictionary = {}
 var occupied: Dictionary = {}
 var cell_to_primary: Dictionary = {}
@@ -225,6 +232,7 @@ func _ready() -> void:
 	_add_commodite_defs()
 	_setup_sizes()
 	_filter_defs()
+	_setup_fonts()
 	_setup_environment()
 	_setup_light()
 	_setup_camera()
@@ -238,6 +246,21 @@ func _ready() -> void:
 	load_game()
 	_update_objective_label()
 	_update_visibility()
+
+
+func _setup_fonts() -> void:
+	rubik_regular = load("res://assets/fonts/Rubik-Regular.ttf") as FontFile
+	rubik_medium = load("res://assets/fonts/Rubik-Medium.ttf") as FontFile
+	rubik_semibold = load("res://assets/fonts/Rubik-SemiBold.ttf") as FontFile
+	rubik_bold = load("res://assets/fonts/Rubik-Bold.ttf") as FontFile
+	for font in [rubik_regular, rubik_medium, rubik_semibold, rubik_bold]:
+		if font != null:
+			font.allow_system_fallback = false
+	if is_inside_tree():
+		ui_theme = Theme.new()
+		ui_theme.default_font = rubik_regular
+		ui_theme.default_font_size = 20
+		get_tree().root.theme = ui_theme
 
 
 func _setup_environment() -> void:
@@ -286,32 +309,34 @@ func _update_camera() -> void:
 
 
 func _setup_ui() -> void:
+	if rubik_regular == null:
+		_setup_fonts()
 	var layer := CanvasLayer.new()
 	add_child(layer)
 
-	var top_bar := HBoxContainer.new()
+	top_bar = HBoxContainer.new()
 	top_bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	top_bar.offset_top = 8
-	top_bar.offset_bottom = 96
 	top_bar.alignment = BoxContainer.ALIGNMENT_CENTER
-	top_bar.add_theme_constant_override("separation", 8)
+	top_bar.add_theme_constant_override("separation", 6)
 	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(top_bar)
+	get_viewport().size_changed.connect(_layout_top_bar)
+	_layout_top_bar()
 
-	var cadre_hab := _make_cadre("Habitants", false)
+	var cadre_hab := _make_cadre("Habitants", false, _indicator_icon("habitants"))
 	top_bar.add_child(cadre_hab["panel"])
 	habitants_value = cadre_hab["value"]
 
-	var cadre_argent := _make_cadre("Argent", true)
+	var cadre_argent := _make_cadre("Argent", true, _indicator_icon("argent"))
 	top_bar.add_child(cadre_argent["panel"])
 	argent_value = cadre_argent["value"]
 	pending_value = cadre_argent["small"]
 
-	var cadre_bonheur := _make_cadre("Bonheur", false)
+	var cadre_bonheur := _make_cadre("Bonheur", false, _indicator_icon("bonheur"))
 	top_bar.add_child(cadre_bonheur["panel"])
 	bonheur_value = cadre_bonheur["value"]
 
-	var cadre_niveau := _make_cadre("Niveau", true)
+	var cadre_niveau := _make_cadre("Niveau", true, _indicator_icon("xp"))
 	top_bar.add_child(cadre_niveau["panel"])
 	niveau_value = cadre_niveau["value"]
 	xp_value = cadre_niveau["small"]
@@ -393,6 +418,7 @@ func _setup_ui() -> void:
 	settings_title.text = "Paramètres"
 	settings_vbox.add_child(settings_title)
 	var grid_check := CheckBox.new()
+	grid_check.theme = ui_theme
 	grid_check.text = "Afficher la grille"
 	grid_check.button_pressed = false
 	grid_check.toggled.connect(_toggle_grid)
@@ -557,6 +583,7 @@ func _setup_ui() -> void:
 	settings_button.pressed.connect(_show_settings)
 	vbox.add_child(settings_button)
 	book_button = Button.new()
+	book_button.theme = ui_theme
 	book_button.icon = _make_book_icon()
 	book_button.expand_icon = true
 	book_button.tooltip_text = "Ouvrir le menu de construction"
@@ -586,20 +613,72 @@ func _setup_ui() -> void:
 	_select_category("service")
 
 
-func _make_cadre(title: String, with_small: bool) -> Dictionary:
+func _layout_top_bar() -> void:
+	if top_bar == null:
+		return
+	var viewport_size := get_viewport().get_visible_rect().size
+	var bar_height := clampf(viewport_size.y * 0.105, 64.0, 76.0)
+	top_bar.offset_left = 8.0
+	top_bar.offset_right = -8.0
+	top_bar.offset_top = 8.0
+	top_bar.offset_bottom = 8.0 + bar_height
+
+
+func _make_cadre(title: String, with_small: bool, icon: Texture2D = null) -> Dictionary:
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.custom_minimum_size = Vector2(0, 56)
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color.WHITE
+	style.border_color = Color(0.82, 0.84, 0.88)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.corner_radius_top_left = 6
+	style.corner_radius_top_right = 6
+	style.corner_radius_bottom_left = 6
+	style.corner_radius_bottom_right = 6
+	style.content_margin_left = 6.0
+	style.content_margin_right = 6.0
+	style.content_margin_top = 4.0
+	style.content_margin_bottom = 4.0
+	panel.add_theme_stylebox_override("panel", style)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(row)
+	if icon != null:
+		var icon_rect := TextureRect.new()
+		icon_rect.texture = icon
+		icon_rect.custom_minimum_size = Vector2(28, 28)
+		icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon_rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(icon_rect)
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 2)
-	panel.add_child(vbox)
-	var title_label := _make_label(18)
+	vbox.add_theme_constant_override("separation", 1)
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(vbox)
+	var title_label := _make_label(16)
 	title_label.text = title
+	title_label.add_theme_color_override("font_color", Color.BLACK)
+	if rubik_bold != null:
+		title_label.add_theme_font_override("font", rubik_bold)
 	vbox.add_child(title_label)
-	var value_label := _make_label(26)
+	var value_label := _make_label(22)
+	value_label.add_theme_color_override("font_color", Color.BLACK)
+	if rubik_bold != null:
+		value_label.add_theme_font_override("font", rubik_bold)
 	vbox.add_child(value_label)
 	var small_label: Label = null
 	if with_small:
 		small_label = _make_label(16)
+		small_label.add_theme_color_override("font_color", Color.BLACK)
+		if rubik_bold != null:
+			small_label.add_theme_font_override("font", rubik_bold)
 		vbox.add_child(small_label)
 	return {"panel": panel, "value": value_label, "small": small_label}
 
@@ -608,11 +687,15 @@ func _make_tool_button(text: String, font_size: int) -> Button:
 	var button := Button.new()
 	button.text = text
 	button.add_theme_font_size_override("font_size", font_size)
+	if rubik_medium != null:
+		button.add_theme_font_override("font", rubik_medium)
 	return button
 
 
 func _make_menu_tab(text: String) -> Button:
 	var button := _make_tool_button(text, 20)
+	if rubik_semibold != null:
+		button.add_theme_font_override("font", rubik_semibold)
 	button.custom_minimum_size = Vector2(180, 88)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return button
@@ -622,6 +705,8 @@ func _make_label(font_size: int) -> Label:
 	var label := Label.new()
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.add_theme_font_size_override("font_size", font_size)
+	if rubik_regular != null:
+		label.add_theme_font_override("font", rubik_regular)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label
 
@@ -1215,6 +1300,7 @@ func _building_radius(def: Dictionary) -> float:
 
 
 func _building_scale(kind: String, def: Dictionary, level: int, rotation: int, include_growth: bool = true) -> Vector3:
+	level = 1
 	if _is_road_type(kind):
 		return Vector3.ONE
 	if _size_x(def) == 1 and _size_z(def) == 1:
@@ -1700,14 +1786,16 @@ func _produce(delta: float) -> void:
 				gain = int(gain * rng.randf_range(0.5, 1.5))
 			if gain > 0:
 				b["pending"] += gain
-				_ensure_coin(b)
-				b["coin"].visible = true
+				if def["cat"] != "habitation":
+					_ensure_coin(b)
+					b["coin"].visible = true
 				produced = true
 	if produced:
 		_update_stats()
 
 
 func _coin_height(kind: String, building_level: int = 1) -> float:
+	building_level = 1
 	var def: Dictionary = DEFS[kind]
 	if def["cat"] == "habitation":
 		var height := housing_height(def["hcat"], building_level)
@@ -1727,20 +1815,12 @@ func _coin_height(kind: String, building_level: int = 1) -> float:
 
 
 func _ensure_coin(b: Dictionary) -> void:
-	if b["coin"] != null:
+	if b["coin"] != null or DEFS[b["type"]]["cat"] == "habitation":
 		return
-	var coin := MeshInstance3D.new()
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = 0.5
-	mesh.bottom_radius = 0.5
-	mesh.height = 0.12
-	mesh.radial_segments = 16
-	coin.mesh = mesh
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(1.0, 0.84, 0.2)
-	mat.metallic = 0.6
-	mat.roughness = 0.3
-	coin.material_override = mat
+	var coin := Sprite3D.new()
+	coin.texture = _indicator_icon("argent")
+	coin.pixel_size = 0.012
+	coin.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	coin.position = b["node"].position + Vector3(0, _coin_height(b["type"], int(b["level"])) * b["node"].scale.y, 0)
 	coin.visible = false
 	add_child(coin)
@@ -1752,6 +1832,8 @@ func _coin_at_screen(screen_pos: Vector2) -> Variant:
 	var result = null
 	for cell in buildings:
 		var b: Dictionary = buildings[cell]
+		if DEFS[b["type"]]["cat"] == "habitation":
+			continue
 		if b["pending"] <= 0 or b["coin"] == null or not b["coin"].visible:
 			continue
 		if camera.is_position_behind(b["coin"].global_position):
@@ -1765,6 +1847,9 @@ func _coin_at_screen(screen_pos: Vector2) -> Variant:
 
 func _collect_building(cell: Vector2i) -> void:
 	var b: Dictionary = buildings[cell]
+	if DEFS[b["type"]]["cat"] == "habitation":
+		_message("Les revenus des habitations se recuperent a la mairie.")
+		return
 	var gain: int = b["pending"]
 	if gain <= 0:
 		return
@@ -2190,7 +2275,7 @@ func handle_tap(screen_pos: Vector2) -> void:
 				last_tap_time = now_route
 				_message("Double-clic sur la route pour la modifier !")
 			return
-		if b["pending"] > 0 and b["coin"] != null and b["coin"].visible:
+		if DEFS[b["type"]]["cat"] != "habitation" and b["pending"] > 0 and b["coin"] != null and b["coin"].visible:
 			_collect_building(info_cell_tapped)
 			_update_stats()
 			return
@@ -2202,7 +2287,10 @@ func handle_tap(screen_pos: Vector2) -> void:
 		else:
 			last_tap_cell = info_cell_tapped
 			last_tap_time = now
-			_message("Touche une deuxieme fois pour ouvrir le batiment !")
+			if DEFS[b["type"]]["cat"] == "habitation" and b["pending"] > 0:
+				_message("Revenus de cette habitation : %d. Récupère-les à la mairie." % b["pending"])
+			else:
+				_message("Touche une deuxieme fois pour ouvrir le batiment !")
 		return
 	var removed: String = island.try_remove_at_screen(screen_pos, camera)
 	if removed == "":
@@ -2909,6 +2997,8 @@ func _update_notification() -> void:
 	var pending_total := 0
 	for cell in buildings:
 		var b: Dictionary = buildings[cell]
+		if DEFS[b["type"]]["cat"] == "habitation":
+			continue
 		if b["pending"] > 0 and b["coin"] != null and b["coin"].visible:
 			pending_count += 1
 			pending_total += b["pending"]
@@ -3086,6 +3176,7 @@ func _confirm_reset() -> void:
 
 func _confirm_reset_dialog() -> void:
 	var dialog := ConfirmationDialog.new()
+	dialog.theme = ui_theme
 	dialog.dialog_text = "Êtes-vous sûr de vouloir refaire une partie ?\n\nToutes vos constructions, votre argent, votre niveau et votre sauvegarde seront supprimés."
 	dialog.title = "Confirmer la réinitialisation"
 	dialog.ok_button_text = "Oui, recommencer"
@@ -3099,6 +3190,58 @@ func _do_reset() -> void:
 	if FileAccess.file_exists(SAVE_PATH):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
 	get_tree().reload_current_scene()
+
+
+func _indicator_icon(kind: String) -> Texture2D:
+	if indicator_icon_cache.has(kind):
+		return indicator_icon_cache[kind]
+	var img := Image.create(48, 48, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	match kind:
+		"habitants":
+			var blue := Color(0.20, 0.38, 0.68)
+			_icon_circle(img, 24, 13, 7, blue)
+			_icon_rect(img, 14, 23, 20, 17, blue)
+			_icon_rect(img, 10, 25, 5, 13, blue)
+			_icon_rect(img, 33, 25, 5, 13, blue)
+		"argent":
+			var dark_green := Color(0.05, 0.35, 0.16)
+			var green := Color(0.20, 0.68, 0.32)
+			var light_green := Color(0.55, 0.88, 0.58)
+			_icon_rect(img, 4, 12, 40, 24, dark_green)
+			_icon_rect(img, 6, 14, 36, 20, green)
+			_icon_rect(img, 9, 17, 30, 14, light_green)
+			_icon_circle(img, 24, 24, 6, dark_green)
+			_icon_circle(img, 24, 24, 4, light_green)
+			_icon_rect(img, 10, 19, 4, 2, dark_green)
+			_icon_rect(img, 34, 27, 4, 2, dark_green)
+		"bonheur":
+			var yellow := Color(1.0, 0.78, 0.20)
+			var dark := Color(0.25, 0.20, 0.10)
+			_icon_circle(img, 24, 24, 18, yellow)
+			_icon_circle(img, 17, 19, 2, dark)
+			_icon_circle(img, 31, 19, 2, dark)
+			for x in range(15, 34):
+				var y := 29 + int(3.0 * sin(float(x - 15) / 18.0 * PI))
+				_icon_rect(img, x, y, 1, 2, dark)
+		"xp":
+			var blue := Color(0.25, 0.45, 0.85)
+			for y in range(4, 44):
+				var left := 24
+				var right := 25
+				if y < 18:
+					left = 20 - int((y - 4) * 0.35)
+					right = 28 + int((y - 4) * 0.25)
+				elif y < 27:
+					left = 14
+					right = 31
+				else:
+					left = 17 + int((y - 27) * 0.35)
+					right = 25 + int((y - 27) * 0.25)
+				_icon_rect(img, left, y, right - left + 1, 1, blue)
+	var texture := ImageTexture.create_from_image(img)
+	indicator_icon_cache[kind] = texture
+	return texture
 
 
 func _make_book_icon() -> ImageTexture:
@@ -3446,8 +3589,6 @@ func load_game() -> void:
 				node.scale = _building_scale(kind, def, lvl, rotation)
 			else:
 				var scale_factor := _size_scale(_size_x(def))
-				if lvl > 1 and def["cat"] != "habitation":
-					scale_factor *= 1.0 + float(lvl - 1) * 0.08
 				if scale_factor != 1.0:
 					node.scale = Vector3.ONE * scale_factor
 		add_child(node)
@@ -3467,7 +3608,8 @@ func load_game() -> void:
 		buildings[cell] = b
 		if int(entry.get("pending", 0)) > 0:
 			_ensure_coin(b)
-			b["coin"].visible = true
+			if b["coin"] != null:
+				b["coin"].visible = true
 		if def["cat"] == "entreprise":
 			enterprises += 1
 		if kind == "ecole":
@@ -3886,9 +4028,9 @@ func _open_public_services_info() -> void:
 	services_box.add_child(global_row)
 	var housing_income := _housing_pending_total()
 	var housing_row := _make_label(20)
-	housing_row.text = "Revenus des habitations en attente : %d" % housing_income
+	housing_row.text = "Revenus des habitations a récupérer à la mairie : %d" % housing_income
 	services_box.add_child(housing_row)
-	var collect_housing_button := _make_tool_button("Récupérer tous les revenus des habitations", 18)
+	var collect_housing_button := _make_tool_button("Récupérer %d en un seul clic" % housing_income, 18)
 	collect_housing_button.disabled = housing_income <= 0
 	collect_housing_button.pressed.connect(_collect_all_housing_income)
 	services_box.add_child(collect_housing_button)
@@ -4059,6 +4201,7 @@ func _add_commodite_defs() -> void:
 
 
 func make_building(kind: String, building_level: int = 1) -> Node3D:
+	building_level = 1
 	var dims: Dictionary = {}
 	if DEFS[kind]["cat"] == "habitation":
 		dims = housing_dimensions(DEFS[kind]["hcat"], building_level)
@@ -4151,15 +4294,10 @@ func _upgrade_building(cell: Vector2i) -> void:
 		return
 	argent -= cost
 	b["level"] += 1
-	if def["cat"] == "habitation" or b["type"] == "mairie":
-		_rebuild_housing(b)
-		if def["cat"] == "habitation":
-			_sync_population_to_capacity()
-	else:
-		var s: float = 1.0 + (b["level"] - 1) * 0.08
-		b["node"].scale = Vector3(s, s, s)
+	if def["cat"] == "habitation":
+		_sync_population_to_capacity()
 	if b["coin"] != null:
-		b["coin"].position = b["node"].position + Vector3(0, _coin_height(b["type"], int(b["level"])) * b["node"].scale.y, 0)
+		b["coin"].position = b["node"].position + Vector3(0, _coin_height(b["type"], 1) * b["node"].scale.y, 0)
 	if def["cat"] == "habitation":
 		_message("%s niveau %d : %s ! Plus d'habitants et plus d'impots." % [def["name"], b["level"], housing_level_name(def["hcat"], int(b["level"]))])
 	elif b["type"] == "mairie":

@@ -2,7 +2,7 @@
 
 Jeu 3D de **paysage, construction, gestion économique et progression** pour Android et ordinateur, realise avec le moteur libre **Godot 4**.
 
-Explore une **ile plate de 100 x 100 cases**, avec des **cotes irregulieres**, seulement **12 arbres** et aucune roche. Construis ta ville, fais produire tes batiments, **collecte leurs revenues** en touchant les **pieces dorees**, gagne de **l'XP** et **deblocque de nouveaux batiments** sur **100 niveaux** !
+Explore une **ile plate de 100 x 100 cases**, avec des **cotes irregulieres**, seulement **12 arbres** et aucune roche. Construis ta ville, fais produire tes batiments, **collecte leurs revenues** avec les **billets verts** ou à la **mairie** pour les habitations, gagne de **l'XP** et **deblocque de nouveaux batiments** sur **100 niveaux** !
 
 ## Reinitialiser la ville
 
@@ -77,9 +77,9 @@ Les anciens modèles 3D ont été remplacés par un **nouveau module graphique**
 
 ## Interface
 
-En haut de l'écran, des **cadres** affichent en permanence : **Habitants** (population / capacité), **Argent** (avec les revenus en attente), **Bonheur** (en %) et **Niveau** (avec le nombre d'XP restant avant le prochain niveau).
+En haut de l'écran, des **cadres blancs compacts** affichent en permanence : **Habitants** (population / capacité), **Argent** (avec les revenus en attente), **Bonheur** (en %) et **Niveau** (avec le nombre d'XP restant avant le prochain niveau). Chaque indicateur a son icône à gauche : personnage, billet de banque vert, smiley et XP. Le texte est noir et en gras pour rester lisible sur téléphone.
 
-La typographie utilise **Noto Sans**, police integree a Godot. Les boutons du menu de construction sont **agandis a 144×144 pixels** pour une meilleure lisibilité. Les **habitations** affichent leur **capacite en habitants** (ex : « 2 hab. »).
+La typographie utilise exclusivement **Rubik**, intégré au projet en **Regular**, **Medium**, **SemiBold** et **Bold** (licence OFL dans `assets/fonts/`). Les boutons du menu de construction sont **agrandis a 144×144 pixels** pour une meilleure lisibilité. Les **habitations** affichent leur **capacite en habitants** (ex : « 2 hab. »).
 
 ## Commandes
 
@@ -91,7 +91,7 @@ La typographie utilise **Noto Sans**, police integree a Godot. Les boutons du me
 - **Tracer une voirie** : avec **Route**, **Chemin**, **Trottoir** ou **Trottoir pavé fin** sélectionné, maintiens le **clic gauche** ou le doigt sur une case puis glisse. Les fantômes bleus suivent les cases traversées ; les cases rouges sont invalides et seront ignorées. Relâche pour construire tout le tracé d'un coup. Sur téléphone, une petite zone de tolérance et un verrouillage horizontal/vertical filtrent les tremblements sans ralentir le doigt.
 - **Clic droit maintenu** ou **fleches du clavier** : deplacer la vue.
 - **Zoom** : **molette de la souris** ou gestes horizontaux a deux doigts sur Android.
-- **Toucher brièvement** : collecter une piece doree, toucher un batiment pour collecter ses revenus en attente, enlever un arbre/roche (mode Explorer) ou construire
+- **Toucher brièvement** : collecter un billet vert pour les batiments non résidentiels, ouvrir la fiche d'une habitation par double-tap pour consulter ses revenus à récupérer à la mairie, enlever un arbre/roche (mode Explorer) ou construire
 - **Double-tap sur un batiment ou decoration** : touche deux fois rapidement pour ouvrir sa fiche. Les **statistiques** sont en haut, les boutons **Tourner** et **Déplacer** en bas, et **Fermer** en dernier. **Tous les objets** (batiments, decorations, mairie, parcs) ont un bouton **Déplacer** dans leur fiche pour les transformer en **fantome**. Glisse pour choisir la nouvelle position, puis utilise la **troisième icône à quatre flèches** pour valider ; une position invalide reste rouge et ne peut pas être validée.
 - **Compte a rebours** : pour les batiments productifs, la fiche affiche un **compte a rebours** (« Prochain paiement dans X min YY s ») qui se met a jour en temps reel.
 - **Double-tap sur une route** : active le **mode edition routiere**. Touche les segments pour les **selectionner** (ils s'illuminent en jaune), puis utilise le **X rouge** pour les vendre ou la **fleche circulaire** pour les tourner. Les routes non selectionnees gardent leur apparence normale. Touche le vide pour quitter.
@@ -110,11 +110,11 @@ La typographie utilise **Noto Sans**, police integree a Godot. Les boutons du me
 
 ## Collecte des revenus
 
-Chaque batiment productif fabrique de l'argent selon sa periode. Quand un revenu est pret, une **piece doree apparition au-dessus du batiment**.
+Chaque batiment productif non résidentiel fabrique de l'argent selon sa periode. Quand un revenu est prêt, un **billet de banque vert** apparaît au-dessus du batiment.
 
-**Touche la piece doree** pour recevoir **l'argent ET l'XP** correspondants. La piece disparait, et réapparaitra au prochain revenu.
+**Touche le billet vert** pour recevoir **l'argent ET l'XP** correspondants. Le billet disparait, et réapparaitra au prochain revenu. Les habitations continuent de générer leurs revenus, mais **aucune collecte individuelle n'est possible** : ouvre la fiche de la **mairie**, qui affiche le total de tous les revenus des habitations et permet de tout récupérer en un seul clic. Les revenus en attente sont remis à zéro après la récupération pour éviter les doubles paiements.
 
-Quand plusieurs batiments ont de l'argent en attente, un **message jaune** s'affiche en haut de l'ecran pour te rappeler de les collecter.
+Quand plusieurs batiments non résidentiels ont de l'argent en attente, un **message jaune** s'affiche en haut de l'ecran pour te rappeler de les collecter.
 
 ## Batiments (version simplifiee)
 
@@ -146,7 +146,7 @@ Chaque commerce de proximité a son **design 3D unique** selon sa spécialité.
 - Chaque habitation peut monter jusqu'au **niveau 10**, en **dépensant de l'argent** en la touchant :
   - **plus d'habitants** (capacité augmentée),
   - **plus d'impôts** (revenus augmentés),
-  - **un nom et un design qui évoluent** (le batiment grandit et ses façades se densifient).
+  - **le même design au fil des niveaux** : façade, fenêtres, couleurs, matériaux, hauteur et forme ne changent pas ; seules les statistiques évoluent.
 - **Progression des noms des habitations** :
 
 | Niveau | Nom affiché dans la fiche du bâtiment |
@@ -158,14 +158,14 @@ Chaque commerce de proximité a son **design 3D unique** selon sa spécialité.
 | 8-9 | Gratte-ciel |
 | 10 | Ville |
 
-- **Gratte-ciele** : le nom indique les étages, de **10 étages au niveau 1** à **50 étages au niveau 10**. Leur hauteur augmente fortement avec le niveau, avec des façades plus détaillées, des toits techniques et des antennes.
+- **Gratte-ciele** : le nom indique la progression de **10 étages au niveau 1** à **50 étages au niveau 10**, mais le modèle 3D reste identique à tous les niveaux.
 - Les façades style **SimCity** ont des vitres sur plusieurs côtés et plusieurs rangées ; les modèles sont regroupés en **MultiMesh** pour rester légers sur Chromebook.
-- **Impôt des habitants** : toutes les **30 minutes**, chaque habitant rapporte un petit impôt, **collecté à la mairie** (piece doree au-dessus de la mairie, comme pour les commerces).
+- **Impôt des habitants** : toutes les **30 minutes**, chaque habitant rapporte un petit impôt, **collecté à la mairie** (billet vert au-dessus de la mairie, comme pour les autres batiments non résidentiels).
 
 ## XP et niveaux
 
 - Tu commences **niveau 1**, avec un objectif de **100 niveaux**.
-- L'**XP se gagne** en **construisant des batiments** et en **collectant les pieces dorees**.
+- L'**XP se gagne** en **construisant des batiments** et en **collectant les billets verts**.
 - Les batiments sont **debloques par niveau** (boutons grises avec le niveau requis tant qu'ils sont bloques).
 
 ## Construction et gestion
@@ -239,7 +239,8 @@ Ou directement depuis un terminal Linux :
 
 - `project.godot` : configuration du projet Godot
 - `scenes/main.tscn` : scene principale
-- `scripts/main.gd` : camera 360 et zoom, interface par categories, habitations et improvements, production, collecte par pieces dorees, XP et niveaux
+- `scripts/main.gd` : camera 360 et zoom, interface Rubik, habitations et improvements, production, collecte groupée à la mairie, XP et niveaux
 - `scripts/city_graphics.gd` : nouveaux modeles 3D SimCity pour les batiments, commerces, routes et decorations
 - `scripts/island.gd` : generation du terrain, de la mer, des arbres et des roches au nouveau style low-poly
+- `assets/fonts/` : polices Rubik Regular, Medium, SemiBold et Bold avec leur licence OFL
 - `icon.svg` : icone du projet

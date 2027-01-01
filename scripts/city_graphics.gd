@@ -12,6 +12,7 @@ static var _pick_aabb_cache: Dictionary = {}
 
 
 func make_building(kind: String, def: Dictionary, building_level: int = 1, dims: Dictionary = {}) -> Node3D:
+	building_level = 1
 	var cat: String = def["cat"]
 	var pick_key := "%s:%d:%s" % [kind, building_level, str(dims)]
 	if kind == "petite_maison_classique":
@@ -51,6 +52,7 @@ func _add_house_window(root: Node3D, center: Vector3, axis: String, direction: f
 
 
 func make_petite_maison_classique(building_level: int = 1) -> Node3D:
+	building_level = 1
 	var root := Node3D.new()
 	# Palette cartoon moderne : couleurs douces et pastels
 	var grass := Color(0.32, 0.58, 0.28)
@@ -558,6 +560,7 @@ func _fallback_dimensions(hcat: String, building_level: int) -> Dictionary:
 
 
 func make_housing(def: Dictionary, building_level: int, dims: Dictionary) -> Node3D:
+	building_level = 1
 	var root := Node3D.new()
 	var hcat: String = def["hcat"]
 	var style: String = def["style"]
@@ -728,6 +731,7 @@ func _add_mairie_window(root: Node3D, center: Vector3, window_size: Vector2, axi
 
 
 func make_mairie(building_level: int = 1) -> Node3D:
+	building_level = 1
 	var root := Node3D.new()
 	var lvl := clampi(building_level, 1, 10)
 	var width := 2.4
@@ -776,9 +780,10 @@ func make_mairie(building_level: int = 1) -> Node3D:
 	var window_z := facade_z + 0.09
 	var window_w := 0.54
 	var window_h := floor_height * 0.62
+	var facade_window_x := 0.82
 	for floor_index in range(3):
 		var window_y := stair_height + (float(floor_index) + 0.5) * floor_height
-		for wx in [-0.82, 0.82]:
+		for wx in [-facade_window_x, facade_window_x]:
 			_add_mairie_window(root, Vector3(wx, window_y, window_z), Vector2(window_w, window_h), "z", 1.0, black, glass)
 		for side: float in [-1.0, 1.0]:
 			for i in range(3):
@@ -794,20 +799,22 @@ func make_mairie(building_level: int = 1) -> Node3D:
 	for side: float in [-1.0, 1.0]:
 		root.add_child(_box(Vector3(0.025, facade_band_y, 0.06), Vector3(side * (width / 2.0 + 0.02), facade_band_y / 2.0, facade_band_z), black))
 
-	var balcony_y := stair_height
-	var balcony_z := facade_z + 0.18
-	var balcony_w := width + 0.40
-	var balcony_d := 0.36
+	var balcony_y := stair_height + door_h + 0.06
+	var balcony_d := stair_depth * 0.75
+	var balcony_z := facade_z + balcony_d / 2.0
+	var balcony_w := width
+	var balcony_front_z := facade_z + balcony_d
 	root.add_child(_box(Vector3(balcony_w, 0.06, balcony_d), Vector3(0, balcony_y - 0.03, balcony_z), stone_dark))
-	root.add_child(_box(Vector3(balcony_w, 0.03, 0.03), Vector3(0, balcony_y + 0.12, facade_z + balcony_d), frame))
-	for x in [-1.25, -0.75, -0.25, 0.25, 0.75, 1.25]:
-		root.add_child(_box(Vector3(0.025, 0.12, 0.025), Vector3(x, balcony_y + 0.06, facade_z + balcony_d), frame))
+	root.add_child(_box(Vector3(balcony_w, 0.03, 0.03), Vector3(0, balcony_y + 0.12, balcony_front_z), frame))
+	for i in range(7):
+		var x := -balcony_w / 2.0 + (float(i) + 0.5) * balcony_w / 7.0
+		root.add_child(_box(Vector3(0.025, 0.12, 0.025), Vector3(x, balcony_y + 0.06, balcony_front_z), frame))
 	for side: float in [-1.0, 1.0]:
 		root.add_child(_box(Vector3(0.04, 0.03, balcony_d), Vector3(side * balcony_w / 2.0, balcony_y + 0.12, balcony_z), frame))
 	for side: float in [-1.0, 1.0]:
-		var column_x := side * (stair_width / 2.0 + 0.12)
+		var column_x := side * facade_window_x
 		var column_height := maxf(0.12, balcony_y - 0.06)
-		root.add_child(_cylinder(Vector3(column_x, column_height / 2.0, facade_z + 0.32), 0.07, column_height, stone_dark))
+		root.add_child(_cylinder(Vector3(column_x, column_height / 2.0, balcony_z), 0.07, column_height, stone_dark))
 
 	var roof_y := wall_h
 	var roof_overhang := 0.2
