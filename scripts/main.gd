@@ -9506,6 +9506,9 @@ func _on_info_rotate_pressed() -> void:
 		info_cell = new_cell
 		b["rotation"] = rotation
 		b["node"].rotation.y = deg_to_rad(rotation)
+		var center := _building_center(new_cell, def, rotation)
+		var h: float = island.terrain_height_at(center.x, center.z)
+		b["node"].position = Vector3(center.x, maxf(h, 1.0) if bool(b.get("bridge", false)) else h, center.z)
 		_apply_building_scale(b["node"], b["type"], def, int(b["level"]), rotation)
 		_mark_buildings_changed()
 		if b["coin"] != null:

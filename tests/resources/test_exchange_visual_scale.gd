@@ -121,6 +121,14 @@ func _run() -> void:
 			check_value(int(game.buildings[loaded_rotated_cell].get("rotation", 0)) == 90, "rotation sauvegardée à 90 degrés")
 			check_grid_and_position(loaded_rotated_cell, 90)
 			check_visual_bounds(game.buildings[loaded_rotated_cell]["node"], 90)
+			game.info_cell = loaded_rotated_cell
+			game._on_info_rotate_pressed()
+			var rotated_back_cell := current_centre_cell()
+			check_value(rotated_back_cell.x >= 0, "centre présent après rotation visuelle")
+			if rotated_back_cell.x >= 0:
+				check_value(int(game.buildings[rotated_back_cell].get("rotation", 0)) == 180, "rotation visuelle passant à 180 degrés")
+				check_grid_and_position(rotated_back_cell, 180)
+				check_visual_bounds(game.buildings[rotated_back_cell]["node"], 180)
 
 	game.queue_free()
 	await process_frame
