@@ -201,6 +201,14 @@ var selected_label: Label
 var message_timer := 0.0
 var clock_timer := 0.0
 var visibility_timer := 0.0
+var buildings_revision := 0
+var visibility_cache_valid := false
+var visibility_cache_camera_position := Vector3.ZERO
+var visibility_cache_cam_dist := -1.0
+var visibility_cache_profile := ""
+var visibility_cache_buildings_revision := -1
+var visibility_cache_building_count := -1
+var visibility_rebuild_count := 0
 var selected_timer := 0.0
 var notification_shown_count := -1
 var notification_shown_total := -1
@@ -4065,7 +4073,7 @@ func _update_ghost(screen_pos: Vector2) -> void:
 	if valid and def.get("transport_role", "") == "stop" and _transport_stop_road_connection(cell, def, ghost_rotation).is_empty():
 		valid = false
 	if (_size_x(def) > 1 or _size_z(def) > 1) and not _is_voirie_type(mode):
-		ghost_node.scale = _building_scale(mode, def, 1, ghost_rotation, false)
+		_apply_building_scale(ghost_node, mode, def, 1, ghost_rotation)
 	if valid != ghost_node.get_meta("valid", true):
 		ghost_node.set_meta("valid", valid)
 		_set_ghost_material_color(ghost_node, valid)
@@ -4250,7 +4258,7 @@ func _building_radius(def: Dictionary) -> float:
 
 
 func _building_scale(kind: String, def: Dictionary, level: int, rotation: int, include_growth: bool = true) -> Vector3:
-	level = 1
+	var visual_level := clampi(level, 1, MAX_BUILDING_LEVEL)
 	if _is_road_type(kind) or def.get("transport_model", false):
 		return Vector3.ONE
 	if _size_x(def) == 1 and _size_z(def) == 1:
@@ -4264,8 +4272,20 @@ func _building_scale(kind: String, def: Dictionary, level: int, rotation: int, i
 	var size := maxi(_size_x(def), _size_z(def))
 	var scale_factor := _size_scale(size)
 	if include_growth and def["cat"] != "habitation":
-		scale_factor *= 1.0 + float(level - 1) * 0.08
+		scale_factor *= 1.0 + float(visual_level - 1) * 0.08
 	return Vector3.ONE * scale_factor
+
+
+func _apply_building_scale(node: Node3D, kind: String, def: Dictionary, level: int, rotation: int) -> void:
+	if node == null or not is_instance_valid(node):
+		return
+	var size := maxi(_size_x(def), _size_z(def))
+	if size <= 1 or _is_road_type(kind):
+		node.scale = Vector3.ONE
+	elif def["cat"] == "habitation" and not def.get("content_model", false):
+		node.scale = Vector3.ONE * _size_scale(_size_x(def))
+	else:
+		node.scale = _building_scale(kind, def, level, rotation, true)
 
 
 func _size_scale(size: int) -> float:
@@ -4310,6 +4330,7 @@ func _begin_item_move(cell: Vector2i) -> void:
 	moving_ghost.set_meta("valid", true)
 	add_child(moving_ghost)
 	original.visible = false
+	_invalidate_visibility_cache()
 	_set_selected("Glisse pour deplacer - utilise la troisieme icône pour valider")
 	_update_item_action_controls()
 	touch_roles.clear()
@@ -4422,6 +4443,7 @@ func _commit_item_move() -> void:
 		occupied[c] = true
 		cell_to_primary[c] = new_cell
 	buildings[new_cell] = b
+	_mark_buildings_changed()
 	if b["coin"] != null:
 		b["coin"].position = original.position + Vector3(0, _coin_height(b["type"], int(b["level"])) * original.scale.y + 1.0, 0)
 	moving_ghost.queue_free()
@@ -4444,6 +4466,7 @@ func _cancel_item_move() -> void:
 	if moving_original != null:
 		moving_original.visible = true
 		moving_original = null
+		_invalidate_visibility_cache()
 	moving_from_cell = Vector2i(-1, -1)
 	moving_to_cell = Vector2i(-1, -1)
 	moving_valid = false
@@ -4461,6 +4484,7 @@ func _clear_item_actions() -> void:
 	if moving_original != null:
 		moving_original.visible = true
 		moving_original = null
+		_invalidate_visibility_cache()
 	action_cell = Vector2i(-1, -1)
 	moving_from_cell = Vector2i(-1, -1)
 	moving_to_cell = Vector2i(-1, -1)
@@ -4648,12 +4672,29 @@ func _on_level_up() -> void:
 		_message("Niveau %d atteint !" % level)
 
 
+func _invalidate_visibility_cache() -> void:
+	visibility_cache_valid = false
+	visibility_timer = 1.0
+
+
+func _mark_buildings_changed() -> void:
+	buildings_revision += 1
+	_invalidate_visibility_cache()
+
+
 func _update_visibility() -> void:
 	if camera == null:
 		return
 	var cam_pos := camera.global_position
 	var profile := PerformanceConfig.get_profile(performance_profile)
 	var max_distance := maxf(120.0, minf(cam_dist * 1.5, float(profile["visibility_distance"])))
+	if visibility_cache_valid \
+			and visibility_cache_camera_position.is_equal_approx(cam_pos) \
+			and is_equal_approx(visibility_cache_cam_dist, cam_dist) \
+			and visibility_cache_profile == performance_profile \
+			and visibility_cache_buildings_revision == buildings_revision \
+			and visibility_cache_building_count == buildings.size():
+		return
 	var max_dist_sq := max_distance * max_distance
 	for cell in buildings:
 		var b: Dictionary = buildings[cell]
@@ -4664,6 +4705,13 @@ func _update_visibility() -> void:
 		var should_be_visible := dist_sq <= max_dist_sq
 		if node.visible != should_be_visible:
 			node.visible = should_be_visible
+	visibility_cache_camera_position = cam_pos
+	visibility_cache_cam_dist = cam_dist
+	visibility_cache_profile = performance_profile
+	visibility_cache_buildings_revision = buildings_revision
+	visibility_cache_building_count = buildings.size()
+	visibility_cache_valid = true
+	visibility_rebuild_count += 1
 
 
 func _process(delta: float) -> void:
@@ -4956,7 +5004,7 @@ func _produce(delta: float) -> void:
 
 
 func _coin_height(kind: String, building_level: int = 1) -> float:
-	building_level = 1
+	building_level = clampi(building_level, 1, MAX_BUILDING_LEVEL)
 	var def: Dictionary = DEFS[kind]
 	if def.get("collective_residence", false):
 		return float(def.get("coin_h", 6.0))
@@ -5666,6 +5714,7 @@ func _road_rotation_for_shape(cell: Vector2i, shape: String, current: int, plann
 
 
 func _refresh_road_network() -> void:
+	var changed := false
 	for cell in buildings.keys():
 		if not _is_road_type(buildings[cell]["type"]):
 			continue
@@ -5692,6 +5741,9 @@ func _refresh_road_network() -> void:
 		old_node.queue_free()
 		add_child(new_node)
 		b["node"] = new_node
+		changed = true
+	if changed:
+		_mark_buildings_changed()
 
 
 func _find_connected_roads(start_cell: Vector2i) -> Dictionary:
@@ -7141,12 +7193,7 @@ func _place_building_at_cell(cell: Vector2i, defer_finish: bool = false, announc
 	var node := city_graphics.make_bridge("straight", mode) if crosses_river else make_building(mode)
 	node.position = Vector3(center.x, maxf(h, 1.0) if crosses_river else h, center.z)
 	node.rotation.y = deg_to_rad(build_rotation)
-	var size := maxi(_size_x(def), _size_z(def))
-	if size > 1 and not _is_road_type(mode):
-		if mode == "mairie":
-			node.scale = _building_scale(mode, def, 1, build_rotation)
-		else:
-			node.scale = _building_scale(mode, def, 1, build_rotation) if def.get("content_model", false) else Vector3.ONE * _size_scale(_size_x(def))
+	_apply_building_scale(node, mode, def, 1, build_rotation)
 	add_child(node)
 	for c in cells:
 		occupied[c] = true
@@ -7161,6 +7208,7 @@ func _place_building_at_cell(cell: Vector2i, defer_finish: bool = false, announc
 		"construction_start": _current_game_minute(), "construction_duration": construction_duration,
 		"construction_complete": construction_duration <= 0.0, "construction_notified": construction_duration <= 0.0
 	}
+	_mark_buildings_changed()
 	_set_construction_site_visual(buildings[cell], construction_duration > 0.0)
 	if def["cat"] == "habitation":
 		_sync_population_to_capacity()
@@ -8133,6 +8181,7 @@ func _set_application_active(active: bool) -> void:
 	application_active = active
 	if active:
 		RenderingServer.render_loop_enabled = true
+		_invalidate_visibility_cache()
 		clock_timer = 0.0
 		visibility_timer = 0.0
 		growth_timer = 0.0
@@ -8366,6 +8415,7 @@ func _release_building_nodes() -> void:
 			node.queue_free()
 		b["node"] = null
 	buildings.clear()
+	_mark_buildings_changed()
 
 
 func load_game() -> void:
@@ -8496,17 +8546,7 @@ func load_game() -> void:
 		var h: float = island.terrain_height_at(center.x, center.z)
 		node.position = Vector3(center.x, maxf(h, 1.0) if bridge else h, center.z)
 		node.rotation.y = deg_to_rad(rotation)
-		var size := maxi(_size_x(def), _size_z(def))
-		if size > 1 and not _is_road_type(kind):
-			if kind == "mairie":
-				node.scale = _building_scale(kind, def, lvl, rotation)
-			else:
-				if def.get("content_model", false):
-					node.scale = _building_scale(kind, def, lvl, rotation, false)
-				else:
-					var scale_factor := _size_scale(_size_x(def))
-					if scale_factor != 1.0:
-						node.scale = Vector3.ONE * scale_factor
+		_apply_building_scale(node, kind, def, lvl, rotation)
 		add_child(node)
 		for c in cells:
 			occupied[c] = true
@@ -8545,6 +8585,7 @@ func load_game() -> void:
 			enterprises += 1
 		if kind == "ecole":
 			schools += 1
+	_mark_buildings_changed()
 	if skipped_outside > 0:
 		var backup_path := SAVE_PATH + ".avant-250.json"
 		var backup_saved := FileAccess.file_exists(backup_path)
@@ -8949,6 +8990,7 @@ func _sell_building(cell: Vector2i) -> void:
 			occupied.erase(c)
 			cell_to_primary.erase(c)
 	buildings.erase(cell)
+	_mark_buildings_changed()
 	if def["cat"] == "habitation":
 		_sync_population_to_capacity()
 	if def["cat"] == "entreprise":
@@ -9463,7 +9505,8 @@ func _on_info_rotate_pressed() -> void:
 		info_cell = new_cell
 		b["rotation"] = rotation
 		b["node"].rotation.y = deg_to_rad(rotation)
-		b["node"].scale = _building_scale(b["type"], def, int(b["level"]), rotation)
+		_apply_building_scale(b["node"], b["type"], def, int(b["level"]), rotation)
+		_mark_buildings_changed()
 		if b["coin"] != null:
 			b["coin"].position = b["node"].position + Vector3(0, _coin_height(b["type"], int(b["level"])) * b["node"].scale.y + 1.0, 0)
 	else:
@@ -9780,7 +9823,7 @@ func _add_commodite_defs() -> void:
 
 
 func make_building(kind: String, building_level: int = 1) -> Node3D:
-	building_level = 1
+	building_level = clampi(building_level, 1, MAX_BUILDING_LEVEL)
 	var dims: Dictionary = {}
 	if DEFS[kind]["cat"] == "habitation" and not DEFS[kind].get("collective_residence", false):
 		dims = housing_dimensions(DEFS[kind]["hcat"], building_level)
@@ -9869,20 +9912,33 @@ func _upgrade_at_screen(screen_pos: Vector2) -> Variant:
 
 func _rebuild_housing(b: Dictionary) -> void:
 	var old_node: Node3D = b["node"]
-	var new_node := make_building(b["type"], int(b["level"]))
+	if old_node == null or not is_instance_valid(old_node):
+		return
 	var def: Dictionary = DEFS[b["type"]]
+	var level := int(b["level"])
+	var rotation := int(b.get("rotation", 0))
+	var construction_active := old_node.has_meta("construction_site_node")
+	var new_node := make_building(b["type"], level)
 	new_node.position = old_node.position
-	new_node.rotation.y = old_node.rotation.y
-	var size := maxi(_size_x(def), _size_z(def))
-	if b["type"] == "mairie":
-		new_node.scale = _building_scale(b["type"], def, int(b["level"]), 0, false)
-	elif size > 1 and not _is_road_type(b["type"]):
-		new_node.scale = _building_scale(b["type"], def, int(b["level"]), 0, false) if def.get("content_model", false) else Vector3.ONE * _size_scale(_size_x(def))
-	if old_node.get_parent() == self:
-		remove_child(old_node)
+	new_node.rotation = old_node.rotation
+	new_node.visible = old_node.visible
+	_apply_building_scale(new_node, b["type"], def, level, rotation)
+	var old_parent := old_node.get_parent()
+	if old_parent != null:
+		old_parent.remove_child(old_node)
 	old_node.queue_free()
-	add_child(new_node)
+	if old_parent == null:
+		add_child(new_node)
+	else:
+		old_parent.add_child(new_node)
 	b["node"] = new_node
+	if moving_original == old_node:
+		moving_original = new_node
+	if construction_active:
+		_set_construction_site_visual(b, true)
+	if b.get("coin", null) != null and is_instance_valid(b["coin"]):
+		b["coin"].position = new_node.position + Vector3(0, _coin_height(b["type"], level) * new_node.scale.y + 1.0, 0)
+	_mark_buildings_changed()
 
 
 func _upgrade_building(cell: Vector2i) -> void:
@@ -9897,10 +9953,15 @@ func _upgrade_building(cell: Vector2i) -> void:
 		return
 	argent -= cost
 	b["level"] += 1
+	if def["cat"] == "habitation" and not def.get("collective_residence", false) and not def.has("architecture"):
+		_rebuild_housing(b)
+	else:
+		_apply_building_scale(b["node"], b["type"], def, int(b["level"]), int(b.get("rotation", 0)))
+		_mark_buildings_changed()
 	if def["cat"] == "habitation":
 		_sync_population_to_capacity()
 	if b["coin"] != null:
-		b["coin"].position = b["node"].position + Vector3(0, _coin_height(b["type"], 1) * b["node"].scale.y + 1.0, 0)
+		b["coin"].position = b["node"].position + Vector3(0, _coin_height(b["type"], int(b["level"])) * b["node"].scale.y + 1.0, 0)
 	if def.get("collective_residence", false):
 		_message("%s niveau %d" % [def["name"], b["level"]])
 	elif def["cat"] == "habitation":

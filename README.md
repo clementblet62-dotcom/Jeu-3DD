@@ -188,7 +188,7 @@ Cinq architectures originales sont disponibles en plus de la Petite maison class
 - Chaque habitation peut monter jusqu'au **niveau 10**, en **dépensant de l'argent** en la touchant :
   - **plus d'habitants** (capacité augmentée),
   - **plus d'impôts** (revenus augmentés),
-  - **le même design au fil des niveaux** : façade, fenêtres, couleurs, matériaux, hauteur et forme ne changent pas ; seules les statistiques évoluent.
+  - **les variations visuelles déjà prévues suivent le niveau réel** : hauteur, étages et détails évoluent pour les habitations standards ; les architectures personnalisées et les résidences collectives conservent leur modèle.
 - **Progression des noms des habitations** :
 
 | Niveau | Nom affiché dans la fiche du bâtiment |
@@ -200,7 +200,7 @@ Cinq architectures originales sont disponibles en plus de la Petite maison class
 | 8-9 | Gratte-ciel |
 | 10 | Ville |
 
-- **Gratte-ciele** : le nom indique la progression de **10 étages au niveau 1** à **50 étages au niveau 10**, mais le modèle 3D reste identique à tous les niveaux.
+- **Gratte-ciele** : le nom et le modèle 3D suivent la progression déjà prévue de **10 étages au niveau 1** à **50 étages au niveau 10**. Les architectures personnalisées, résidences collectives, transports, infrastructures techniques et la mairie n’ont pas de variation de niveau existante et restent visuellement statiques.
 - Les façades style **SimCity** ont des vitres sur plusieurs côtés et plusieurs rangées ; les modèles sont regroupés en **MultiMesh** pour rester légers sur Chromebook.
 - **Impôt des habitants** : toutes les **30 minutes**, chaque habitant rapporte un petit impôt, **collecté à la mairie** (billet vert au-dessus de la mairie, comme pour les autres batiments non résidentiels).
 

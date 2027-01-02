@@ -18,7 +18,13 @@ static var _pick_aabb_cache: Dictionary = {}
 
 
 func make_building(kind: String, def: Dictionary, building_level: int = 1, dims: Dictionary = {}) -> Node3D:
-	building_level = 1
+	var model := _make_building_model(kind, def, building_level, dims)
+	model.set_meta("building_level", clampi(building_level, 1, 10))
+	return model
+
+
+func _make_building_model(kind: String, def: Dictionary, building_level: int = 1, dims: Dictionary = {}) -> Node3D:
+	building_level = clampi(building_level, 1, 10)
 	var cat: String = def["cat"]
 	var pick_key := "%s:%d:%s" % [kind, building_level, str(dims)]
 	if kind == "petite_maison_classique":
@@ -88,7 +94,7 @@ func _add_house_window(root: Node3D, center: Vector3, axis: String, direction: f
 
 
 func make_petite_maison_classique(building_level: int = 1) -> Node3D:
-	building_level = 1
+	building_level = clampi(building_level, 1, 10)
 	var root := Node3D.new()
 	# Palette cartoon moderne : couleurs douces et pastels
 	var grass := Color(0.32, 0.58, 0.28)
@@ -597,7 +603,7 @@ func _fallback_dimensions(hcat: String, building_level: int) -> Dictionary:
 
 
 func make_housing(def: Dictionary, building_level: int, dims: Dictionary) -> Node3D:
-	building_level = 1
+	building_level = clampi(building_level, 1, 10)
 	var root := Node3D.new()
 	var hcat: String = def["hcat"]
 	var style: String = def["style"]
@@ -762,7 +768,7 @@ func _add_mairie_window(root: Node3D, center: Vector3, window_size: Vector2, axi
 
 
 func make_mairie(building_level: int = 1) -> Node3D:
-	building_level = 1
+	building_level = clampi(building_level, 1, 10)
 	var root := Node3D.new()
 	root.name = "Mairie_8x7"
 	var reserved_w := 4.0
