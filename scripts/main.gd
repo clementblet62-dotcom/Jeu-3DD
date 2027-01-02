@@ -2911,7 +2911,7 @@ func _commercial_profitability_lines(kind: String, def: Dictionary) -> Array[Str
 	if not Commercial.is_commercial(def):
 		return lines
 	var pseudo_building := {"type": kind, "level": 1}
-	var values := Commercial.evaluate_building(kind, def, pseudo_building, Vector2i(-1, -1), buildings, DEFS, population, bonheur, level, utility_services)
+	var values := Commercial.evaluate_building(kind, def, pseudo_building, Vector2i(-1, -1), buildings, DEFS, population, bonheur, level, utility_services, false, _current_game_minute())
 	var fixed: Dictionary = values["fixed_costs"]
 	var private_account := bool(values.get("private_account", true))
 	var chargeable_resource_daily := float(values["local_resource_daily"]) if private_account else float(values["resource_daily"])
@@ -3091,13 +3091,28 @@ func _update_xp_popup() -> void:
 		xp_needed_label.text = "Niveau %d : %d XP (%d restants)" % [level + 1, xp_needed(), maxi(xp_needed() - xp, 0)]
 
 
+func _hide_fallback_labels() -> void:
+	for label in [message_label, selected_label, notification_label]:
+		if label != null:
+			label.visible = false
+
+
+func _show_fallback_label(label: Label, text: String) -> void:
+	_hide_fallback_labels()
+	if label == null:
+		return
+	label.text = text
+	label.visible = not text.strip_edges().is_empty()
+
+
 func _push_notification(text: String, duration: float = 3.5) -> void:
+	if notification_stack != null:
+		_hide_fallback_labels()
 	if text.strip_edges().is_empty():
 		return
 	if notification_stack == null:
-		if message_label != null:
-			message_label.text = text
-			message_label.visible = false
+		_show_fallback_label(message_label, text)
+		message_timer = 0.0
 		return
 	var panel := PanelContainer.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -4882,7 +4897,7 @@ func _fiscal_tax_bases() -> Dictionary:
 		var category := FiscalSystem.category_for_def(def)
 		if not FiscalSystem.CATEGORIES.has(category) or not result.has(category) or category == "residential":
 			continue
-		var commercial_result := Commercial.evaluate_building(str(b["type"]), def, b, cell, buildings, DEFS, population, bonheur, level, utility_services)
+		var commercial_result := Commercial.evaluate_building(str(b["type"]), def, b, cell, buildings, DEFS, population, bonheur, level, utility_services, false, current)
 		result[category] += float(commercial_result["revenue"])
 	return result
 
@@ -4906,7 +4921,7 @@ func _produce(delta: float) -> void:
 			var goods_cost := 0.0
 			var private_expenses := 0.0
 			if Commercial.is_commercial(def):
-				var commercial_result := Commercial.evaluate_building(str(b["type"]), def, b, cell, buildings, DEFS, population, bonheur, level, utility_services, _is_private_commercial(b, def))
+				var commercial_result := Commercial.evaluate_building(str(b["type"]), def, b, cell, buildings, DEFS, population, bonheur, level, utility_services, _is_private_commercial(b, def), current)
 				gain = int(commercial_result["revenue"])
 				goods_cost = float(commercial_result["goods_cost"])
 				if def["random"]:
@@ -7302,24 +7317,24 @@ func _update_stats() -> void:
 
 
 func _message(text: String) -> void:
-	if message_label != null:
-		message_label.text = text
-		message_label.visible = false
 	message_timer = 0.0
+	if notification_stack == null:
+		_show_fallback_label(message_label, text)
+		return
 	_push_notification(text)
 
 
 func _set_selected(text: String) -> void:
-	if selected_label != null:
-		selected_label.text = text
-		selected_label.visible = false
 	selected_timer = 0.0
+	if notification_stack == null:
+		_show_fallback_label(selected_label, text)
+		return
 	_push_notification(text)
 
 
 func _update_notification() -> void:
-	if notification_label != null:
-		notification_label.visible = false
+	if notification_stack != null:
+		_hide_fallback_labels()
 	var pending_count := 0
 	var municipal_total := 0
 	var private_total := 0.0
@@ -7350,11 +7365,19 @@ func _update_notification() -> void:
 			if not is_zero_approx(private_total):
 				details.append("Privé : %s" % Economy.format_exact(private_total))
 			var detail_text := " - ".join(details) if not details.is_empty() else "comptes à régulariser"
-			_push_notification("%d batiment(s) à régulariser : %s" % [pending_count, detail_text], 5.0)
+			var notification_text := "%d batiment(s) à régulariser : %s" % [pending_count, detail_text]
+			if notification_stack == null:
+				_show_fallback_label(notification_label, notification_text)
+				notification_hide_timer = 0.0
+			else:
+				_push_notification(notification_text, 5.0)
 	else:
 		notification_shown_count = -1
 		notification_shown_total = -1
 		notification_shown_private_total = 0.0
+		if notification_label != null:
+			notification_label.text = ""
+			notification_label.visible = false
 
 
 func _housing_level(value: int) -> int:
@@ -8325,6 +8348,26 @@ func _saved_transport_id_for_entry(entry: Dictionary, def: Dictionary, transport
 	return ""
 
 
+func _release_building_nodes() -> void:
+	if moving_ghost != null or moving_original != null:
+		_clear_item_actions()
+	for cell in buildings:
+		var b: Dictionary = buildings[cell]
+		var coin = b.get("coin", null)
+		if coin != null and is_instance_valid(coin):
+			if coin.get_parent() == self:
+				remove_child(coin)
+			coin.queue_free()
+		b["coin"] = null
+		var node: Node3D = b.get("node", null)
+		if node != null and is_instance_valid(node):
+			if node.get_parent() == self:
+				remove_child(node)
+			node.queue_free()
+		b["node"] = null
+	buildings.clear()
+
+
 func load_game() -> void:
 	last_load_error = ""
 	var read_result := save_manager.read_json(SAVE_PATH)
@@ -8374,7 +8417,7 @@ func load_game() -> void:
 	cam_dist = clampf(float(parsed.get("cam_dist", 184.0)), MIN_CAM_DIST, MAX_CAM_DIST)
 	pivot.position = Vector3(float(parsed.get("pivot_x", 0.0)), 0, float(parsed.get("pivot_z", 0.0)))
 	_clamp_pivot()
-	buildings.clear()
+	_release_building_nodes()
 	for river in rivers.values():
 		var old_river_node: Node3D = river.get("node", null)
 		if old_river_node != null and is_instance_valid(old_river_node):
@@ -8612,13 +8655,15 @@ func _check_objectives() -> void:
 
 func _update_objective_label() -> void:
 	var text := "Tous les objectifs sont termines ! Bravo !"
+	var has_pending_objective := false
 	for obj in objectives:
 		if not obj["done"]:
+			has_pending_objective = true
 			text = "Objectif : %s (%d/%d)" % [obj["text"], _objective_progress(obj), int(obj["target"])]
 			break
 	if obj_label != null:
-		obj_label.text = text
-		obj_label.visible = false
+		obj_label.text = text if has_pending_objective else ""
+		obj_label.visible = has_pending_objective and not text.strip_edges().is_empty()
 	if text != last_objective_text:
 		last_objective_text = text
 		_push_notification(text, 5.0)
@@ -8930,7 +8975,7 @@ func _building_income(b: Dictionary, cell: Vector2i = Vector2i(-1, -1)) -> int:
 	if def.get("collective_residence", false):
 		return int(Utilities.housing_residents_for_cell(buildings, DEFS, cell, population) * POP_TAX_PER_HABITANT)
 	if Commercial.is_commercial(def):
-		var result := Commercial.evaluate_building(str(b["type"]), def, b, cell, buildings, DEFS, population, bonheur, level, utility_services)
+		var result := Commercial.evaluate_building(str(b["type"]), def, b, cell, buildings, DEFS, population, bonheur, level, utility_services, false, _current_game_minute())
 		return int(result["revenue"])
 	return int(def["income"]) * int(b["level"])
 
@@ -8948,7 +8993,7 @@ func _building_income_next(b: Dictionary, cell: Vector2i = Vector2i(-1, -1)) -> 
 	if Commercial.is_commercial(def):
 		var next_building := b.duplicate(true)
 		next_building["level"] = int(b["level"]) + 1
-		var result := Commercial.evaluate_building(str(b["type"]), def, next_building, cell, buildings, DEFS, population, bonheur, level, utility_services)
+		var result := Commercial.evaluate_building(str(b["type"]), def, next_building, cell, buildings, DEFS, population, bonheur, level, utility_services, false, _current_game_minute())
 		return int(result["revenue"])
 	return int(def["income"]) * (int(b["level"]) + 1)
 
@@ -9059,7 +9104,7 @@ func _update_building_charges_info(b: Dictionary, def: Dictionary) -> void:
 			if use.has(resource):
 				lines.append("• %s : %.2f %s/jour" % [Utilities.RESOURCE_NAMES[resource], float(use[resource]), Utilities.RESOURCE_UNITS[resource]])
 	if Commercial.is_commercial(def):
-		var commercial_result := Commercial.evaluate_building(kind, def, b, info_cell, buildings, DEFS, population, bonheur, level, utility_services)
+		var commercial_result := Commercial.evaluate_building(kind, def, b, info_cell, buildings, DEFS, population, bonheur, level, utility_services, false, _current_game_minute())
 		lines.append("Clients estimés : %.1f / cycle" % float(commercial_result["customers"]))
 		lines.append("Chiffre d'affaires : %s / cycle" % Economy.format_exact(float(commercial_result["revenue"])))
 		lines.append("Coût des marchandises : %s / cycle" % Economy.format_exact(float(commercial_result["goods_cost"])))
@@ -9263,7 +9308,7 @@ func _mairie_commerces_content(content: VBoxContainer) -> void:
 		var def: Dictionary = DEFS[kind]
 		if not Commercial.is_commercial(def) or not Construction.is_operational(b, _current_game_minute()):
 			continue
-		var result := Commercial.evaluate_building(kind, def, b, cell, buildings, DEFS, population, bonheur, level, utility_services)
+		var result := Commercial.evaluate_building(kind, def, b, cell, buildings, DEFS, population, bonheur, level, utility_services, false, _current_game_minute())
 		var private_commercial: bool = str(b.get("revenue_owner", "private")) != "municipal"
 		var cycle_minutes := maxf(1.0, float(result["cycle_minutes"]))
 		var day_factor := 1440.0 / cycle_minutes

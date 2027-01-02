@@ -20,7 +20,7 @@ static func text_for_building(cell: Vector2i, b: Dictionary, buildings: Dictiona
 		residents = Utilities.housing_residents_for_cell(buildings, defs, cell, population)
 	var commercial_result := {}
 	if Commercial.is_commercial(def):
-		commercial_result = Commercial.evaluate_building(kind, def, b, cell, buildings, defs, population, happiness, player_level, utilities)
+		commercial_result = Commercial.evaluate_building(kind, def, b, cell, buildings, defs, population, happiness, player_level, utilities, false, current_minute)
 	var current_income := _current_income(def, b, population, residents, fiscal_system)
 	if not commercial_result.is_empty():
 		current_income = int(commercial_result["revenue"])

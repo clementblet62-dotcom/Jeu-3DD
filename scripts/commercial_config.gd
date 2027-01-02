@@ -158,15 +158,19 @@ static func evaluate(kind: String, def: Dictionary, building_level: int, populat
 	}
 
 
-static func nearby_population(buildings: Dictionary, defs: Dictionary, target_cell: Vector2i, population: int, radius: float) -> float:
+static func nearby_population(buildings: Dictionary, defs: Dictionary, target_cell: Vector2i, population: int, radius: float, current_minute: float = 0.0) -> float:
 	if target_cell.x < 0 or target_cell.y < 0:
 		return maxf(0.0, float(population)) * 0.20
 	var entries: Array = []
 	var total_capacity := 0
+	var has_residential := false
 	for cell in buildings:
 		var b: Dictionary = buildings[cell]
 		var kind := str(b.get("type", ""))
 		if not defs.has(kind) or str(defs[kind].get("cat", "")) != "habitation":
+			continue
+		has_residential = true
+		if not Construction.is_operational(b, current_minute):
 			continue
 		var def: Dictionary = defs[kind]
 		var level := clampi(int(b.get("level", 1)), 1, 10)
@@ -174,6 +178,8 @@ static func nearby_population(buildings: Dictionary, defs: Dictionary, target_ce
 		total_capacity += capacity
 		entries.append({"cell": cell, "capacity": capacity})
 	if total_capacity <= 0:
+		if has_residential:
+			return 0.0
 		return maxf(0.0, float(population)) * 0.20
 	var nearby := 0.0
 	for entry in entries:
@@ -186,20 +192,23 @@ static func nearby_population(buildings: Dictionary, defs: Dictionary, target_ce
 	return nearby
 
 
-static func competition_count(buildings: Dictionary, defs: Dictionary, target_cell: Vector2i, radius: float) -> int:
+static func competition_count(buildings: Dictionary, defs: Dictionary, target_cell: Vector2i, radius: float, current_minute: float = 0.0) -> int:
 	var count := 0
 	for cell in buildings:
 		if cell == target_cell:
 			continue
-		var kind := str(buildings[cell].get("type", ""))
+		var b: Dictionary = buildings[cell]
+		var kind := str(b.get("type", ""))
 		if not defs.has(kind) or not is_commercial(defs[kind]):
+			continue
+		if not Construction.is_operational(b, current_minute):
 			continue
 		if Vector2(cell - target_cell).length() <= radius:
 			count += 1
 	return count
 
 
-static func accessibility(buildings: Dictionary, defs: Dictionary, target_cell: Vector2i) -> float:
+static func accessibility(buildings: Dictionary, defs: Dictionary, target_cell: Vector2i, current_minute: float = 0.0) -> float:
 	if target_cell.x < 0 or target_cell.y < 0:
 		return 0.75
 	for dz in range(-2, 3):
@@ -207,10 +216,13 @@ static func accessibility(buildings: Dictionary, defs: Dictionary, target_cell: 
 			var candidate := target_cell + Vector2i(dx, dz)
 			if not buildings.has(candidate):
 				continue
-			var kind := str(buildings[candidate].get("type", ""))
+			var b: Dictionary = buildings[candidate]
+			var kind := str(b.get("type", ""))
 			if not defs.has(kind):
 				continue
 			var def: Dictionary = defs[kind]
+			if not Construction.is_operational(b, current_minute):
+				continue
 			if str(def.get("cat", "")) == "voirie" and not bool(def.get("river_tool", false)):
 				return 1.0
 	return 0.35
@@ -225,14 +237,14 @@ static func imported_shares(utilities) -> Dictionary:
 	return result
 
 
-static func evaluate_building(kind: String, def: Dictionary, b: Dictionary, cell: Vector2i, buildings: Dictionary, defs: Dictionary, population: int, happiness: int, player_level: int, utilities, recorded_supply: bool = false) -> Dictionary:
+static func evaluate_building(kind: String, def: Dictionary, b: Dictionary, cell: Vector2i, buildings: Dictionary, defs: Dictionary, population: int, happiness: int, player_level: int, utilities, recorded_supply: bool = false, current_minute: float = 0.0) -> Dictionary:
 	var level := clampi(int(b.get("level", 1)), 1, 10)
 	var use := Utilities.building_consumption(kind, def, level, 0.0, player_level >= Utilities.GAS_LEVEL)
 	var profile := profile_for(kind, def)
 	var radius := float(profile["radius"])
-	var nearby := nearby_population(buildings, defs, cell, population, radius)
-	var competition := competition_count(buildings, defs, cell, radius)
-	var access := accessibility(buildings, defs, cell)
+	var nearby := nearby_population(buildings, defs, cell, population, radius, current_minute)
+	var competition := competition_count(buildings, defs, cell, radius, current_minute)
+	var access := accessibility(buildings, defs, cell, current_minute)
 	var has_supply_ledger := bool(b.get("resource_supply_recorded", false))
 	if not has_supply_ledger:
 		for resource in Utilities.RESOURCE_KEYS:
