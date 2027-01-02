@@ -185,6 +185,8 @@ var notification_shown_total := -1
 var notification_hide_timer := 0.0
 var building_grid: GridContainer
 var menu_panel: PanelContainer
+var category_band: PanelContainer
+var category_buttons: Dictionary = {}
 var book_button: Button
 var rotation_button: Button
 var cancel_road_button: Button
@@ -878,6 +880,15 @@ func _setup_ui() -> void:
 	menu_panel.anchor_right = 0.95
 	menu_panel.anchor_bottom = 0.95
 	menu_panel.visible = false
+	var frame_style := StyleBoxFlat.new()
+	frame_style.bg_color = Color(0.07, 0.07, 0.07)
+	frame_style.border_color = Color.BLACK
+	frame_style.set_border_width_all(3)
+	frame_style.content_margin_left = 10.0
+	frame_style.content_margin_right = 10.0
+	frame_style.content_margin_top = 10.0
+	frame_style.content_margin_bottom = 10.0
+	menu_panel.add_theme_stylebox_override("panel", frame_style)
 	layer.add_child(menu_panel)
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 8)
@@ -887,31 +898,44 @@ func _setup_ui() -> void:
 	var title := _make_label(26)
 	title.text = "Menu de construction"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_color_override("font_color", Color.WHITE)
 	title_row.add_child(title)
 	var close_button := _make_tool_button("Fermer", 18)
+	_style_menu_button(close_button)
+	close_button.icon = _make_menu_symbol_icon("back")
 	close_button.pressed.connect(_toggle_menu.bind(false))
 	title_row.add_child(close_button)
+	category_band = PanelContainer.new()
+	var band_style := StyleBoxFlat.new()
+	band_style.bg_color = Color.WHITE
+	band_style.border_color = Color(0.82, 0.84, 0.86)
+	band_style.set_border_width_all(1)
+	band_style.set_corner_radius_all(5)
+	band_style.content_margin_left = 6.0
+	band_style.content_margin_right = 6.0
+	band_style.content_margin_top = 6.0
+	band_style.content_margin_bottom = 6.0
+	category_band.add_theme_stylebox_override("panel", band_style)
+	vbox.add_child(category_band)
 	var cat_grid := GridContainer.new()
 	cat_grid.columns = 4
 	cat_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cat_grid.add_theme_constant_override("h_separation", 6)
 	cat_grid.add_theme_constant_override("v_separation", 6)
-	vbox.add_child(cat_grid)
-	var explorer_button := _make_menu_tab("Explorer")
-	explorer_button.icon = _icon_for("explorer")
-	explorer_button.pressed.connect(_select_category.bind("explorer"))
-	cat_grid.add_child(explorer_button)
+	category_band.add_child(cat_grid)
+	category_buttons.clear()
 	var sell_button := _make_menu_tab("Vendre")
+	sell_button.icon = _make_menu_symbol_icon("sell")
 	sell_button.pressed.connect(_select_tool.bind("demolish"))
 	cat_grid.add_child(sell_button)
 	for cat in CATEGORIES.keys():
 		if cat == "utilities":
 			continue
 		var button := _make_menu_tab(CAT_NAMES[cat])
-		if cat == "services_publics" or cat == "commodites":
-			button.icon = _icon_for(cat)
+		button.icon = _icon_for(_category_icon_kind(cat))
 		button.pressed.connect(_select_category.bind(cat))
 		cat_grid.add_child(button)
+		category_buttons[cat] = button
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vbox.add_child(scroll)
@@ -922,6 +946,8 @@ func _setup_ui() -> void:
 	building_grid.add_theme_constant_override("v_separation", 8)
 	scroll.add_child(building_grid)
 	var settings_button := _make_tool_button("Paramètres", 18)
+	_style_menu_button(settings_button)
+	settings_button.icon = _make_menu_symbol_icon("settings")
 	settings_button.pressed.connect(_show_settings)
 	vbox.add_child(settings_button)
 	book_button = Button.new()
@@ -2102,7 +2128,80 @@ func _make_menu_tab(text: String) -> Button:
 		button.add_theme_font_override("font", rubik_semibold)
 	button.custom_minimum_size = Vector2(180, 88)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_menu_button(button)
 	return button
+
+
+func _style_menu_button(button: Button, selected: bool = false) -> void:
+	button.expand_icon = true
+	button.add_theme_constant_override("icon_max_width", 28)
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	for color_name in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		button.add_theme_color_override(color_name, Color.BLACK)
+	button.add_theme_color_override("font_disabled_color", Color(0.45, 0.45, 0.45))
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.90, 0.95, 1.0) if selected else Color.WHITE
+	normal.border_color = Color(0.25, 0.45, 0.75) if selected else Color(0.82, 0.84, 0.86)
+	normal.set_border_width_all(1)
+	normal.border_width_left = 4 if selected else 1
+	normal.set_corner_radius_all(5)
+	normal.content_margin_left = 8.0
+	normal.content_margin_right = 8.0
+	normal.content_margin_top = 5.0
+	normal.content_margin_bottom = 5.0
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(0.84, 0.91, 1.0) if selected else Color(0.94, 0.96, 0.98)
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = Color(0.78, 0.87, 1.0) if selected else Color(0.88, 0.92, 0.96)
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", pressed)
+	button.add_theme_stylebox_override("focus", pressed)
+
+
+func _refresh_category_buttons() -> void:
+	for key in category_buttons:
+		_style_menu_button(category_buttons[key], str(key) == current_category)
+
+
+func _category_icon_kind(category: String) -> String:
+	match category:
+		"voirie":
+			return "route"
+		"service":
+			return "parc"
+		"services_publics":
+			return "services_publics"
+		"habitation":
+			return "petite_maison_classique"
+		"commodites":
+			return "commodites"
+		"proximite":
+			return "epicerie"
+		"commercial":
+			return "centre_commercial"
+		"entreprise":
+			return "bureau"
+		"usine":
+			return "usine"
+		"gouvernement":
+			return "mairie"
+		"residences":
+			return "residence_traditionnelle"
+		"amenagement":
+			return "urban_000"
+		"cote":
+			return "peche_petit"
+	return "commodites"
+
+
+func _urban_group_icon_kind(group: String) -> String:
+	if group == "transport":
+		return "bus_stop_shelter"
+	for row in UrbanContent.def_urban():
+		if str(row["group"]) == group:
+			return str(row["key"])
+	return "urban_000"
 
 
 func _make_label(font_size: int) -> Label:
@@ -2765,6 +2864,7 @@ func _select_category(cat: String) -> void:
 	if cat != "explorer" and not CATEGORIES.has(cat):
 		return
 	current_category = cat
+	_refresh_category_buttons()
 	if cat != "services_publics":
 		current_public_subcategory = ""
 	if cat != "utilities":
@@ -2814,6 +2914,8 @@ func _show_residence_groups() -> void:
 		return
 	for group in [["small", "Petites résidences"], ["intermediate", "Résidences intermédiaires"], ["large", "Grandes résidences"]]:
 		var button := _make_tool_button(str(group[1]), 18)
+		_style_menu_button(button)
+		button.icon = _icon_for("residence_traditionnelle" if str(group[0]) == "small" else "residence_urbaine" if str(group[0]) == "intermediate" else "grand_ensemble_residentiel")
 		button.custom_minimum_size = Vector2(144, 96)
 		button.pressed.connect(_select_residence_group.bind(str(group[0])))
 		building_grid.add_child(button)
@@ -2825,6 +2927,8 @@ func _select_residence_group(group: String) -> void:
 	if building_grid == null:
 		return
 	var back_button := _make_tool_button("RETOUR", 16)
+	_style_menu_button(back_button)
+	back_button.icon = _make_menu_symbol_icon("back")
 	back_button.pressed.connect(_show_residence_groups)
 	building_grid.add_child(back_button)
 	for kind in CATEGORIES["residences"]:
@@ -2841,6 +2945,8 @@ func _show_urban_groups() -> void:
 		return
 	for group in UrbanContent.URBAN_GROUPS + TransportContent.URBAN_GROUPS:
 		var button := _make_tool_button(str(group[1]), 17)
+		_style_menu_button(button)
+		button.icon = _icon_for(_urban_group_icon_kind(str(group[0])))
 		button.custom_minimum_size = Vector2(144, 80)
 		button.pressed.connect(_select_urban_group.bind(str(group[0])))
 		building_grid.add_child(button)
@@ -2852,6 +2958,8 @@ func _select_urban_group(group: String) -> void:
 	if building_grid == null:
 		return
 	var back_button := _make_tool_button("RETOUR", 16)
+	_style_menu_button(back_button)
+	back_button.icon = _make_menu_symbol_icon("back")
 	back_button.pressed.connect(_show_urban_groups)
 	building_grid.add_child(back_button)
 	for kind in CATEGORIES["amenagement"]:
@@ -2866,6 +2974,8 @@ func _show_coastal_groups() -> void:
 		return
 	for group in [["maison", "Maisons de plage"], ["commerce", "Commerces de plage"], ["loisir", "Loisirs et équipements"]]:
 		var button := _make_tool_button(str(group[1]), 18)
+		_style_menu_button(button)
+		button.icon = _icon_for("peche_petit" if str(group[0]) == "maison" else "bar_plage" if str(group[0]) == "commerce" else "club_surf_sauvetage")
 		button.custom_minimum_size = Vector2(144, 96)
 		button.pressed.connect(_select_coastal_group.bind(str(group[0])))
 		building_grid.add_child(button)
@@ -2877,6 +2987,8 @@ func _select_coastal_group(group: String) -> void:
 	if building_grid == null:
 		return
 	var back_button := _make_tool_button("RETOUR", 16)
+	_style_menu_button(back_button)
+	back_button.icon = _make_menu_symbol_icon("back")
 	back_button.pressed.connect(_show_coastal_groups)
 	building_grid.add_child(back_button)
 	for kind in CATEGORIES["cote"][group]:
@@ -2890,10 +3002,13 @@ func _show_public_service_groups() -> void:
 		return
 	for group in PUBLIC_SERVICE_GROUPS:
 		var button := _make_tool_button(PUBLIC_SERVICE_GROUPS[group], 18)
+		_style_menu_button(button)
 		button.custom_minimum_size = Vector2(144, 144)
 		var group_keys: Array = CATEGORIES["services_publics"][group]
 		if not group_keys.is_empty():
 			button.icon = _icon_for(group_keys[0])
+		else:
+			button.icon = _icon_for("services_publics")
 		button.pressed.connect(_select_public_service_group.bind(group))
 		building_grid.add_child(button)
 
@@ -2906,6 +3021,8 @@ func _select_public_service_group(group: String) -> void:
 	if building_grid == null:
 		return
 	var back_button := _make_tool_button("RETOUR", 16)
+	_style_menu_button(back_button)
+	back_button.icon = _make_menu_symbol_icon("back")
 	back_button.custom_minimum_size = Vector2(144, 72)
 	back_button.pressed.connect(_show_public_service_groups)
 	building_grid.add_child(back_button)
@@ -2913,6 +3030,10 @@ func _select_public_service_group(group: String) -> void:
 	var bucket: Dictionary = report["costs"][group]
 	var coverage: Dictionary = report["coverage"][group]
 	var summary := _make_tool_button("", 15)
+	_style_menu_button(summary)
+	var summary_keys: Array = CATEGORIES["services_publics"][group]
+	if not summary_keys.is_empty():
+		summary.icon = _icon_for(summary_keys[0])
 	summary.custom_minimum_size = Vector2(160, 72)
 	summary.text = "%d bât. - %s/jour\nEntretien %s - Couverture %.0f %%" % [int(bucket["count"]), Economy.format_exact(float(bucket["total"])), Economy.format_exact(float(bucket["maintenance"])), float(coverage["ratio"]) * 100.0]
 	summary.tooltip_text = "Fonctionnement : %s - Personnel : %s - Équipements : %s" % [Economy.format_exact(float(bucket["operating"])), Economy.format_exact(float(bucket["personnel"])), Economy.format_exact(float(bucket["equipment"]))]
@@ -2930,10 +3051,13 @@ func _show_utility_groups() -> void:
 		return
 	for group in Utilities.UTILITY_GROUPS:
 		var button := _make_tool_button(Utilities.UTILITY_GROUPS[group], 18)
+		_style_menu_button(button)
 		button.custom_minimum_size = Vector2(144, 144)
 		var group_keys: Array = CATEGORIES["utilities"][group]
 		if not group_keys.is_empty():
 			button.icon = _icon_for(group_keys[0])
+		else:
+			button.icon = _icon_for("utilities")
 		button.pressed.connect(_select_utility_group.bind(group))
 		building_grid.add_child(button)
 
@@ -2946,6 +3070,8 @@ func _select_utility_group(group: String) -> void:
 	if building_grid == null:
 		return
 	var back_button := _make_tool_button("RETOUR", 16)
+	_style_menu_button(back_button)
+	back_button.icon = _make_menu_symbol_icon("back")
 	back_button.custom_minimum_size = Vector2(144, 72)
 	back_button.pressed.connect(_show_utility_groups)
 	building_grid.add_child(back_button)
@@ -2959,8 +3085,7 @@ func _add_building_menu_button(kind: String) -> void:
 	var button := _make_tool_button("", 16)
 	var is_public_service: bool = def.get("public_service", false) or def.get("utility", false) or def.get("content_model", false)
 	button.custom_minimum_size = Vector2(160, 160) if is_public_service else Vector2(144, 144)
-	button.expand_icon = true
-	button.add_theme_constant_override("icon_max_width", 72)
+	_style_menu_button(button)
 	button.icon = _icon_for(kind)
 	var unlocked: bool = level >= def["unlock"]
 	button.disabled = not unlocked
@@ -6936,6 +7061,26 @@ func _indicator_icon(kind: String) -> Texture2D:
 	return texture
 
 
+func _make_menu_symbol_icon(symbol: String) -> ImageTexture:
+	var img := Image.create(48, 48, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	match symbol:
+		"sell":
+			for index in range(10, 38):
+				_icon_rect(img, index, index, 4, 4, Color(0.85, 0.20, 0.20))
+				_icon_rect(img, 47 - index, index, 4, 4, Color(0.85, 0.20, 0.20))
+		"settings":
+			_icon_circle(img, 24, 24, 17, Color(0.35, 0.40, 0.45))
+			_icon_circle(img, 24, 24, 7, Color.WHITE)
+			for offset in [Vector2i(-3, -22), Vector2i(-3, 18), Vector2i(-22, -3), Vector2i(18, -3)]:
+				_icon_rect(img, 24 + offset.x, 24 + offset.y, 6, 6, Color(0.35, 0.40, 0.45))
+		_:
+			_icon_triangle(img, 18, 24, 12, 14, Color(0.30, 0.40, 0.55))
+			_icon_rect(img, 18, 21, 22, 6, Color(0.30, 0.40, 0.55))
+	img.resize(24, 24, Image.INTERPOLATE_NEAREST)
+	return ImageTexture.create_from_image(img)
+
+
 func _make_book_icon() -> ImageTexture:
 	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
@@ -7018,6 +7163,23 @@ func _icon_for(kind: String) -> ImageTexture:
 		_icon_circle(img, 20, 20, 11, Color(0.3, 0.3, 0.35))
 		_icon_circle(img, 20, 20, 6, Color(0, 0, 0, 0))
 		_icon_rect(img, 28, 28, 14, 5, Color(0.3, 0.3, 0.35))
+	elif kind in ["bus_stop_pole", "bus_stop_shelter", "bus_depot"]:
+		if kind == "bus_stop_pole":
+			_icon_rect(img, 22, 20, 4, 24, Color(0.25, 0.30, 0.34))
+			_icon_rect(img, 10, 6, 28, 18, Color(0.08, 0.32, 0.68))
+			_icon_rect(img, 15, 11, 18, 7, Color.WHITE)
+		elif kind == "bus_stop_shelter":
+			_icon_rect(img, 5, 8, 38, 5, Color(0.16, 0.40, 0.48))
+			_icon_rect(img, 8, 13, 4, 27, Color(0.25, 0.31, 0.35))
+			_icon_rect(img, 36, 13, 4, 27, Color(0.25, 0.31, 0.35))
+			_icon_rect(img, 12, 18, 24, 12, Color(0.48, 0.72, 0.82))
+			_icon_rect(img, 12, 34, 24, 4, Color(0.48, 0.30, 0.16))
+		else:
+			_icon_rect(img, 5, 12, 38, 28, Color(0.72, 0.75, 0.72))
+			_icon_rect(img, 3, 8, 42, 5, Color(0.26, 0.34, 0.40))
+			for x in [10, 21, 32]:
+				_icon_rect(img, x, 22, 7, 18, Color(0.20, 0.27, 0.31))
+			_icon_rect(img, 8, 14, 32, 4, Color(0.08, 0.30, 0.62))
 	elif DEFS.has(kind) and DEFS[kind].get("content_model", false):
 		var content_def: Dictionary = DEFS[kind]
 		if content_def.get("collective_residence", false):
@@ -7029,12 +7191,47 @@ func _icon_for(kind: String) -> ImageTexture:
 				_icon_rect(img, 27, 38 - floor * 2, 5, 2, Color(0.25, 0.48, 0.65))
 		else:
 			var group := str(content_def.get("urban_group", ""))
-			var color := Color(0.25, 0.55, 0.25)
-			if group in ["fleurs", "haies"]: color = Color(0.85, 0.35, 0.55)
-			elif group in ["fontaines", "places"]: color = Color(0.25, 0.55, 0.75)
-			elif group == "mobilier": color = Color(0.55, 0.35, 0.20)
-			_icon_circle(img, 24, 20, 13, color)
-			_icon_rect(img, 22, 28, 4, 14, Color(0.35, 0.22, 0.12))
+			var variant := int(content_def.get("urban_variant", 0))
+			var item_name := str(content_def.get("name", "")).to_lower()
+			match group:
+				"arbres":
+					var colors := [Color(0.25, 0.55, 0.25), Color(0.65, 0.25, 0.20), Color(0.35, 0.62, 0.28)]
+					_icon_circle(img, 24, 19, 13, colors[variant % colors.size()])
+					_icon_rect(img, 22, 28, 4, 14, Color(0.35, 0.22, 0.12))
+				"fleurs", "haies":
+					_icon_rect(img, 22, 25, 4, 17, Color(0.25, 0.50, 0.22))
+					for offset in [Vector2i(-9, -5), Vector2i(7, -8), Vector2i(0, 3)]:
+						_icon_circle(img, 24 + offset.x, 18 + offset.y, 6, Color(0.90, 0.35 + float(variant % 3) * 0.15, 0.55))
+				"petits_espaces", "parcs_quartier", "grands_parcs":
+					_icon_rect(img, 5, 30, 38, 10, Color(0.30, 0.58, 0.28))
+					_icon_circle(img, 17, 19, 10, Color(0.25, 0.55, 0.25))
+					_icon_rect(img, 15, 27, 4, 12, Color(0.35, 0.22, 0.12))
+					_icon_rect(img, 27, 25, 13, 4, Color(0.48, 0.30, 0.16))
+				"places":
+					_icon_rect(img, 5, 32, 38, 8, Color(0.72, 0.70, 0.64))
+					_icon_rect(img, 20, 14, 8, 20, Color(0.55, 0.55, 0.52))
+					_icon_circle(img, 24, 11, 6, Color(0.65, 0.62, 0.55))
+				"mobilier":
+					if item_name.contains("lampadaire") or item_name.contains("horloge"):
+						_icon_rect(img, 22, 12, 4, 30, Color(0.25, 0.30, 0.34))
+						_icon_circle(img, 24, 10, 7, Color(1.0, 0.85, 0.35))
+					elif item_name.contains("velo") or item_name.contains("vélo"):
+						_icon_circle(img, 14, 30, 7, Color(0.25, 0.30, 0.34))
+						_icon_circle(img, 34, 30, 7, Color(0.25, 0.30, 0.34))
+						_icon_rect(img, 14, 20, 20, 4, Color(0.25, 0.45, 0.65))
+					else:
+						_icon_rect(img, 7, 22, 34, 6, Color(0.48, 0.30, 0.16))
+						_icon_rect(img, 7, 12, 34, 5, Color(0.48, 0.30, 0.16))
+						_icon_rect(img, 11, 28, 4, 12, Color(0.25, 0.27, 0.28))
+						_icon_rect(img, 33, 28, 4, 12, Color(0.25, 0.27, 0.28))
+				"fontaines":
+					_icon_rect(img, 5, 28, 38, 12, Color(0.62, 0.62, 0.58))
+					_icon_rect(img, 9, 25, 30, 5, Color(0.20, 0.55, 0.78))
+					_icon_rect(img, 22, 10, 4, 17, Color(0.35, 0.65, 0.85))
+					_icon_circle(img, 24, 8, 5, Color(0.35, 0.65, 0.85))
+				_:
+					_icon_circle(img, 24, 20, 13, Color(0.25, 0.55, 0.25))
+					_icon_rect(img, 22, 28, 4, 14, Color(0.35, 0.22, 0.12))
 	elif ARCHITECTURE_HOUSES.has(kind):
 		match kind:
 			"maison_familiale":
