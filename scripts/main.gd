@@ -531,9 +531,7 @@ func _tutorial_previous() -> void:
 func _tutorial_skip() -> void:
 	if not tutorial_active:
 		return
-	tutorial_step += 1
-	if tutorial_step >= TUTORIAL_STEPS.size():
-		tutorial_active = false
+	tutorial_active = false
 	_refresh_tutorial()
 
 
