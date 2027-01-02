@@ -41,6 +41,7 @@ const ROAD_STROKE_MAX_ZOOM_SCALE := 4.0
 const BUILD_CELL := 2.0
 const MAP_CELLS := 500
 const MAP_SAVE_VERSION := 2
+const COMMERCIAL_ACCOUNTS_VERSION := 2
 const MAX_LEVEL := 100
 const SAVE_PATH := "user://sauvegarde.json"
 const POP_TAX_PER_HABITANT := Economy.POP_TAX_PER_HABITANT
@@ -199,6 +200,7 @@ var visibility_timer := 0.0
 var selected_timer := 0.0
 var notification_shown_count := -1
 var notification_shown_total := -1
+var notification_shown_private_total := 0.0
 var notification_hide_timer := 0.0
 var building_grid: GridContainer
 var menu_panel: PanelContainer
@@ -264,6 +266,7 @@ var current_residence_subcategory := ""
 var current_urban_subcategory := ""
 var current_coastal_subcategory := ""
 var argent: int = Economy.STARTING_BALANCE
+var private_argent: float = 0.0
 var population := 0
 var bonheur := 100
 var last_population_game_minute := -1.0
@@ -2910,6 +2913,9 @@ func _commercial_profitability_lines(kind: String, def: Dictionary) -> Array[Str
 	lines.append("Panier moyen : %s" % Economy.format_exact(float(values["profile"]["basket"])))
 	lines.append("Chiffre d'affaires : %s / cycle" % Economy.format_exact(float(values["revenue"])))
 	lines.append("Coût des marchandises : %s / cycle" % Economy.format_exact(float(values["goods_cost"])))
+	lines.append("Marge brute : %s / cycle" % Economy.format_exact(float(values["gross_margin_cycle"])))
+	lines.append("Marge d'exploitation : %s / cycle" % Economy.format_exact(float(values["operating_margin_cycle"])))
+	lines.append("Compte : PRIVÉ - hors trésorerie municipale")
 	lines.append("Salaires : %s/jour - Fonctionnement : %s/jour" % [Economy.format_exact(float(fixed.get("personnel", 0.0))), Economy.format_exact(float(fixed.get("operating", 0.0)))])
 	lines.append("Entretien : %s/jour - Équipements : %s/jour" % [Economy.format_exact(float(fixed.get("maintenance", 0.0))), Economy.format_exact(float(fixed.get("equipment", 0.0)))])
 	lines.append("Charges de ressources : %s/jour" % Economy.format_exact(float(values["resource_daily"])))
@@ -4830,6 +4836,10 @@ func _update_progress(delta: float) -> void:
 		b["progress"] += delta
 
 
+func _is_private_commercial(b: Dictionary, def: Dictionary) -> bool:
+	return Commercial.is_commercial(def) and str(b.get("revenue_owner", "private")) != "municipal"
+
+
 func _produce(delta: float) -> void:
 	var produced := false
 	var current := _current_game_minute()
@@ -4838,6 +4848,8 @@ func _produce(delta: float) -> void:
 		if not Construction.is_operational(b, current):
 			continue
 		var def: Dictionary = DEFS[b["type"]]
+		if not b.has("revenue_owner"):
+			b["revenue_owner"] = "private" if Commercial.is_commercial(def) else "municipal"
 		var time: float = def["time"]
 		if time <= 0.0:
 			continue
@@ -4845,6 +4857,7 @@ func _produce(delta: float) -> void:
 			b["progress"] -= time
 			var gain: int = int(def["income"]) * b["level"]
 			var goods_cost := 0.0
+			var private_expenses := 0.0
 			if Commercial.is_commercial(def):
 				var commercial_result := Commercial.evaluate_building(str(b["type"]), def, b, cell, buildings, DEFS, population, bonheur, level, utility_services)
 				gain = int(commercial_result["revenue"])
@@ -4853,7 +4866,11 @@ func _produce(delta: float) -> void:
 					gain = int(gain * rng.randf_range(0.5, 1.5))
 					goods_cost = float(gain) * float(commercial_result["goods_ratio"])
 				b["pending_goods_cost"] = float(b.get("pending_goods_cost", 0.0)) + goods_cost
-				utility_services.record_commercial_goods_cost(goods_cost)
+				if _is_private_commercial(b, def):
+					private_expenses = goods_cost + float(commercial_result["fixed_cycle"]) + float(commercial_result["resource_cycle"])
+					b["pending_private_expenses"] = float(b.get("pending_private_expenses", 0.0)) + private_expenses
+				else:
+					utility_services.record_commercial_goods_cost(goods_cost)
 			else:
 				if def.get("collective_residence", false):
 					gain = int(Utilities.housing_residents_for_cell(buildings, DEFS, cell, population) * POP_TAX_PER_HABITANT)
@@ -4863,9 +4880,9 @@ func _produce(delta: float) -> void:
 					gain = int(gain * rng.randf_range(0.5, 1.5))
 			if gain > 0:
 				b["pending"] += gain
-				if def["cat"] != "habitation":
-					_ensure_coin(b)
-					b["coin"].visible = true
+			if def["cat"] != "habitation" and (gain > 0 or private_expenses > 0.0):
+				_ensure_coin(b)
+				b["coin"].visible = true
 				produced = true
 	if produced:
 		_update_stats()
@@ -4912,9 +4929,11 @@ func _coin_at_screen(screen_pos: Vector2) -> Variant:
 	var result = null
 	for cell in buildings:
 		var b: Dictionary = buildings[cell]
-		if DEFS[b["type"]]["cat"] == "habitation":
+		var def: Dictionary = DEFS[b["type"]]
+		if def["cat"] == "habitation":
 			continue
-		if b["pending"] <= 0 or b["coin"] == null or not b["coin"].visible:
+		var private_due := _is_private_commercial(b, def) and float(b.get("pending_private_expenses", 0.0)) > 0.0
+		if (b["pending"] <= 0 and not private_due) or b["coin"] == null or not b["coin"].visible:
 			continue
 		if camera.is_position_behind(b["coin"].global_position):
 			continue
@@ -4926,24 +4945,31 @@ func _coin_at_screen(screen_pos: Vector2) -> Variant:
 
 
 func _collect_building(cell: Vector2i) -> void:
+	if not buildings.has(cell):
+		return
 	var b: Dictionary = buildings[cell]
-	if DEFS[b["type"]]["cat"] == "habitation":
+	var def: Dictionary = DEFS[b["type"]]
+	if def["cat"] == "habitation":
 		_message("Les revenus des habitations se recuperent a la mairie.")
 		return
+	var private_commercial := _is_private_commercial(b, def)
 	var gain: int = b["pending"]
-	if gain <= 0:
+	var private_expenses := float(b.get("pending_private_expenses", b.get("pending_goods_cost", 0.0)))
+	if gain <= 0 and not (private_commercial and private_expenses > 0.0):
 		return
-	argent += gain
-	total_collected += gain
-	var xp_gain := 0 if _is_voirie_type(str(b["type"])) else 2 + int(gain / 25)
+	if private_commercial:
+		var net_private := snappedf(float(gain) - private_expenses, 0.01)
+		private_argent = snappedf(private_argent + net_private, 0.01)
+		_message("Benefice prive net : %s (hors tresorerie municipale)" % Economy.format_exact(net_private))
+	else:
+		argent += gain
+		total_collected += gain
+		_message("Revenus municipaux collectes : +%s" % Economy.format_money(gain))
 	b["pending"] = 0
 	b["pending_goods_cost"] = 0.0
-	b["coin"].visible = false
-	if xp_gain > 0:
-		_message("Revenus collectes : +%s  (+%d XP)" % [Economy.format_money(gain), xp_gain])
-		add_xp(xp_gain)
-	else:
-		_message("Revenus collectes : +%s" % Economy.format_money(gain))
+	b["pending_private_expenses"] = 0.0
+	if b["coin"] != null:
+		b["coin"].visible = false
 	_update_notification()
 
 
@@ -4958,7 +4984,6 @@ func _housing_pending_total() -> int:
 
 func _collect_all_housing_income() -> void:
 	var total := 0
-	var xp_gain := 0
 	var count := 0
 	for cell in buildings:
 		var b: Dictionary = buildings[cell]
@@ -4968,7 +4993,6 @@ func _collect_all_housing_income() -> void:
 		if gain <= 0:
 			continue
 		total += gain
-		xp_gain += 2 + int(gain / 25)
 		count += 1
 		b["pending"] = 0
 		if b["coin"] != null:
@@ -4978,8 +5002,7 @@ func _collect_all_housing_income() -> void:
 		return
 	argent += total
 	total_collected += total
-	add_xp(xp_gain)
-	_message("Revenus des habitations collectes : +%s (%d logement(s), +%d XP)" % [Economy.format_money(total), count, xp_gain])
+	_message("Revenus municipaux des habitations collectes : +%s (%d logement(s))" % [Economy.format_money(total), count])
 	_update_stats()
 	_update_notification()
 	if info_panel != null and info_panel.visible and info_cell.x >= 0 and buildings.has(info_cell):
@@ -7048,7 +7071,9 @@ func _place_building_at_cell(cell: Vector2i, defer_finish: bool = false, announc
 		cell_to_primary[c] = cell
 	var construction_duration := float(def.get("construction_minutes", Construction.duration_for_def(mode, def)))
 	buildings[cell] = {
-		"type": mode, "node": node, "progress": 0.0, "pending": 0, "coin": null, "level": 1, "rotation": build_rotation, "bridge": crosses_river,
+		"type": mode, "node": node, "progress": 0.0, "pending": 0, "pending_goods_cost": 0.0, "pending_private_expenses": 0.0,
+		"revenue_owner": "private" if Commercial.is_commercial(def) else "municipal",
+		"coin": null, "level": 1, "rotation": build_rotation, "bridge": crosses_river,
 		"construction_start": _current_game_minute(), "construction_duration": construction_duration,
 		"construction_complete": construction_duration <= 0.0, "construction_notified": construction_duration <= 0.0
 	}
@@ -7227,22 +7252,40 @@ func _update_notification() -> void:
 	if notification_label != null:
 		notification_label.visible = false
 	var pending_count := 0
-	var pending_total := 0
+	var municipal_total := 0
+	var private_total := 0.0
 	for cell in buildings:
 		var b: Dictionary = buildings[cell]
-		if DEFS[b["type"]]["cat"] == "habitation":
+		var def: Dictionary = DEFS[b["type"]]
+		if def["cat"] == "habitation":
 			continue
-		if b["pending"] > 0 and b["coin"] != null and b["coin"].visible:
+		var private_commercial := _is_private_commercial(b, def)
+		var private_expenses := float(b.get("pending_private_expenses", 0.0))
+		var private_due := private_commercial and private_expenses > 0.0
+		if b["coin"] == null or not b["coin"].visible:
+			continue
+		if private_commercial and (b["pending"] > 0 or private_due):
 			pending_count += 1
-			pending_total += b["pending"]
+			private_total += float(b["pending"]) - private_expenses
+		elif not private_commercial and b["pending"] > 0:
+			pending_count += 1
+			municipal_total += int(b["pending"])
 	if pending_count > 0:
-		if pending_count != notification_shown_count or pending_total != notification_shown_total:
+		if pending_count != notification_shown_count or municipal_total != notification_shown_total or not is_equal_approx(private_total, notification_shown_private_total):
 			notification_shown_count = pending_count
-			notification_shown_total = pending_total
-			_push_notification("%d batiment(s) avec %s a recoverer ! Va leur dire bonjour !" % [pending_count, Economy.format_money(pending_total)], 5.0)
+			notification_shown_total = municipal_total
+			notification_shown_private_total = private_total
+			var details: Array[String] = []
+			if municipal_total > 0:
+				details.append("Mairie : %s" % Economy.format_money(municipal_total))
+			if not is_zero_approx(private_total):
+				details.append("Privé : %s" % Economy.format_exact(private_total))
+			var detail_text := " - ".join(details) if not details.is_empty() else "comptes à régulariser"
+			_push_notification("%d batiment(s) à régulariser : %s" % [pending_count, detail_text], 5.0)
 	else:
 		notification_shown_count = -1
 		notification_shown_total = -1
+		notification_shown_private_total = 0.0
 
 
 func _housing_level(value: int) -> int:
@@ -8074,6 +8117,8 @@ func save_game() -> void:
 		"map_cells": MAP_CELLS,
 		"currency": Economy.CURRENCY_NAME,
 		"argent": argent,
+		"private_argent": private_argent,
+		"commercial_accounts_version": COMMERCIAL_ACCOUNTS_VERSION,
 		"population": population,
 		"population_change_progress": population_change_progress,
 		"population_arrivals_recent": population_arrivals_recent,
@@ -8116,6 +8161,8 @@ func save_game() -> void:
 			"progress": b["progress"],
 			"pending": b["pending"],
 			"pending_goods_cost": float(b.get("pending_goods_cost", 0.0)),
+			"pending_private_expenses": float(b.get("pending_private_expenses", 0.0)),
+			"revenue_owner": str(b.get("revenue_owner", "private" if Commercial.is_commercial(DEFS[b["type"]]) else "municipal")),
 			"construction_start": float(b.get("construction_start", 0.0)),
 			"construction_duration": float(b.get("construction_duration", 0.0)),
 			"construction_complete": bool(b.get("construction_complete", true)),
@@ -8188,11 +8235,13 @@ func load_game() -> void:
 	_clear_traffic_agents()
 	_transport_clear_parked_nodes()
 	var legacy_migration := int(parsed.get("save_version", 1)) < Economy.SAVE_VERSION
+	var commercial_accounts_migrated := int(parsed.get("commercial_accounts_version", 1)) >= COMMERCIAL_ACCOUNTS_VERSION
 	var saved_map_cells := int(parsed.get("map_cells", 125))
 	var map_migrated := saved_map_cells != MAP_CELLS
 	var cell_offset := int(round((MAP_CELLS - saved_map_cells) / 2.0)) if map_migrated else 0
 	var transport_cell_offset := Vector2i(cell_offset, cell_offset)
 	argent = int(parsed.get("argent", Economy.STARTING_BALANCE))
+	private_argent = float(parsed.get("private_argent", 0.0))
 	population = int(parsed.get("population", 0))
 	population_change_progress = float(parsed.get("population_change_progress", 0.0))
 	population_arrivals_recent = int(parsed.get("population_arrivals_recent", 0))
@@ -8237,6 +8286,13 @@ func load_game() -> void:
 		var transport_id := str(entry.get("transport_id", ""))
 		if transport_id.is_empty() and map_migrated and parsed.get("transport", null) is Dictionary:
 			transport_id = _saved_transport_id_for_entry(entry, def, parsed["transport"])
+		var default_owner := "private" if Commercial.is_commercial(def) and commercial_accounts_migrated else "municipal"
+		var revenue_owner := str(entry.get("revenue_owner", default_owner))
+		if not Commercial.is_commercial(def):
+			revenue_owner = "municipal"
+		var saved_private_expenses := float(entry.get("pending_private_expenses", 0.0))
+		if not entry.has("pending_private_expenses") and revenue_owner == "private":
+			saved_private_expenses = float(entry.get("pending_goods_cost", 0.0))
 		var lvl := int(entry.get("level", 1))
 		var rotation := int(entry.get("rotation", 0))
 		var cells := _building_cells(cell, def, rotation)
@@ -8294,6 +8350,8 @@ func load_game() -> void:
 			"progress": float(entry.get("progress", 0.0)),
 			"pending": int(entry.get("pending", 0)),
 			"pending_goods_cost": float(entry.get("pending_goods_cost", 0.0)),
+			"pending_private_expenses": saved_private_expenses,
+			"revenue_owner": revenue_owner,
 			"coin": null,
 			"level": lvl,
 			"rotation": rotation,
@@ -8739,6 +8797,8 @@ func _building_income(b: Dictionary, cell: Vector2i = Vector2i(-1, -1)) -> int:
 	var def: Dictionary = DEFS[b["type"]]
 	if def.get("population_tax", false):
 		return population * POP_TAX_PER_HABITANT
+	if def.get("collective_residence", false):
+		return int(Utilities.housing_residents_for_cell(buildings, DEFS, cell, population) * POP_TAX_PER_HABITANT)
 	if Commercial.is_commercial(def):
 		var result := Commercial.evaluate_building(str(b["type"]), def, b, cell, buildings, DEFS, population, bonheur, level, utility_services)
 		return int(result["revenue"])
@@ -8749,6 +8809,12 @@ func _building_income_next(b: Dictionary, cell: Vector2i = Vector2i(-1, -1)) -> 
 	var def: Dictionary = DEFS[b["type"]]
 	if def.get("population_tax", false):
 		return population * POP_TAX_PER_HABITANT
+	if def.get("collective_residence", false):
+		var next_buildings := buildings.duplicate(true)
+		var next_residence := b.duplicate(true)
+		next_residence["level"] = int(b["level"]) + 1
+		next_buildings[cell] = next_residence
+		return int(Utilities.housing_residents_for_cell(next_buildings, DEFS, cell, population) * POP_TAX_PER_HABITANT)
 	if Commercial.is_commercial(def):
 		var next_building := b.duplicate(true)
 		next_building["level"] = int(b["level"]) + 1
@@ -8809,7 +8875,7 @@ func _open_building_info(cell: Vector2i) -> void:
 			info_level.text = "Niveau %d / 10 - %s - %d habitants" % [lvl, def["name"], _housing_population(lvl)]
 		else:
 			info_level.text = "Niveau %d / 10 - %s" % [lvl, def["name"]]
-		info_income.text = "Recette actuelle : %s / cycle (%d s)" % [Economy.format_money(_building_income(b, info_cell)), int(def["time"])]
+		info_income.text = "Recette %s : %s / cycle (%d s)" % ["de référence" if bool(def.get("random", false)) else "actuelle", Economy.format_money(_building_income(b, info_cell)), int(def["time"])]
 		info_countdown.visible = true
 		_update_countdown_label(b)
 		if def["random"]:
@@ -9051,6 +9117,7 @@ func _mairie_population_content(content: VBoxContainer) -> void:
 
 func _mairie_commerces_content(content: VBoxContainer) -> void:
 	_mairie_label(content, "GESTION ÉCONOMIQUE DES COMMERCES")
+	_mairie_label(content, "Solde privé des commerces : %s - hors trésorerie municipale" % Economy.format_exact(private_argent))
 	var count := 0
 	var total_revenue := 0.0
 	var total_expenses := 0.0
@@ -9065,6 +9132,7 @@ func _mairie_commerces_content(content: VBoxContainer) -> void:
 		if not Commercial.is_commercial(def) or not Construction.is_operational(b, _current_game_minute()):
 			continue
 		var result := Commercial.evaluate_building(kind, def, b, cell, buildings, DEFS, population, bonheur, level, utility_services)
+		var private_commercial: bool = str(b.get("revenue_owner", "private")) != "municipal"
 		var cycle_minutes := maxf(1.0, float(result["cycle_minutes"]))
 		var day_factor := 1440.0 / cycle_minutes
 		var revenue_daily := float(result["daily_revenue"])
@@ -9078,10 +9146,12 @@ func _mairie_commerces_content(content: VBoxContainer) -> void:
 		total_clients += clients_daily
 		count += 1
 		_mairie_label(content, "[b]%s - niveau %d[/b]" % [building_display_name(kind, int(b.get("level", 1))), int(b.get("level", 1))])
+		_mairie_label(content, "Compte : %s" % ("PRIVÉ - hors mairie" if private_commercial else "MUNICIPAL"))
 		_mairie_label(content, "Clients : %.1f/jour (%.1f/cycle) - Chiffre d'affaires : %s/jour" % [clients_daily, float(result["customers"]), Economy.format_exact(revenue_daily)])
 		_mairie_label(content, "Marchandises : %s/jour - Salaires : %s/jour" % [Economy.format_exact(goods_daily), Economy.format_exact(float(result["fixed_costs"]["personnel"]))])
+		_mairie_label(content, "Marge brute : %s/jour - Marge d'exploitation : %s/jour" % [Economy.format_exact((float(result["revenue"]) - float(result["goods_cost"])) * day_factor), Economy.format_exact(float(result["operating_margin_cycle"]) * day_factor)])
 		_mairie_label(content, "Énergie, eau et gaz : %s/jour - Autres charges : %s/jour" % [Economy.format_exact(float(result["resource_daily"])), Economy.format_exact(float(result["fixed_costs"]["operating"]) + float(result["fixed_costs"]["maintenance"]) + float(result["fixed_costs"]["equipment"]))])
-		_mairie_label(content, "Dépenses totales : %s/jour - Bénéfice net : %s/jour" % [Economy.format_exact(expenses_daily), Economy.format_exact(net_daily)])
+		_mairie_label(content, "Dépenses totales : %s/jour - Bénéfice net %s : %s/jour" % [Economy.format_exact(expenses_daily), "privé" if private_commercial else "municipal", Economy.format_exact(net_daily)])
 		_mairie_label(content, "Rentabilité : %s - %s" % ["rentable" if net_daily >= 0.0 else "déficitaire", _format_payback_hours(float(result["payback_hours_net"]))])
 		if float(result["imported_resource_daily"]) > 0.01:
 			_mairie_label(content, "Dont ressources importées déjà payées : %s/jour" % Economy.format_exact(float(result["imported_resource_daily"])))
@@ -9094,7 +9164,8 @@ func _mairie_commerces_content(content: VBoxContainer) -> void:
 
 
 func _mairie_finances_content(content: VBoxContainer, report: Dictionary) -> void:
-	_mairie_label(content, "Solde : %s" % Economy.format_money(argent))
+	_mairie_label(content, "Solde municipal : %s" % Economy.format_money(argent))
+	_mairie_label(content, "Solde privé des commerces : %s - hors mairie" % Economy.format_exact(private_argent))
 	_mairie_label(content, "Charges journalières totales : %s" % Economy.format_exact(float(report["total_daily_cost"])))
 	if float(report.get("other_daily_cost", 0.0)) > 0.01:
 		_mairie_label(content, "Aménagement, résidences et commerces : %s" % Economy.format_exact(float(report["other_daily_cost"])))
@@ -9332,14 +9403,7 @@ func _apply_economy_config() -> void:
 		if Economy.PRICES.has(kind):
 			def["cost"] = Economy.price_for(kind, int(def.get("cost", 0)))
 		elif category == "habitation" and not def.get("coastal", false):
-			var base_prices := {"petite_maison": 300000, "grande_maison": 350000, "appart_banlieue": 500000, "grand_appart": 750000, "gratte_ciel": 1200000}
-			var base_price := int(base_prices.get(str(def.get("hcat", "petite_maison")), 300000))
-			var style_multiplier := 1.0
-			if def.get("style", "") == "moderne":
-				style_multiplier = 1.3
-			elif def.get("style", "") == "luxe":
-				style_multiplier = 1.8
-			def["cost"] = int(round(base_price * style_multiplier))
+			def["cost"] = Economy.housing_price_for(str(def.get("hcat", "petite_maison")), str(def.get("style", "classique")), int(def.get("cost", 0)))
 		if kind == "mairie":
 			def["cost"] = 0
 			def["unlock"] = 1
@@ -9350,7 +9414,7 @@ func _apply_economy_config() -> void:
 				def["income"] = int(def.get("capacity", 0)) * Economy.POP_TAX_PER_HABITANT
 			else:
 				def["income"] = Economy.income_for(def, kind)
-		if def.get("utility", false) or def.get("public_service", false) or def.get("urban_maintenance", false) or def.get("collective_residence", false) or category in ["proximite", "commercial", "entreprise", "usine"]:
+		if def.get("urban_maintenance", false) or def.get("collective_residence", false) or category in ["proximite", "commercial", "entreprise", "usine"]:
 			var breakdown := Economy.cost_breakdown(kind, int(def["cost"]))
 			var profile := Commercial.profile_for(kind, def) if Commercial.is_commercial(def) else {}
 			if not profile.is_empty():
@@ -9367,8 +9431,9 @@ func _apply_economy_config() -> void:
 						multiplier = float(profile["operating_multiplier"])
 				def[field] = float(breakdown[field]) * multiplier
 		if Commercial.is_commercial(def):
-			def["previous_income"] = int(def.get("income", 0))
-			def["income"] = Commercial.reference_income(kind, def)
+			var reference_income := Commercial.reference_income(kind, def)
+			if reference_income > 0:
+				def["income"] = reference_income
 		if _is_voirie_type(kind):
 			def["xp"] = 0
 			def["construction_minutes"] = 0.0
@@ -9419,6 +9484,7 @@ func _setup_sizes() -> void:
 func _add_utility_defs() -> void:
 	for key in Utilities.UTILITY_DEFS:
 		var utility_def: Dictionary = Utilities.UTILITY_DEFS[key].duplicate(true)
+		utility_def["cost"] = Economy.price_for(key, int(utility_def.get("cost", 0)))
 		utility_def["cat"] = "utilities"
 		utility_def["utility"] = true
 		utility_def["time"] = 0.0
@@ -9435,7 +9501,7 @@ func _add_public_service_defs() -> void:
 		DEFS[key] = {
 			"name": public_def["name"],
 			"cat": "services_publics",
-			"cost": public_def["cost"],
+			"cost": Economy.price_for(key, int(public_def.get("cost", 0))),
 			"xp": public_def["xp"],
 			"unlock": public_def["unlock"],
 			"time": 0.0,
@@ -9486,11 +9552,11 @@ func _add_housing_defs() -> void:
 	DEFS["petite_maison_classique"] = {
 		"name": "Maison classique",
 		"cat": "habitation",
-		"cost": 50,
+		"cost": Economy.price_for("petite_maison_classique", 50),
 		"xp": 15,
 		"unlock": 1,
 		"time": 300.0,
-		"income": 10,
+		"income": Economy.income_for({"cat": "habitation", "hcat": "petite_maison", "style": "classique"}, "petite_maison_classique"),
 		"random": false,
 		"capacity": HOUSE_BASE_POPULATION,
 		"hcat": "petite_maison",
@@ -9506,11 +9572,11 @@ func _add_housing_defs() -> void:
 			DEFS[key] = {
 				"name": "%s %s" % [base["name"], st["name"]],
 				"cat": "habitation",
-				"cost": int(base["cost"] * st["cost_mult"]),
+				"cost": Economy.housing_price_for(hcat, style, int(base["cost"] * st["cost_mult"])),
 				"xp": base["xp"],
 				"unlock": base["unlock"],
 				"time": base["time"],
-				"income": int(base["income"] * st["income_mult"]),
+				"income": Economy.income_for({"cat": "habitation", "hcat": hcat, "style": style}, key),
 				"random": false,
 				"capacity": base["capacity"],
 				"hcat": hcat,
@@ -9529,11 +9595,11 @@ func _add_housing_defs() -> void:
 		DEFS[key] = {
 			"name": custom["name"],
 			"cat": "habitation",
-			"cost": base["cost"],
+			"cost": Economy.price_for(key, base["cost"]),
 			"xp": base["xp"],
 			"unlock": custom["unlock"],
 			"time": base["time"],
-			"income": base["income"],
+			"income": Economy.income_for({"cat": "habitation", "hcat": custom["base"], "style": style}, key),
 			"random": false,
 			"capacity": base["capacity"],
 			"hcat": custom["base"],

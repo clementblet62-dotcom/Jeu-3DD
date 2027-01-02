@@ -27,10 +27,9 @@ Un **bouton livre en bas a droite de l'ecran** ouvre une **fenetre** avec tous l
 
 ## Barème économique
 
-- Commerces de proximité et habitations : revenu ≈ **20 % du prix par cycle**.
-- Entreprises et centre commercial : ≈ **30 % du prix par cycle** (profit aléatoire pour les entreprises).
-- Usine : ≈ **65 % du prix par cycle**, mais cycle long (1 h 30).
-- Impôt des habitants : **1 par habitant toutes les 30 minutes**, collecté à la mairie.
+- Les prix de construction, les revenus de référence et les coûts génériques sont centralisés dans `scripts/economy_config.gd` ; les profils de frequentation, marchandises et marges sont dans `scripts/commercial_config.gd`.
+- Les coûts explicites des services publics et infrastructures restent dans `scripts/utility_services.gd` et ne sont pas écrasés par le barème générique des commerces.
+- Impôt des habitants : **500 W par habitant par cycle de taxe de la mairie**, collecté dans la trésorerie municipale.
 
 ## Besoins en services publics
 
@@ -129,7 +128,9 @@ La typographie utilise exclusivement **Rubik**, intégré au projet en **Regular
 
 Chaque batiment productif non résidentiel fabrique de l'argent selon sa periode. Quand un revenu est prêt, le **pictogramme W barré** apparaît au-dessus du batiment.
 
-**Touche le pictogramme W** pour recevoir **l'argent ET l'XP** correspondants. Le billet disparait, et réapparaitra au prochain revenu. Les habitations continuent de générer leurs revenus, mais **aucune collecte individuelle n'est possible** : ouvre la fiche de la **mairie**, qui affiche le total de tous les revenus des habitations et permet de tout récupérer en un seul clic. Les revenus en attente sont remis à zéro après la récupération pour éviter les doubles paiements.
+**Touche le pictogramme W** pour encaisser les revenus municipaux correspondants, sans gain d'XP. Le billet disparait, et réapparaitra au prochain revenu. Les habitations continuent de générer leurs revenus, mais **aucune collecte individuelle n'est possible** : ouvre la fiche de la **mairie**, qui affiche le total de tous les revenus des habitations et permet de tout récupérer en un seul clic. Les revenus en attente sont remis à zéro après la récupération pour éviter les doubles paiements.
+
+Les nouveaux commerces utilisent un **compte privé distinct** : leur chiffre d'affaires, leurs marchandises, leurs salaires, leurs charges et leur bénéfice net sont affichés séparément. Seul le bénéfice net privé des commerces est crédité sur le compte privé ; il n'est pas ajouté à la trésorerie municipale. Les anciens revenus commerciaux marqués municipaux dans une sauvegarde conservent leur traitement historique.
 
 Quand plusieurs batiments non résidentiels ont de l'argent en attente, une **notification discrète à droite de l'écran** rappelle le nombre de batiments et le montant à collecter.
 
@@ -203,7 +204,7 @@ Cinq architectures originales sont disponibles en plus de la Petite maison class
 ## XP et niveaux
 
 - Tu commences **niveau 1**, avec un objectif de **100 niveaux**.
-- L'**XP se gagne** en **construisant des batiments** et en **collectant les billets verts**.
+- L'**XP se gagne** en **construisant des batiments** et en **validant des objectifs**. La collecte de revenus résidentiels ou commerciaux ne donne pas d'XP.
 - Les batiments sont **debloques par niveau** (boutons grises avec le niveau requis tant qu'ils sont bloques).
 
 ## Construction et gestion
@@ -287,12 +288,12 @@ Ou directement depuis un terminal Linux :
 
 ## Économie W, résidences et aménagement urbain
 
-La monnaie du jeu est le **W**, représentée par un W majuscule traversé horizontalement. Les montants sont stockés en entiers 64 bits et les tarifs sont centralisés dans `scripts/economy_config.gd` : électricité **0,35 W/kWh**, eau **4,50 W/m³**, gaz **3,50 W/m³**. La facture globale reste émise à **16 h** avec les sept catégories de services publics.
+La monnaie du jeu est le **W**, représentée par un W majuscule traversé horizontalement. Le solde municipal est stocké en entier 64 bits et le compte privé est arrondi au centime ; les tarifs sont centralisés dans `scripts/economy_config.gd` : électricité **0,35 W/kWh**, eau **4,50 W/m³**, gaz **3,50 W/m³**. La facture globale reste émise à **16 h** avec les sept catégories de services publics.
 
-Les anciennes sauvegardes sont migrées sans coefficient arbitraire : les bâtiments, la progression et l'historique sont conservés, les revenus en attente sont recalculés depuis les bâtiments et les factures depuis les catégories et consommations réelles. Le versionnage de sauvegarde est **`save_version = 2`**.
+Les anciennes sauvegardes sont migrées sans recalculer les montants historiques : les bâtiments, la progression, les factures payées ou impayées, les revenus, les soldes et les historiques financiers sont conservés. Le versionnage de sauvegarde reste **`save_version = 2`** ; les comptes commerciaux sont versionnés séparément avec **`commercial_accounts_version = 2`** pour ne pas modifier rétroactivement les anciens revenus municipaux.
 
 Le menu **RÉSIDENCES** contient 15 architectures collectives réparties en petites, intermédiaires et grandes résidences. Leur capacité, leur occupation, leurs revenus fiscaux et leur consommation dépendent de la population réelle.
 
 Le menu **AMÉNAGEMENT URBAIN** contient 106 modèles 3D : 20 arbres, 15 plantations, 10 haies, 10 petits espaces verts, 10 parcs de quartier, 8 grands parcs, 10 places, 15 mobiliers et 8 fontaines/bassins. Les emprises, rotations, collisions, aperçus et sauvegardes utilisent le système de placement existant.
 
-La **mairie** propose les onglets **Vue générale**, **Services publics**, **Population** et **Finances municipales**, actualisés depuis le rapport centralisé. Un didacticiel interactif accompagne une nouvelle partie et peut être relancé dans les paramètres. Les éoliennes et châteaux d'eau occupent désormais **2×2 cases**.
+La **mairie** propose les onglets **Vue générale**, **Services publics**, **Population**, **Commerces** et **Finances municipales**, actualisés depuis le rapport centralisé. Le solde municipal et le solde privé des commerces y sont distingués. Un didacticiel interactif accompagne une nouvelle partie et peut être relancé dans les paramètres. Les éoliennes et châteaux d'eau occupent désormais **2×2 cases**.

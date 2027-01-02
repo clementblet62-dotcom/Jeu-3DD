@@ -93,6 +93,8 @@ static func _state_text(b: Dictionary, def: Dictionary, buildings: Dictionary, u
 		if residents <= 0.01:
 			return "EN ATTENTE D'HABITANTS"
 		return "OCCUPÉ"
+	if Commercial.is_commercial(def) and str(b.get("revenue_owner", "private")) != "municipal" and float(b.get("pending_private_expenses", 0.0)) > 0.0:
+		return "COMPTE PRIVÉ À RÉGULER"
 	if int(b.get("pending", 0)) > 0:
 		return "REVENUS À COLLECTER"
 	var service_category := Utilities.category_for_building(str(b.get("type", "")), def)
@@ -188,21 +190,25 @@ static func _append_characteristics(lines: Array[String], b: Dictionary, def: Di
 static func _append_economy(lines: Array[String], b: Dictionary, def: Dictionary, utilities, population: int, residents: float, commercial_result: Dictionary = {}) -> void:
 	var kind := str(b.get("type", ""))
 	var cost: Dictionary = Utilities.cost_for_building(kind, def)
+	var private_commercial: bool = Commercial.is_commercial(def) and str(b.get("revenue_owner", "private")) != "municipal"
 	if not commercial_result.is_empty():
+		lines.append("Compte : %s" % ("PRIVÉ - hors trésorerie municipale" if private_commercial else "MUNICIPAL"))
 		lines.append("Charges journalières : %s/jour" % Economy.format_exact(float(commercial_result["fixed_daily"]) + float(commercial_result["resource_daily"])))
 		lines.append("Salaires : %s - Fonctionnement : %s" % [Economy.format_exact(float(cost["personnel"])), Economy.format_exact(float(cost["operating"]))])
 		lines.append("Entretien : %s - Équipements : %s" % [Economy.format_exact(float(cost["maintenance"])), Economy.format_exact(float(cost["equipment"]))])
 		lines.append("Clients estimés : %.1f / cycle" % float(commercial_result["customers"]))
 		lines.append("Chiffre d'affaires : %s / cycle" % Economy.format_exact(float(commercial_result["revenue"])))
-		lines.append("Recette actuelle : %s / cycle" % Economy.format_money(int(commercial_result["revenue"])))
+		lines.append("Recette %s : %s / cycle" % ["de référence" if bool(def.get("random", false)) else "actuelle", Economy.format_money(int(commercial_result["revenue"]))])
 		lines.append("Coût des marchandises : %s / cycle" % Economy.format_exact(float(commercial_result["goods_cost"])))
+		lines.append("Marge brute : %s / cycle (%.1f %%)" % [Economy.format_exact(float(commercial_result["gross_margin_cycle"])), float(commercial_result["gross_margin_rate"]) * 100.0])
+		lines.append("Marge d'exploitation : %s / cycle" % Economy.format_exact(float(commercial_result["operating_margin_cycle"])))
 		lines.append("Charges de ressources : %s/jour" % Economy.format_exact(float(commercial_result["resource_daily"])))
 		for resource in Utilities.RESOURCE_KEYS:
 			var resource_cost: Dictionary = commercial_result["resource_costs"][resource]
 			if float(resource_cost["quantity"]) <= 0.0:
 				continue
 			lines.append("• %s : %s%s" % [Utilities.RESOURCE_NAMES[resource], Economy.format_exact(float(resource_cost["total"])), " dont importé déjà payé" if float(resource_cost["imported"]) > 0.01 else ""])
-		lines.append("Bénéfice net estimé : %s / cycle" % Economy.format_exact(float(commercial_result["net_cycle"])))
+		lines.append("Bénéfice net estimé %s : %s / cycle" % ["privé" if private_commercial else "municipal", Economy.format_exact(float(commercial_result["net_cycle"]))])
 		lines.append("Bénéfice net par jour : %s" % Economy.format_exact(float(commercial_result["daily_net"])))
 	else:
 		if float(cost.get("total", 0.0)) > 0.0:
@@ -216,11 +222,15 @@ static func _append_economy(lines: Array[String], b: Dictionary, def: Dictionary
 			var net_cycle := float(income) - float(cost.get("total", 0.0)) * cycle_minutes / 1440.0
 			lines.append("Bénéfice net estimé : %s / cycle" % Economy.format_exact(net_cycle))
 	var pending := int(b.get("pending", 0))
-	if pending > 0:
-		if str(def.get("cat", "")) == "habitation":
+	var pending_expenses := float(b.get("pending_private_expenses", 0.0))
+	if pending > 0 or (private_commercial and pending_expenses > 0.0):
+		if private_commercial:
+			lines.append("Revenu privé brut en attente : %s" % Economy.format_money(pending))
+			lines.append("Dépenses privées en attente : %s" % Economy.format_exact(pending_expenses))
+		elif str(def.get("cat", "")) == "habitation":
 			lines.append("Recettes fiscales en attente : %s" % Economy.format_money(pending))
 		else:
-			lines.append("Revenus en attente de collecte : %s" % Economy.format_money(pending))
+			lines.append("Revenus municipaux en attente de collecte : %s" % Economy.format_money(pending))
 
 
 static func _current_income(def: Dictionary, b: Dictionary, population: int, residents: float) -> int:

@@ -77,6 +77,15 @@ const PRICES := {
 	"parc": 35000
 }
 
+const HOUSING_BASE_PRICES := {
+	"petite_maison": 300000,
+	"grande_maison": 350000,
+	"appart_banlieue": 500000,
+	"grand_appart": 750000,
+	"gratte_ciel": 1200000
+}
+const HOUSING_STYLE_COST_MULTIPLIERS := {"classique": 1.0, "moderne": 1.3, "luxe": 1.8}
+
 const INCOMES := {
 	"petite_maison": 3600,
 	"grande_maison": 6400,
@@ -100,6 +109,15 @@ const LARGE_SHOP_PAYBACK_HOURS := 96.0
 
 static func price_for(kind: String, fallback: int = 0) -> int:
 	return int(PRICES.get(kind, fallback))
+
+
+static func housing_price_for(hcat: String, style: String, fallback: int = 0) -> int:
+	var direct_key := "%s_%s" % [hcat, style]
+	if PRICES.has(direct_key):
+		return int(PRICES[direct_key])
+	var base_price := int(HOUSING_BASE_PRICES.get(hcat, fallback))
+	var style_multiplier := float(HOUSING_STYLE_COST_MULTIPLIERS.get(style, 1.0))
+	return int(round(float(base_price) * style_multiplier))
 
 
 static func income_for(def: Dictionary, kind: String = "") -> int:

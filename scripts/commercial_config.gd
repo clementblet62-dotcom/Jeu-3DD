@@ -115,7 +115,9 @@ static func evaluate(kind: String, def: Dictionary, building_level: int, populat
 	var resource_cycle := resource_daily * cycle_minutes / 1440.0
 	var local_resource_cycle := local_resource_daily * cycle_minutes / 1440.0
 	var imported_resource_cycle := imported_resource_daily * cycle_minutes / 1440.0
-	var net_cycle := float(revenue) - goods_cost - fixed_cycle - resource_cycle
+	var gross_margin_cycle := float(revenue) - goods_cost
+	var operating_margin_cycle := gross_margin_cycle - fixed_cycle - resource_cycle
+	var net_cycle := operating_margin_cycle
 	var cycle_hours := cycle_minutes / 60.0
 	var construction_price := maxf(0.0, float(def.get("cost", 0)))
 	var gross_hourly := float(revenue) / cycle_hours
@@ -125,6 +127,8 @@ static func evaluate(kind: String, def: Dictionary, building_level: int, populat
 		"customers": customers, "revenue": revenue, "goods_ratio": float(profile["goods_ratio"]),
 		"goods_cost": goods_cost, "fixed_costs": fixed_costs, "fixed_daily": fixed_daily,
 		"fixed_cycle": fixed_cycle, "resource_costs": resource_costs,
+		"gross_margin_cycle": gross_margin_cycle, "operating_margin_cycle": operating_margin_cycle,
+		"gross_margin_rate": gross_margin_cycle / float(revenue) if revenue > 0 else 0.0,
 		"resource_daily": resource_daily, "resource_cycle": resource_cycle,
 		"local_resource_daily": local_resource_daily, "imported_resource_daily": imported_resource_daily,
 		"local_resource_cycle": local_resource_cycle, "imported_resource_cycle": imported_resource_cycle,

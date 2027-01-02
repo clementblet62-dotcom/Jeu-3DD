@@ -96,6 +96,10 @@ var daily_imported_consumption := {}
 var last_daily_imported_consumption := {}
 var daily_commercial_goods_cost := 0.0
 var last_daily_commercial_goods_cost := 0.0
+var daily_municipal_consumption := {}
+var daily_municipal_imported_consumption := {}
+var last_daily_municipal_consumption := {}
+var last_daily_municipal_imported_consumption := {}
 
 
 func _init() -> void:
@@ -121,6 +125,10 @@ func reset() -> void:
 	last_daily_imported_consumption = _zero_map()
 	daily_commercial_goods_cost = 0.0
 	last_daily_commercial_goods_cost = 0.0
+	daily_municipal_consumption = _zero_map()
+	daily_municipal_imported_consumption = _zero_map()
+	last_daily_municipal_consumption = _zero_map()
+	last_daily_municipal_imported_consumption = _zero_map()
 
 
 func record_commercial_goods_cost(amount: float) -> void:
@@ -167,7 +175,7 @@ static func cost_for_building(kind: String, def: Dictionary) -> Dictionary:
 	var category := category_for_building(kind, def)
 	if def.get("cat", "") == "commodites" and not def.has("maintenance"):
 		return {"operating": 0.0, "maintenance": 0.0, "personnel": 0.0, "equipment": 0.0, "total": 0.0}
-	if (def.get("utility", false) or def.get("public_service", false) or def.get("collective_residence", false) or def.get("urban_maintenance", false) or category in ["proximite", "commercial", "entreprise", "usine"] or str(def.get("cat", "")) in ["proximite", "commercial", "entreprise", "usine"]) and int(def.get("cost", 0)) > 0:
+	if (def.get("collective_residence", false) or def.get("urban_maintenance", false) or category in ["proximite", "commercial", "entreprise", "usine"] or str(def.get("cat", "")) in ["proximite", "commercial", "entreprise", "usine"]) and int(def.get("cost", 0)) > 0:
 		defaults = Economy.cost_breakdown(kind, int(def["cost"]))
 	var fallback: Dictionary = CATEGORY_FALLBACK_COSTS.get(category, {})
 	var operating := float(def.get("operating", defaults.get("operating", fallback.get("operating", 0.0))))
@@ -259,6 +267,8 @@ func calculate_report(buildings: Dictionary, defs: Dictionary, population_value:
 		"storage": _zero_map(),
 		"distribution": _zero_map(),
 		"consumption": _zero_map(),
+		"municipal_consumption": _zero_map(),
+		"private_consumption": _zero_map(),
 		"maintenance": _zero_map(),
 		"costs": empty_costs(),
 		"infrastructures": [],
@@ -291,8 +301,10 @@ func calculate_report(buildings: Dictionary, defs: Dictionary, population_value:
 		var def: Dictionary = defs[kind]
 		var building_level := clampi(int(b.get("level", 1)), 1, 10)
 		var category := category_for_building(kind, def)
+		var commercial_category: bool = def["cat"] in ["proximite", "commercial", "entreprise", "usine"]
+		var private_commercial: bool = commercial_category and str(b.get("revenue_owner", "private")) != "municipal"
 		var cost := cost_for_building(kind, def)
-		if def.get("urban_maintenance", false) or def.get("collective_residence", false) or def["cat"] in ["proximite", "commercial", "entreprise", "usine"]:
+		if def.get("urban_maintenance", false) or def.get("collective_residence", false) or (commercial_category and not private_commercial):
 			report["other_daily_cost"] += float(cost["total"])
 		if not category.is_empty():
 			var bucket: Dictionary = report["costs"][category]
@@ -339,6 +351,10 @@ func calculate_report(buildings: Dictionary, defs: Dictionary, population_value:
 			var use := building_consumption(kind, def, building_level, 1.0, report["gas_active"])
 			for resource in use:
 				report["consumption"][resource] += float(use[resource])
+				if private_commercial:
+					report["private_consumption"][resource] += float(use[resource])
+				else:
+					report["municipal_consumption"][resource] += float(use[resource])
 	if not housing.is_empty():
 		for item in housing:
 			var residents := float(population_value) * float(item["capacity"]) / float(total_housing_capacity)
@@ -346,9 +362,12 @@ func calculate_report(buildings: Dictionary, defs: Dictionary, population_value:
 			var use := building_consumption(kind, defs[kind], float(item["level"]), residents, report["gas_active"])
 			for resource in use:
 				report["consumption"][resource] += float(use[resource])
+				report["municipal_consumption"][resource] += float(use[resource])
 	elif population_value > 0:
 		_add_housing_consumption(report["consumption"], 1, float(population_value), report["gas_active"])
+		_add_housing_consumption(report["municipal_consumption"], 1, float(population_value), report["gas_active"])
 	report["consumption"]["electricity"] += transport_electricity_use
+	report["municipal_consumption"]["electricity"] += transport_electricity_use
 	for resource in RESOURCE_KEYS:
 		if resource != "electricity" and float(report["distribution"][resource]) <= 0.0:
 			report["distribution"][resource] = float(report["production"][resource]) + float(report["supply"][resource])
@@ -536,13 +555,17 @@ func advance_time(delta_seconds: float, report: Dictionary) -> Array:
 			minute -= DAY_MINUTES
 			day += 1
 		if billing_due:
-			var created := _generate_billing(report, day, daily_consumption, daily_imported_consumption, daily_commercial_goods_cost)
+			var created := _generate_billing(report, day, daily_municipal_consumption, daily_municipal_imported_consumption, daily_commercial_goods_cost)
 			last_billing_day = day
 			last_daily_consumption = daily_consumption.duplicate(true)
 			last_daily_imported_consumption = daily_imported_consumption.duplicate(true)
+			last_daily_municipal_consumption = daily_municipal_consumption.duplicate(true)
+			last_daily_municipal_imported_consumption = daily_municipal_imported_consumption.duplicate(true)
 			last_daily_commercial_goods_cost = daily_commercial_goods_cost
 			daily_consumption = _zero_map()
 			daily_imported_consumption = _zero_map()
+			daily_municipal_consumption = _zero_map()
+			daily_municipal_imported_consumption = _zero_map()
 			daily_commercial_goods_cost = 0.0
 			events.append_array(created)
 			if step <= 0.0001:
@@ -557,6 +580,8 @@ func _integrate(minutes_value: float, report: Dictionary) -> void:
 	var fraction := minutes_value / DAY_MINUTES
 	for resource in RESOURCE_KEYS:
 		var demand := maxf(0.0, float(report["consumption"][resource]))
+		var municipal_demand := maxf(0.0, float(report.get("municipal_consumption", report["consumption"]).get(resource, demand)))
+		var municipal_ratio := clampf(municipal_demand / demand, 0.0, 1.0) if demand > 0.01 else 1.0
 		var supply := effective_supply(report, resource)
 		var demand_amount := demand * fraction
 		var supply_amount := supply * fraction
@@ -576,6 +601,8 @@ func _integrate(minutes_value: float, report: Dictionary) -> void:
 		imported_available[resource] = imported_after
 		daily_imported_consumption[resource] += imported_used
 		daily_consumption[resource] += delivered_amount
+		daily_municipal_imported_consumption[resource] += imported_used * municipal_ratio
+		daily_municipal_consumption[resource] += delivered_amount * municipal_ratio
 		if demand > 0.01:
 			shortage[resource] = clampf((demand_amount - delivered_amount) / maxf(demand_amount, 0.000001), 0.0, 1.0)
 		else:
@@ -592,17 +619,21 @@ func catch_up_due(report: Dictionary) -> Array:
 		var due_absolute := float(due_day - 1) * DAY_MINUTES + BILLING_MINUTE
 		if due_absolute > current_absolute:
 			break
-		var consumption: Dictionary = daily_consumption if due_day == day else last_daily_consumption
-		var imported_consumption: Dictionary = daily_imported_consumption if due_day == day else last_daily_imported_consumption
+		var consumption: Dictionary = daily_municipal_consumption if due_day == day else last_daily_municipal_consumption
+		var imported_consumption: Dictionary = daily_municipal_imported_consumption if due_day == day else last_daily_municipal_imported_consumption
 		var goods_cost := daily_commercial_goods_cost if due_day == day else last_daily_commercial_goods_cost
 		created.append_array(_generate_billing(report, due_day, consumption, imported_consumption, goods_cost))
 		last_billing_day = due_day
-		last_daily_consumption = consumption.duplicate(true)
-		last_daily_imported_consumption = imported_consumption.duplicate(true)
+		last_daily_consumption = (daily_consumption if due_day == day else last_daily_consumption).duplicate(true)
+		last_daily_imported_consumption = (daily_imported_consumption if due_day == day else last_daily_imported_consumption).duplicate(true)
+		last_daily_municipal_consumption = consumption.duplicate(true)
+		last_daily_municipal_imported_consumption = imported_consumption.duplicate(true)
 		last_daily_commercial_goods_cost = goods_cost
 		if due_day == day:
 			daily_consumption = _zero_map()
 			daily_imported_consumption = _zero_map()
+			daily_municipal_consumption = _zero_map()
+			daily_municipal_imported_consumption = _zero_map()
 			daily_commercial_goods_cost = 0.0
 	return created
 
@@ -796,6 +827,10 @@ func to_dict() -> Dictionary:
 		"imported_available": imported_available.duplicate(true),
 		"daily_imported_consumption": daily_imported_consumption.duplicate(true),
 		"last_daily_imported_consumption": last_daily_imported_consumption.duplicate(true),
+		"daily_municipal_consumption": daily_municipal_consumption.duplicate(true),
+		"daily_municipal_imported_consumption": daily_municipal_imported_consumption.duplicate(true),
+		"last_daily_municipal_consumption": last_daily_municipal_consumption.duplicate(true),
+		"last_daily_municipal_imported_consumption": last_daily_municipal_imported_consumption.duplicate(true),
 		"daily_commercial_goods_cost": daily_commercial_goods_cost,
 		"last_daily_commercial_goods_cost": last_daily_commercial_goods_cost,
 		"shortage": shortage.duplicate(true),
@@ -817,6 +852,10 @@ func from_dict(data: Dictionary) -> void:
 	imported_available = _load_float_map(data.get("imported_available", {}), _zero_map())
 	daily_imported_consumption = _load_float_map(data.get("daily_imported_consumption", {}), _zero_map())
 	last_daily_imported_consumption = _load_float_map(data.get("last_daily_imported_consumption", {}), _zero_map())
+	daily_municipal_consumption = _load_float_map(data.get("daily_municipal_consumption", data.get("daily_consumption", {})), _zero_map())
+	daily_municipal_imported_consumption = _load_float_map(data.get("daily_municipal_imported_consumption", data.get("daily_imported_consumption", {})), _zero_map())
+	last_daily_municipal_consumption = _load_float_map(data.get("last_daily_municipal_consumption", data.get("last_daily_consumption", {})), _zero_map())
+	last_daily_municipal_imported_consumption = _load_float_map(data.get("last_daily_municipal_imported_consumption", data.get("last_daily_imported_consumption", {})), _zero_map())
 	daily_commercial_goods_cost = maxf(0.0, float(data.get("daily_commercial_goods_cost", 0.0)))
 	last_daily_commercial_goods_cost = maxf(0.0, float(data.get("last_daily_commercial_goods_cost", 0.0)))
 	shortage = _load_float_map(data.get("shortage", {}), _zero_map())
