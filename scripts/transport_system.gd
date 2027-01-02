@@ -633,16 +633,22 @@ func to_dict() -> Dictionary:
 	}
 
 
-func from_dict(data: Dictionary) -> void:
+func _offset_cell(cell: Vector2i, offset: Vector2i) -> Vector2i:
+	if cell.x < 0 or cell.y < 0:
+		return cell
+	return cell + offset
+
+
+func from_dict(data: Dictionary, cell_offset: Vector2i = Vector2i.ZERO) -> void:
 	reset()
 	for id in data.get("stops", {}):
 		var item: Dictionary = data["stops"][id].duplicate(true)
-		item["cell"] = _cell_from_json(item.get("cell", null))
-		item["road_cell"] = _cell_from_json(item.get("road_cell", null))
+		item["cell"] = _offset_cell(_cell_from_json(item.get("cell", null)), cell_offset)
+		item["road_cell"] = _offset_cell(_cell_from_json(item.get("road_cell", null)), cell_offset)
 		stops[id] = item
 	for id in data.get("depots", {}):
 		var item: Dictionary = data["depots"][id].duplicate(true)
-		item["cell"] = _cell_from_json(item.get("cell", null))
+		item["cell"] = _offset_cell(_cell_from_json(item.get("cell", null)), cell_offset)
 		depots[id] = item
 	for id in data.get("buses", {}):
 		buses[id] = data["buses"][id].duplicate(true)
@@ -650,7 +656,7 @@ func from_dict(data: Dictionary) -> void:
 		var item: Dictionary = data["lines"][id].duplicate(true)
 		var route: Array = []
 		for cell in item.get("route", []):
-			route.append(_cell_from_json(cell))
+			route.append(_offset_cell(_cell_from_json(cell), cell_offset))
 		item["route"] = route
 		lines[id] = item
 	for key in data.get("stats", {}):

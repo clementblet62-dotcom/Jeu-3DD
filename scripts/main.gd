@@ -7110,17 +7110,11 @@ func _residential_building_count() -> int:
 
 
 func _capacity() -> int:
-	var cap := _residential_capacity()
-	var current := _current_game_minute()
-	for cell in buildings:
-		var b: Dictionary = buildings[cell]
-		if b["type"] == "ecole" and Construction.is_operational(b, current):
-			cap += 2
-	return cap
+	return _residential_capacity()
 
 
 func _sync_population_to_capacity() -> void:
-	population = clampi(population, 0, _capacity())
+	population = clampi(population, 0, _residential_capacity())
 	protected_population_floor = mini(protected_population_floor, population)
 
 
@@ -7137,9 +7131,8 @@ func _growth_service_coverage(report: Dictionary) -> float:
 
 
 func _update_population() -> void:
-	var capacity := _capacity()
 	var residential_capacity := _residential_capacity()
-	population = clampi(population, 0, capacity)
+	population = clampi(population, 0, residential_capacity)
 	if bonheur < 60 and not population_departure_active:
 		population_departure_active = true
 		protected_population_floor = int(floor(population * Construction.MIN_POPULATION_PROTECTED_RATIO))
@@ -8158,6 +8151,28 @@ func _find_available_load_cell(origin: Vector2i, def: Dictionary, rotation: int,
 	return Vector2i(-1, -1)
 
 
+func _saved_transport_id_for_entry(entry: Dictionary, def: Dictionary, transport_data: Dictionary) -> String:
+	var original_cell := Vector2i(int(entry.get("x", 0)), int(entry.get("y", 0)))
+	var expected_role := str(def.get("transport_role", ""))
+	var kind := str(entry.get("type", ""))
+	for collection_name in ["stops", "depots"]:
+		var collection: Dictionary = transport_data.get(collection_name, {})
+		var expected_collection_role := "stop" if collection_name == "stops" else "depot"
+		if expected_role != expected_collection_role:
+			continue
+		for id in collection:
+			var item: Dictionary = collection[id]
+			if str(item.get("kind", kind)) != kind:
+				continue
+			var cell_value = item.get("cell", null)
+			if not cell_value is Array or cell_value.size() < 2:
+				continue
+			var saved_cell := Vector2i(int(cell_value[0]), int(cell_value[1]))
+			if saved_cell == original_cell:
+				return str(id)
+	return ""
+
+
 func load_game() -> void:
 	if not FileAccess.file_exists(SAVE_PATH):
 		return
@@ -8176,6 +8191,7 @@ func load_game() -> void:
 	var saved_map_cells := int(parsed.get("map_cells", 125))
 	var map_migrated := saved_map_cells != MAP_CELLS
 	var cell_offset := int(round((MAP_CELLS - saved_map_cells) / 2.0)) if map_migrated else 0
+	var transport_cell_offset := Vector2i(cell_offset, cell_offset)
 	argent = int(parsed.get("argent", Economy.STARTING_BALANCE))
 	population = int(parsed.get("population", 0))
 	population_change_progress = float(parsed.get("population_change_progress", 0.0))
@@ -8218,6 +8234,9 @@ func load_game() -> void:
 		if not DEFS.has(kind):
 			continue
 		var def: Dictionary = DEFS[kind]
+		var transport_id := str(entry.get("transport_id", ""))
+		if transport_id.is_empty() and map_migrated and parsed.get("transport", null) is Dictionary:
+			transport_id = _saved_transport_id_for_entry(entry, def, parsed["transport"])
 		var lvl := int(entry.get("level", 1))
 		var rotation := int(entry.get("rotation", 0))
 		var cells := _building_cells(cell, def, rotation)
@@ -8227,8 +8246,17 @@ func load_game() -> void:
 				inside_map = false
 				break
 		if not inside_map:
-			skipped_outside += 1
-			continue
+			if str(def.get("transport_role", "")).is_empty():
+				skipped_outside += 1
+				continue
+			var transport_origin := Vector2i(clampi(cell.x, 0, MAP_CELLS - 1), clampi(cell.y, 0, MAP_CELLS - 1))
+			var available_transport_cell := _find_available_load_cell(transport_origin, def, rotation, kind)
+			if available_transport_cell.x < 0:
+				skipped_outside += 1
+				continue
+			cell = available_transport_cell
+			cells = _building_cells(cell, def, rotation)
+			relocated_count += 1
 		var has_overlap := not _load_cells_are_free(cell, def, rotation, kind)
 		if has_overlap:
 			var available_cell := _find_available_load_cell(cell, def, rotation, kind)
@@ -8261,10 +8289,10 @@ func load_game() -> void:
 			cell_to_primary[c] = cell
 		var b := {
 			"type": kind,
-			"transport_id": "" if map_migrated else str(entry.get("transport_id", "")),
+			"transport_id": transport_id,
 			"node": node,
 			"progress": float(entry.get("progress", 0.0)),
-			"pending": int(def.get("income", 0)) * lvl if legacy_migration and float(def.get("time", 0.0)) > 0.0 else int(entry.get("pending", 0)),
+			"pending": int(entry.get("pending", 0)),
 			"pending_goods_cost": float(entry.get("pending_goods_cost", 0.0)),
 			"coin": null,
 			"level": lvl,
@@ -8320,9 +8348,6 @@ func load_game() -> void:
 	if legacy_migration:
 		if not had_saved_balance:
 			argent = Economy.migrate_legacy_balance(buildings, DEFS, true)
-		total_collected = 0
-		for cell in buildings:
-			total_collected += int(buildings[cell].get("pending", 0))
 		utility_services.migrate_legacy_money(utility_services.calculate_report(buildings, DEFS, population, level))
 	utilities_animation_enabled = bool(parsed.get("utilities_animation_enabled", true))
 	performance_profile = str(parsed.get("performance_profile", "balanced"))
@@ -8338,8 +8363,8 @@ func load_game() -> void:
 		exchange_system.from_dict(parsed["exchange"])
 	else:
 		exchange_system.reset()
-	if not map_migrated and parsed.has("transport") and parsed["transport"] is Dictionary:
-		transport_system.from_dict(parsed["transport"])
+	if parsed.has("transport") and parsed["transport"] is Dictionary:
+		transport_system.from_dict(parsed["transport"], transport_cell_offset)
 	else:
 		transport_system.reset()
 	transport_last_day = utility_services.day

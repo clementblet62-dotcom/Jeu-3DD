@@ -759,45 +759,30 @@ func pay_invoice(id: String, argent_value: int, payment_day: int, payment_minute
 	return {"ok": true, "argent": argent_value - amount, "amount": amount}
 
 
-func migrate_legacy_money(report: Dictionary) -> void:
-	var recalculated := {}
+func migrate_legacy_money(_report: Dictionary) -> void:
 	for invoice in invoices:
-		var consumption: Dictionary = invoice.get("consumption", invoice.get("details", {}))
-		var imported_consumption: Dictionary = invoice.get("imported_consumption", {})
-		var sections: Dictionary = {}
-		var billable_consumption := {}
-		var goods_cost := maxf(0.0, float(invoice.get("commercial_goods_cost", 0.0)))
-		var total := FIXED_INVOICE_FEE
-		var costs: Dictionary = report.get("costs", empty_costs())
-		for category in SERVICE_CATEGORIES:
-			var section: Dictionary = costs.get(category, empty_costs()[category]).duplicate(true)
-			if category in RESOURCE_KEYS:
-				var billable := maxf(0.0, float(consumption.get(category, 0.0)) - float(imported_consumption.get(category, 0.0)))
-				billable_consumption[category] = billable
-				section["gross_consumption_cost"] = float(consumption.get(category, 0.0)) * float(TARIFFS[category])
-				section["imported_consumption_cost"] = float(imported_consumption.get(category, 0.0)) * float(TARIFFS[category])
-				section["billable_consumption"] = billable
-				section["consumption_cost"] = billable * float(TARIFFS[category])
-			section["total"] = float(section["operating"]) + float(section["maintenance"]) + float(section["personnel"]) + float(section["equipment"]) + float(section["consumption_cost"])
-			sections[category] = section
-			total += float(section["total"])
-		invoice["sections"] = sections
-		invoice["billable_consumption"] = billable_consumption
-		invoice["other_daily_cost"] = float(report.get("other_daily_cost", 0.0))
-		invoice["commercial_goods_cost"] = goods_cost
-		total += float(report.get("other_daily_cost", 0.0)) + goods_cost
-		invoice["total"] = total
-		invoice["payment_amount"] = Economy.payment_amount(total)
-		recalculated[str(invoice.get("id", ""))] = invoice
-		var message = message_by_id(str(invoice.get("id", "")))
-		if message != null:
-			message["preview"] = "Total des charges : %s" % Economy.format_exact(total)
-	for entry in payment_history:
-		var source = recalculated.get(str(entry.get("invoice_id", "")), null)
-		if source != null:
-			entry["amount"] = int(source["payment_amount"])
-			entry["sections"] = source["sections"].duplicate(true)
-			entry["consumption"] = source.get("consumption", entry.get("consumption", {})).duplicate(true)
+		if not invoice is Dictionary:
+			continue
+		if not invoice.has("sections") or not invoice["sections"] is Dictionary:
+			invoice["sections"] = {}
+		if not invoice.has("consumption") or not invoice["consumption"] is Dictionary:
+			invoice["consumption"] = invoice.get("details", {}).duplicate(true) if invoice.get("details", null) is Dictionary else {}
+		if not invoice.has("details") or not invoice["details"] is Dictionary:
+			invoice["details"] = invoice["consumption"].duplicate(true)
+		if not invoice.has("imported_consumption") or not invoice["imported_consumption"] is Dictionary:
+			invoice["imported_consumption"] = {}
+		if not invoice.has("billable_consumption") or not invoice["billable_consumption"] is Dictionary:
+			invoice["billable_consumption"] = {}
+		if not invoice.has("commercial_goods_cost"):
+			invoice["commercial_goods_cost"] = 0.0
+		if not invoice.has("other_daily_cost"):
+			invoice["other_daily_cost"] = 0.0
+		if not invoice.has("total") and invoice.has("payment_amount"):
+			invoice["total"] = float(invoice["payment_amount"])
+		if not invoice.has("payment_amount") and invoice.has("total"):
+			invoice["payment_amount"] = Economy.payment_amount(invoice["total"])
+		if not invoice.has("status"):
+			invoice["status"] = "unpaid"
 
 
 func to_dict() -> Dictionary:
