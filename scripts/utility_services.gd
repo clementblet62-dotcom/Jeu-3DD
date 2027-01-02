@@ -91,6 +91,11 @@ var invoices: Array = []
 var payment_history: Array = []
 var transport_daily_cost := 0.0
 var transport_electricity_use := 0.0
+var imported_available := {}
+var daily_imported_consumption := {}
+var last_daily_imported_consumption := {}
+var daily_commercial_goods_cost := 0.0
+var last_daily_commercial_goods_cost := 0.0
 
 
 func _init() -> void:
@@ -111,10 +116,42 @@ func reset() -> void:
 	payment_history.clear()
 	transport_daily_cost = 0.0
 	transport_electricity_use = 0.0
+	imported_available = _zero_map()
+	daily_imported_consumption = _zero_map()
+	last_daily_imported_consumption = _zero_map()
+	daily_commercial_goods_cost = 0.0
+	last_daily_commercial_goods_cost = 0.0
+
+
+func record_commercial_goods_cost(amount: float) -> void:
+	daily_commercial_goods_cost += maxf(0.0, amount)
 
 
 func _zero_map() -> Dictionary:
 	return {"electricity": 0.0, "water": 0.0, "gas": 0.0}
+
+
+func add_imported_stock(resource: String, quantity: float) -> void:
+	if not RESOURCE_KEYS.has(resource) or quantity <= 0.0:
+		return
+	imported_available[resource] = maxf(0.0, float(imported_available.get(resource, 0.0)) + quantity)
+	available[resource] = maxf(0.0, float(available.get(resource, 0.0)) + quantity)
+
+
+func record_exchange_purchase(entry: Dictionary) -> void:
+	var resource := str(entry.get("resource", ""))
+	var purchase_day := int(entry.get("day", day))
+	var purchase_minute := float(entry.get("minute", minute))
+	var amount := int(entry.get("total", 0))
+	payment_history.append({
+		"invoice_id": str(entry.get("id", "exchange")),
+		"service": "Centre des échanges interurbains", "amount": amount,
+		"invoice_day": purchase_day, "invoice_minute": purchase_minute,
+		"payment_day": purchase_day, "payment_minute": purchase_minute,
+		"period": "Achat interurbain - Jour %d" % purchase_day,
+		"sections": {resource: {"total": float(amount)}},
+		"consumption": {resource: float(entry.get("quantity", 0.0))}
+	})
 
 
 static func category_for_building(kind: String, def: Dictionary) -> String:
@@ -130,7 +167,7 @@ static func cost_for_building(kind: String, def: Dictionary) -> Dictionary:
 	var category := category_for_building(kind, def)
 	if def.get("cat", "") == "commodites" and not def.has("maintenance"):
 		return {"operating": 0.0, "maintenance": 0.0, "personnel": 0.0, "equipment": 0.0, "total": 0.0}
-	if (def.get("utility", false) or def.get("public_service", false) or def.get("collective_residence", false) or def.get("urban_maintenance", false) or category in ["proximite", "commercial", "entreprise", "usine"]) and int(def.get("cost", 0)) > 0:
+	if (def.get("utility", false) or def.get("public_service", false) or def.get("collective_residence", false) or def.get("urban_maintenance", false) or category in ["proximite", "commercial", "entreprise", "usine"] or str(def.get("cat", "")) in ["proximite", "commercial", "entreprise", "usine"]) and int(def.get("cost", 0)) > 0:
 		defaults = Economy.cost_breakdown(kind, int(def["cost"]))
 	var fallback: Dictionary = CATEGORY_FALLBACK_COSTS.get(category, {})
 	var operating := float(def.get("operating", defaults.get("operating", fallback.get("operating", 0.0))))
@@ -170,7 +207,7 @@ static func building_consumption(kind: String, def: Dictionary, building_level: 
 	elif def["cat"] == "habitation":
 		_add_housing_consumption(use, building_level, residents, gas_needed)
 	elif def["cat"] == "proximite" or def["cat"] == "commercial" or def["cat"] == "entreprise" or def["cat"] == "usine":
-		_add_commercial_consumption(use, building_level, def["cat"] == "usine" or def["cat"] == "entreprise", gas_needed)
+		_add_commercial_consumption(use, building_level, def["cat"] == "usine" or def["cat"] == "entreprise", gas_needed, def)
 	elif def["cat"] == "services_publics":
 		use["electricity"] = 1.0 + 0.20 * building_level
 		use["water"] = 0.50 + 0.10 * building_level
@@ -230,7 +267,12 @@ func calculate_report(buildings: Dictionary, defs: Dictionary, population_value:
 		"total_daily_cost": 0.0,
 		"other_daily_cost": transport_daily_cost,
 		"gas_active": gas_active(level_value),
-		"population": population_value
+		"population": population_value,
+		"available": available.duplicate(true),
+		"imported_available": imported_available.duplicate(true),
+		"daily_imported_consumption": daily_imported_consumption.duplicate(true),
+		"imported_consumption_rate": _zero_map(),
+		"pending_commercial_goods_cost": daily_commercial_goods_cost
 	}
 	for resource in RESOURCE_KEYS:
 		report["production"][resource] = float(BASE_PRODUCTION[resource])
@@ -310,10 +352,21 @@ func calculate_report(buildings: Dictionary, defs: Dictionary, population_value:
 	for resource in RESOURCE_KEYS:
 		if resource != "electricity" and float(report["distribution"][resource]) <= 0.0:
 			report["distribution"][resource] = float(report["production"][resource]) + float(report["supply"][resource])
+	for resource in RESOURCE_KEYS:
+		var consumed := float(daily_consumption.get(resource, 0.0))
+		var imported := float(daily_imported_consumption.get(resource, 0.0))
+		var imported_ratio := clampf(imported / consumed, 0.0, 1.0) if consumed > 0.01 else 0.0
+		report["imported_consumption_rate"][resource] = float(report["consumption"][resource]) * imported_ratio
 	for category in SERVICE_CATEGORIES:
 		var bucket: Dictionary = report["costs"][category]
 		if category in RESOURCE_KEYS:
-			bucket["consumption_cost"] = float(report["consumption"][category]) * float(TARIFFS[category])
+			var gross_consumption := float(report["consumption"][category])
+			var imported_consumption := float(report["imported_consumption_rate"][category])
+			var billable_consumption := maxf(0.0, gross_consumption - imported_consumption)
+			bucket["gross_consumption_cost"] = gross_consumption * float(TARIFFS[category])
+			bucket["imported_consumption_cost"] = imported_consumption * float(TARIFFS[category])
+			bucket["billable_consumption"] = billable_consumption
+			bucket["consumption_cost"] = billable_consumption * float(TARIFFS[category])
 		bucket["total"] = float(bucket["operating"]) + float(bucket["maintenance"]) + float(bucket["personnel"]) + float(bucket["equipment"]) + float(bucket["consumption_cost"])
 		report["total_daily_cost"] += float(bucket["total"])
 	report["total_daily_cost"] += float(report["other_daily_cost"])
@@ -333,15 +386,15 @@ static func _add_housing_consumption(consumption: Dictionary, building_level: in
 		consumption["gas"] += residents * 0.12 * factor
 
 
-static func _add_commercial_consumption(consumption: Dictionary, building_level: int, industrial: bool, gas_needed: bool) -> void:
+static func _add_commercial_consumption(consumption: Dictionary, building_level: int, industrial: bool, gas_needed: bool, def: Dictionary = {}) -> void:
 	for resource in RESOURCE_KEYS:
 		if not consumption.has(resource):
 			consumption[resource] = 0.0
-	var multiplier := 2.0 if industrial else 1.0
+	var multiplier := (2.0 if industrial else 1.0) * float(def.get("resource_multiplier", 1.0))
 	consumption["electricity"] += (2.0 + float(building_level)) * multiplier
 	consumption["water"] += (1.0 + 0.50 * float(building_level)) * multiplier
 	if gas_needed:
-		consumption["gas"] += (0.50 + 0.25 * float(building_level)) * multiplier
+		consumption["gas"] += (0.50 + 0.25 * float(building_level)) * multiplier * float(def.get("gas_multiplier", 1.0))
 
 
 func effective_supply(report: Dictionary, resource: String) -> float:
@@ -361,7 +414,7 @@ func calculate_coverage(report: Dictionary, level_value: int) -> Dictionary:
 		var need := 0.0
 		if category in RESOURCE_KEYS:
 			active = active and float(report["consumption"][category]) > 0.01
-			capacity = effective_supply(report, category)
+			capacity = effective_supply(report, category) + float(available.get(category, 0.0))
 			if active:
 				need = float(report["consumption"][category])
 		else:
@@ -483,10 +536,14 @@ func advance_time(delta_seconds: float, report: Dictionary) -> Array:
 			minute -= DAY_MINUTES
 			day += 1
 		if billing_due:
-			var created := _generate_billing(report, day, daily_consumption)
+			var created := _generate_billing(report, day, daily_consumption, daily_imported_consumption, daily_commercial_goods_cost)
 			last_billing_day = day
 			last_daily_consumption = daily_consumption.duplicate(true)
+			last_daily_imported_consumption = daily_imported_consumption.duplicate(true)
+			last_daily_commercial_goods_cost = daily_commercial_goods_cost
 			daily_consumption = _zero_map()
+			daily_imported_consumption = _zero_map()
+			daily_commercial_goods_cost = 0.0
 			events.append_array(created)
 			if step <= 0.0001:
 				break
@@ -499,17 +556,28 @@ func _integrate(minutes_value: float, report: Dictionary) -> void:
 		return
 	var fraction := minutes_value / DAY_MINUTES
 	for resource in RESOURCE_KEYS:
-		var demand := float(report["consumption"][resource])
+		var demand := maxf(0.0, float(report["consumption"][resource]))
 		var supply := effective_supply(report, resource)
-		var before := float(available[resource])
-		var buffer := before / maxf(fraction, 0.000001)
-		var delivered := minf(demand, supply + buffer)
-		daily_consumption[resource] += delivered * fraction
-		var after := before + (supply - delivered) * fraction
+		var demand_amount := demand * fraction
+		var supply_amount := supply * fraction
+		var total_before := maxf(0.0, float(available.get(resource, 0.0)))
+		var imported_before := clampf(float(imported_available.get(resource, 0.0)), 0.0, total_before)
+		var local_stock_before := maxf(0.0, total_before - imported_before)
+		var local_supply_used := minf(supply_amount, demand_amount)
+		var local_stock_used := minf(local_stock_before, maxf(0.0, demand_amount - local_supply_used))
+		var local_delivered := local_supply_used + local_stock_used
+		var imported_used := minf(imported_before, maxf(0.0, demand_amount - local_delivered))
+		var delivered_amount := local_delivered + imported_used
+		var imported_after := maxf(0.0, imported_before - imported_used)
 		var storage := maxf(0.0, float(report["storage"][resource]))
-		available[resource] = clampf(after, 0.0, storage)
+		var total_after := total_before + supply_amount - delivered_amount
+		total_after = clampf(total_after, imported_after, maxf(imported_after, storage))
+		available[resource] = total_after
+		imported_available[resource] = imported_after
+		daily_imported_consumption[resource] += imported_used
+		daily_consumption[resource] += delivered_amount
 		if demand > 0.01:
-			shortage[resource] = clampf((demand - delivered) / demand, 0.0, 1.0)
+			shortage[resource] = clampf((demand_amount - delivered_amount) / maxf(demand_amount, 0.000001), 0.0, 1.0)
 		else:
 			shortage[resource] = 0.0
 
@@ -525,34 +593,46 @@ func catch_up_due(report: Dictionary) -> Array:
 		if due_absolute > current_absolute:
 			break
 		var consumption: Dictionary = daily_consumption if due_day == day else last_daily_consumption
-		created.append_array(_generate_billing(report, due_day, consumption))
+		var imported_consumption: Dictionary = daily_imported_consumption if due_day == day else last_daily_imported_consumption
+		var goods_cost := daily_commercial_goods_cost if due_day == day else last_daily_commercial_goods_cost
+		created.append_array(_generate_billing(report, due_day, consumption, imported_consumption, goods_cost))
 		last_billing_day = due_day
 		last_daily_consumption = consumption.duplicate(true)
+		last_daily_imported_consumption = imported_consumption.duplicate(true)
+		last_daily_commercial_goods_cost = goods_cost
 		if due_day == day:
 			daily_consumption = _zero_map()
+			daily_imported_consumption = _zero_map()
+			daily_commercial_goods_cost = 0.0
 	return created
 
 
-func _generate_billing(report: Dictionary, billing_day: int, consumption: Dictionary) -> Array:
+func _generate_billing(report: Dictionary, billing_day: int, consumption: Dictionary, imported_consumption: Dictionary = {}, commercial_goods_cost: float = 0.0) -> Array:
 	var created: Array = []
 	var sections := {}
+	var billable_consumption := {}
 	var total := 0.0
 	var has_charges := false
 	var maintenance_total := 0.0
+	var goods_cost := maxf(0.0, commercial_goods_cost)
 	var costs: Dictionary = report.get("costs", empty_costs())
 	for category in SERVICE_CATEGORIES:
 		var section: Dictionary = costs.get(category, empty_costs()[category]).duplicate(true)
 		if category in RESOURCE_KEYS:
-			section["consumption_cost"] = maxf(0.0, float(consumption.get(category, 0.0))) * float(TARIFFS[category])
+			var billable := maxf(0.0, float(consumption.get(category, 0.0)) - float(imported_consumption.get(category, 0.0)))
+			billable_consumption[category] = billable
+			section["consumption_cost"] = billable * float(TARIFFS[category])
 		section["total"] = float(section["operating"]) + float(section["maintenance"]) + float(section["personnel"]) + float(section["equipment"]) + float(section["consumption_cost"])
 		sections[category] = section
 		total += float(section["total"])
 		maintenance_total += float(section["maintenance"])
-		if float(section["total"]) > 0.01 or (category in RESOURCE_KEYS and float(consumption.get(category, 0.0)) > 0.01):
+		if float(section["total"]) > 0.01 or (category in RESOURCE_KEYS and float(billable_consumption.get(category, 0.0)) > 0.01):
 			has_charges = true
-	if not has_charges and float(report.get("other_daily_cost", 0.0)) <= 0.01:
+	var other_daily_cost := float(report.get("other_daily_cost", 0.0))
+	if not has_charges and other_daily_cost <= 0.01 and goods_cost <= 0.01:
 		return created
-	total += float(report.get("other_daily_cost", 0.0))
+	total += other_daily_cost
+	total += goods_cost
 	total += FIXED_INVOICE_FEE
 	var id := "global_%d" % billing_day
 	if invoice_by_id(id) != null:
@@ -569,8 +649,11 @@ func _generate_billing(report: Dictionary, billing_day: int, consumption: Dictio
 		"sections": sections,
 		"consumption": consumption.duplicate(true),
 		"details": consumption.duplicate(true),
+		"imported_consumption": imported_consumption.duplicate(true),
+		"billable_consumption": billable_consumption.duplicate(true),
 		"maintenance_total": maintenance_total,
-		"other_daily_cost": float(report.get("other_daily_cost", 0.0)),
+		"other_daily_cost": other_daily_cost,
+		"commercial_goods_cost": goods_cost,
 		"total": total,
 		"payment_amount": Economy.payment_amount(total),
 		"status": "unpaid",
@@ -665,7 +748,8 @@ func pay_invoice(id: String, argent_value: int, payment_day: int, payment_minute
 		"payment_minute": payment_minute,
 		"period": str(invoice.get("period", "Jour %d - 16:00" % int(invoice["day"]))),
 		"sections": history_sections.duplicate(true),
-		"consumption": history_consumption.duplicate(true)
+		"consumption": history_consumption.duplicate(true),
+		"commercial_goods_cost": float(invoice.get("commercial_goods_cost", 0.0))
 	})
 	var message = message_by_id(id)
 	if message != null:
@@ -679,19 +763,29 @@ func migrate_legacy_money(report: Dictionary) -> void:
 	var recalculated := {}
 	for invoice in invoices:
 		var consumption: Dictionary = invoice.get("consumption", invoice.get("details", {}))
+		var imported_consumption: Dictionary = invoice.get("imported_consumption", {})
 		var sections: Dictionary = {}
+		var billable_consumption := {}
+		var goods_cost := maxf(0.0, float(invoice.get("commercial_goods_cost", 0.0)))
 		var total := FIXED_INVOICE_FEE
 		var costs: Dictionary = report.get("costs", empty_costs())
 		for category in SERVICE_CATEGORIES:
 			var section: Dictionary = costs.get(category, empty_costs()[category]).duplicate(true)
 			if category in RESOURCE_KEYS:
-				section["consumption_cost"] = maxf(0.0, float(consumption.get(category, 0.0))) * float(TARIFFS[category])
+				var billable := maxf(0.0, float(consumption.get(category, 0.0)) - float(imported_consumption.get(category, 0.0)))
+				billable_consumption[category] = billable
+				section["gross_consumption_cost"] = float(consumption.get(category, 0.0)) * float(TARIFFS[category])
+				section["imported_consumption_cost"] = float(imported_consumption.get(category, 0.0)) * float(TARIFFS[category])
+				section["billable_consumption"] = billable
+				section["consumption_cost"] = billable * float(TARIFFS[category])
 			section["total"] = float(section["operating"]) + float(section["maintenance"]) + float(section["personnel"]) + float(section["equipment"]) + float(section["consumption_cost"])
 			sections[category] = section
 			total += float(section["total"])
 		invoice["sections"] = sections
+		invoice["billable_consumption"] = billable_consumption
 		invoice["other_daily_cost"] = float(report.get("other_daily_cost", 0.0))
-		total += float(report.get("other_daily_cost", 0.0))
+		invoice["commercial_goods_cost"] = goods_cost
+		total += float(report.get("other_daily_cost", 0.0)) + goods_cost
 		invoice["total"] = total
 		invoice["payment_amount"] = Economy.payment_amount(total)
 		recalculated[str(invoice.get("id", ""))] = invoice
@@ -714,6 +808,11 @@ func to_dict() -> Dictionary:
 		"available": available.duplicate(true),
 		"daily_consumption": daily_consumption.duplicate(true),
 		"last_daily_consumption": last_daily_consumption.duplicate(true),
+		"imported_available": imported_available.duplicate(true),
+		"daily_imported_consumption": daily_imported_consumption.duplicate(true),
+		"last_daily_imported_consumption": last_daily_imported_consumption.duplicate(true),
+		"daily_commercial_goods_cost": daily_commercial_goods_cost,
+		"last_daily_commercial_goods_cost": last_daily_commercial_goods_cost,
 		"shortage": shortage.duplicate(true),
 		"shortage_time": shortage_time.duplicate(true),
 		"messages": messages.duplicate(true),
@@ -730,6 +829,11 @@ func from_dict(data: Dictionary) -> void:
 	available = _load_float_map(data.get("available", {}), _zero_map())
 	daily_consumption = _load_float_map(data.get("daily_consumption", {}), _zero_map())
 	last_daily_consumption = _load_float_map(data.get("last_daily_consumption", {}), _zero_map())
+	imported_available = _load_float_map(data.get("imported_available", {}), _zero_map())
+	daily_imported_consumption = _load_float_map(data.get("daily_imported_consumption", {}), _zero_map())
+	last_daily_imported_consumption = _load_float_map(data.get("last_daily_imported_consumption", {}), _zero_map())
+	daily_commercial_goods_cost = maxf(0.0, float(data.get("daily_commercial_goods_cost", 0.0)))
+	last_daily_commercial_goods_cost = maxf(0.0, float(data.get("last_daily_commercial_goods_cost", 0.0)))
 	shortage = _load_float_map(data.get("shortage", {}), _zero_map())
 	shortage_time = _load_float_map(data.get("shortage_time", {}), _zero_map())
 	messages = data.get("messages", []).duplicate(true)

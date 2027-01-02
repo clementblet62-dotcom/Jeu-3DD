@@ -2,6 +2,7 @@ extends Node3D
 
 const Utilities = preload("res://scripts/utility_services.gd")
 const Economy = preload("res://scripts/economy_config.gd")
+const Commercial = preload("res://scripts/commercial_config.gd")
 const UrbanContent = preload("res://scripts/urban_content.gd")
 const Construction = preload("res://scripts/construction_config.gd")
 const Population = preload("res://scripts/population_config.gd")
@@ -11,6 +12,8 @@ const BuildingInfo = preload("res://scripts/building_info.gd")
 const TransportContent = preload("res://scripts/transport_content.gd")
 const TransportSystem = preload("res://scripts/transport_system.gd")
 const TransportGraphics = preload("res://scripts/transport_graphics.gd")
+const ExchangeContent = preload("res://scripts/exchange_content.gd")
+const ExchangeSystem = preload("res://scripts/exchange_system.gd")
 const TUTORIAL_STEPS := [
 	{"title": "Bienvenue dans ta ville", "text": "Ce didacticiel t'accompagne pour découvrir l'interface et construire ta première maison."},
 	{"title": "Barre supérieure", "text": "Habitants, solde en W, bonheur et niveau sont affichés en haut de l'écran."},
@@ -153,6 +156,10 @@ var island
 var city_graphics = preload("res://scripts/city_graphics.gd").new()
 var utility_services = Utilities.new()
 var transport_system = TransportSystem.new()
+var exchange_system = ExchangeSystem.new()
+var exchange_panel: PanelContainer
+var exchange_body: VBoxContainer
+var exchange_tab := "electricity"
 var transport_panel: PanelContainer
 var transport_body: VBoxContainer
 var transport_tab := "overview"
@@ -1101,8 +1108,194 @@ func _setup_ui() -> void:
 	_create_build_info_panel(layer)
 	_create_transport_interface(layer)
 	_create_utility_interfaces(layer)
+	_create_exchange_interface(layer)
 	_create_tutorial_ui(layer)
 	_select_category("service")
+
+
+func _create_exchange_interface(layer: CanvasLayer) -> void:
+	exchange_panel = PanelContainer.new()
+	exchange_panel.anchor_left = 0.18
+	exchange_panel.anchor_top = 0.10
+	exchange_panel.anchor_right = 0.82
+	exchange_panel.anchor_bottom = 0.90
+	exchange_panel.visible = false
+	exchange_panel.add_theme_stylebox_override("panel", _utility_panel_style())
+	layer.add_child(exchange_panel)
+	var root := VBoxContainer.new()
+	root.add_theme_constant_override("separation", 8)
+	exchange_panel.add_child(root)
+	var header := HBoxContainer.new()
+	root.add_child(header)
+	var title := _make_label(23)
+	title.text = "CENTRE DES ÉCHANGES INTERURBAINS"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_color_override("font_color", Color.BLACK)
+	header.add_child(title)
+	var close_button := _make_tool_button("Fermer", 17)
+	close_button.pressed.connect(_hide_exchange_panel)
+	header.add_child(close_button)
+	var tabs := HBoxContainer.new()
+	root.add_child(tabs)
+	for resource in ExchangeContent.RESOURCES:
+		var tab_button := _make_tool_button(ExchangeContent.resource_label(str(resource)), 16)
+		tab_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tab_button.pressed.connect(_set_exchange_tab.bind(str(resource)))
+		tabs.add_child(tab_button)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root.add_child(scroll)
+	exchange_body = VBoxContainer.new()
+	exchange_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	exchange_body.add_theme_constant_override("separation", 7)
+	scroll.add_child(exchange_body)
+
+
+func _show_exchange_panel() -> void:
+	for panel in [menu_panel, transport_panel, utility_panel, population_panel, history_panel, settings_panel, mail_panel, build_info_panel, info_panel]:
+		if panel != null:
+			panel.visible = false
+	exchange_tab = "electricity"
+	exchange_panel.visible = true
+	_refresh_exchange_panel()
+
+
+func _hide_exchange_panel() -> void:
+	exchange_panel.visible = false
+	if menu_panel != null:
+		menu_panel.visible = true
+
+
+func _set_exchange_tab(resource: String) -> void:
+	if not ExchangeContent.RESOURCES.has(resource):
+		return
+	exchange_tab = resource
+	_refresh_exchange_panel()
+
+
+func _exchange_label(text: String, color: Color = Color.BLACK) -> void:
+	var label := _make_label(16)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.add_theme_color_override("font_color", color)
+	label.text = text
+	exchange_body.add_child(label)
+
+
+func _refresh_exchange_panel() -> void:
+	if exchange_body == null:
+		return
+	for child in exchange_body.get_children():
+		exchange_body.remove_child(child)
+		child.queue_free()
+	var resource := exchange_tab
+	var contract: Dictionary = exchange_system.contracts[resource]
+	var report := current_utility_report
+	if report.is_empty():
+		report = utility_services.calculate_report(buildings, DEFS, population, level)
+	var available := float(utility_services.available.get(resource, 0.0))
+	var imported := float(utility_services.imported_available.get(resource, 0.0))
+	var storage := float(report["storage"].get(resource, 0.0))
+	var consumption := float(report["consumption"].get(resource, 0.0))
+	var local_supply := float(report["production"].get(resource, 0.0)) + float(report["supply"].get(resource, 0.0))
+	var gas_locked := resource == "gas" and level < Utilities.GAS_LEVEL
+	_exchange_label("Fournisseur : %s - %s" % [ExchangeContent.SUPPLIER_NAME, ExchangeContent.SUPPLIER_DESCRIPTION])
+	_exchange_label("Capacité fournisseur : %.0f unités/jour - Reste aujourd'hui : %.0f" % [ExchangeContent.SUPPLIER_CAPACITY_PER_DAY, exchange_system.supplier_remaining(utility_services.day)])
+	_exchange_label("%s - Disponible : %.2f - Dont importé : %.2f - Stockage : %.2f" % [ExchangeContent.resource_label(resource), available, imported, storage])
+	_exchange_label("Consommation : %.2f/jour - Production locale : %.2f/jour" % [consumption, local_supply])
+	_exchange_label("Prix unitaire : %s - Coût aujourd'hui : %s" % [Economy.format_exact(ExchangeContent.unit_price(resource)), Economy.format_exact(exchange_system.daily_cost(utility_services.day, resource))])
+	if gas_locked:
+		_exchange_label("Gaz débloqué au niveau %d." % Utilities.GAS_LEVEL, Color(0.75, 0.35, 0.10))
+	else:
+		var enabled_button := _make_tool_button("SUSPENDRE LES ACHATS" if bool(contract["enabled"]) else "ACTIVER LES ACHATS", 17)
+		enabled_button.pressed.connect(_toggle_exchange_enabled.bind(resource))
+		exchange_body.add_child(enabled_button)
+		var automatic_button := _make_tool_button("AUTOMATIQUE : %s" % ("ACTIVÉ" if bool(contract["automatic"]) else "DÉSACTIVÉ"), 17)
+		automatic_button.pressed.connect(_toggle_exchange_automatic.bind(resource))
+		exchange_body.add_child(automatic_button)
+		var quantity_option := OptionButton.new()
+		quantity_option.theme = ui_theme
+		for quantity in ExchangeContent.MANUAL_QUANTITIES[resource]:
+			var quantity_index := quantity_option.item_count
+			quantity_option.add_item("%s %s" % [str(quantity), Utilities.RESOURCE_UNITS[resource]])
+			quantity_option.set_item_metadata(quantity_index, float(quantity))
+			if is_equal_approx(float(contract["quantity"]), float(quantity)):
+				quantity_option.select(quantity_index)
+		quantity_option.item_selected.connect(_on_exchange_quantity_selected.bind(resource, quantity_option))
+		exchange_body.add_child(quantity_option)
+		var buy_button := _make_tool_button("ACHETER : %s" % Economy.format_exact(float(contract["quantity"]) * ExchangeContent.unit_price(resource)), 17)
+		buy_button.pressed.connect(_purchase_exchange.bind(resource, float(contract["quantity"]), "manual"))
+		exchange_body.add_child(buy_button)
+		var automatic_quantity := exchange_system.auto_quantity(resource, report, available, storage, not gas_locked)
+		_exchange_label("Achat automatique estimé : %.2f %s" % [automatic_quantity, Utilities.RESOURCE_UNITS[resource]])
+	_exchange_label("Coût total des imports aujourd'hui : %s" % Economy.format_exact(exchange_system.daily_cost(utility_services.day)))
+	if not exchange_system.history.is_empty():
+		_exchange_label("DERNIERS ACHATS")
+		for index in range(maxi(0, exchange_system.history.size() - 5), exchange_system.history.size()):
+			var entry: Dictionary = exchange_system.history[index]
+			_exchange_label("Jour %d - %s : %.2f %s - %s (%s)" % [int(entry["day"]), ExchangeContent.resource_label(str(entry["resource"])), float(entry["quantity"]), Utilities.RESOURCE_UNITS[str(entry["resource"])], Economy.format_exact(float(entry["total"])), str(entry["mode"])])
+
+
+func _toggle_exchange_enabled(resource: String) -> void:
+	if not exchange_system.contracts.has(resource):
+		return
+	var enabled := not bool(exchange_system.contracts[resource]["enabled"])
+	exchange_system.set_enabled(resource, enabled)
+	if not enabled:
+		exchange_system.set_automatic(resource, false)
+	_refresh_exchange_panel()
+
+
+func _toggle_exchange_automatic(resource: String) -> void:
+	if resource == "gas" and level < Utilities.GAS_LEVEL:
+		_message("Le gaz sera disponible au niveau %d." % Utilities.GAS_LEVEL)
+		return
+	var automatic := not bool(exchange_system.contracts[resource]["automatic"])
+	exchange_system.set_automatic(resource, automatic)
+	if automatic:
+		exchange_system.set_enabled(resource, true)
+	_refresh_exchange_panel()
+
+
+func _on_exchange_quantity_selected(index: int, resource: String, option: OptionButton) -> void:
+	exchange_system.set_quantity(resource, float(option.get_item_metadata(index)))
+	_refresh_exchange_panel()
+
+
+func _purchase_exchange(resource: String, quantity: float, mode: String) -> void:
+	if resource == "gas" and level < Utilities.GAS_LEVEL:
+		_message("Le gaz sera disponible au niveau %d." % Utilities.GAS_LEVEL)
+		return
+	var report := utility_services.calculate_report(buildings, DEFS, population, level)
+	var available := float(utility_services.available.get(resource, 0.0))
+	var storage_available := maxf(0.0, float(report["storage"].get(resource, 0.0)) - available)
+	var result := exchange_system.purchase(resource, quantity, argent, storage_available, exchange_system.supplier_remaining(utility_services.day), utility_services.day, utility_services.minute, mode)
+	if not bool(result.get("ok", false)):
+		_message(str(result.get("error", "Achat impossible")))
+		return
+	argent = int(result["argent"])
+	utility_services.add_imported_stock(resource, float(result["quantity"]))
+	utility_services.record_exchange_purchase(result["purchase"])
+	current_utility_report = utility_services.calculate_report(buildings, DEFS, population, level)
+	if bool(result.get("adjusted", false)):
+		_message("Achat ajusté à %.2f %s pour %s selon le budget ou le stockage" % [float(result["quantity"]), Utilities.RESOURCE_UNITS[resource], Economy.format_exact(float(result["cost"]))])
+	else:
+		_message("%s : %.2f %s achetés pour %s" % [ExchangeContent.resource_label(resource), float(result["quantity"]), Utilities.RESOURCE_UNITS[resource], Economy.format_exact(float(result["cost"]))])
+	_update_stats()
+	_refresh_exchange_panel()
+
+
+func _update_exchange_automatic(delta: float) -> void:
+	if not exchange_system.advance_automatic(delta * Construction.GAME_MINUTES_PER_REAL_SECOND):
+		return
+	var report := utility_services.calculate_report(buildings, DEFS, population, level)
+	for resource in ExchangeContent.RESOURCES:
+		var gas_allowed := str(resource) != "gas" or level >= Utilities.GAS_LEVEL
+		var available := float(utility_services.available.get(resource, 0.0))
+		var quantity := exchange_system.auto_quantity(str(resource), report, available, float(report["storage"].get(resource, 0.0)), gas_allowed)
+		if quantity > 0.0:
+			_purchase_exchange(str(resource), quantity, "auto")
 
 
 func _create_transport_interface(layer: CanvasLayer) -> void:
@@ -1760,11 +1953,15 @@ func _show_global_invoice_details(invoice: Dictionary) -> void:
 		lines.append("[b]%s[/b] - %d bâtiment(s)" % [Utilities.SERVICE_NAMES[category], int(section["count"])])
 		lines.append("Fonctionnement : %s - Entretien : %s - Personnel : %s - Équipements : %s" % [Economy.format_exact(float(section["operating"])), Economy.format_exact(float(section["maintenance"])), Economy.format_exact(float(section["personnel"])), Economy.format_exact(float(section["equipment"]))])
 		if category in Utilities.RESOURCE_KEYS:
-			lines.append("Consommation : %.2f %s - Coût : %s" % [float(invoice["details"].get(category, 0.0)), Utilities.RESOURCE_UNITS[category], Economy.format_exact(float(section["consumption_cost"]))])
+			lines.append("Consommation : %.2f %s - Coût facturé : %s" % [float(invoice["details"].get(category, 0.0)), Utilities.RESOURCE_UNITS[category], Economy.format_exact(float(section["consumption_cost"]))])
+			if float(invoice.get("imported_consumption", {}).get(category, 0.0)) > 0.01:
+				lines.append("Dont importé déjà payé : %.2f %s" % [float(invoice["imported_consumption"].get(category, 0.0)), Utilities.RESOURCE_UNITS[category]])
 		lines.append("Total de la catégorie : %s" % Economy.format_exact(float(section["total"])))
 		lines.append("")
 	if float(invoice.get("other_daily_cost", 0.0)) > 0.01:
 		lines.append("Aménagement, résidences et commerces : %s" % Economy.format_exact(float(invoice["other_daily_cost"])))
+	if float(invoice.get("commercial_goods_cost", 0.0)) > 0.01:
+		lines.append("Coût des marchandises vendues : %s" % Economy.format_exact(float(invoice["commercial_goods_cost"])))
 	lines.append("Frais fixes : %s" % Economy.format_exact(Utilities.FIXED_INVOICE_FEE))
 	lines.append("[b]TOTAL DES CHARGES QUOTIDIENNES : %s (%s à payer)[/b]" % [Economy.format_exact(float(invoice["total"])), Economy.format_money(int(invoice["payment_amount"]))])
 	if str(invoice["status"]) == "paid":
@@ -1847,6 +2044,8 @@ func _refresh_financial_history() -> void:
 		for category in Utilities.SERVICE_CATEGORIES:
 			if sections.has(category):
 				lines.append("• %s : %s" % [Utilities.SERVICE_NAMES[category], Economy.format_exact(float(sections[category].get("total", 0.0)))])
+		if float(entry.get("commercial_goods_cost", 0.0)) > 0.01:
+			lines.append("• Coût des marchandises : %s" % Economy.format_exact(float(entry["commercial_goods_cost"])))
 		lines.append("")
 	history_text.text = "\n".join(lines)
 
@@ -2090,6 +2289,7 @@ func _update_utility_services(delta: float) -> void:
 	var report: Dictionary = utility_services.calculate_report(buildings, DEFS, population, level)
 	current_utility_report = report
 	var events: Array = utility_services.advance_time(delta, report)
+	_update_exchange_automatic(delta)
 	_update_constructions()
 	utility_services.update_shortage(report)
 	for invoice in events:
@@ -2506,6 +2706,12 @@ func _open_placed_info(cell: Vector2i, report_override: Dictionary = {}) -> void
 	var river_mode := rivers.has(cell)
 	if not river_mode and not buildings.has(cell):
 		return
+	if not river_mode:
+		var selected_kind := str(buildings[cell]["type"])
+		if DEFS.has(selected_kind) and bool(DEFS[selected_kind].get("exchange_center", false)):
+			build_info_placed_mode = false
+			_show_exchange_panel()
+			return
 	build_info_placed_mode = true
 	build_info_placed_cell = cell
 	build_info_kind = ""
@@ -2693,21 +2899,31 @@ func _format_payback_hours(hours: float) -> String:
 
 func _commercial_profitability_lines(kind: String, def: Dictionary) -> Array[String]:
 	var lines: Array[String] = []
-	if not (def["cat"] in ["proximite", "commercial", "entreprise", "usine"] or def.get("commercial", false)):
+	if not Commercial.is_commercial(def):
 		return lines
-	var daily_cost := float(Utilities.cost_for_building(kind, def)["total"])
-	var values := Construction.profitability(def, daily_cost)
+	var pseudo_building := {"type": kind, "level": 1}
+	var values := Commercial.evaluate_building(kind, def, pseudo_building, Vector2i(-1, -1), buildings, DEFS, population, bonheur, level, utility_services)
+	var fixed: Dictionary = values["fixed_costs"]
 	lines.append("RENTABILITÉ DU COMMERCE")
 	lines.append("Prix de construction : %s" % Economy.format_money(int(def["cost"])))
-	if float(values["income"]) <= 0.0:
-		lines.append("Revenus : aucun - rentabilisation non applicable")
-		return lines
-	lines.append("Revenus générés : %s / cycle" % Economy.format_money(int(values["income"])))
+	lines.append("Clients estimés : %.1f / cycle" % float(values["customers"]))
+	lines.append("Panier moyen : %s" % Economy.format_exact(float(values["profile"]["basket"])))
+	lines.append("Chiffre d'affaires : %s / cycle" % Economy.format_exact(float(values["revenue"])))
+	lines.append("Coût des marchandises : %s / cycle" % Economy.format_exact(float(values["goods_cost"])))
+	lines.append("Salaires : %s/jour - Fonctionnement : %s/jour" % [Economy.format_exact(float(fixed.get("personnel", 0.0))), Economy.format_exact(float(fixed.get("operating", 0.0)))])
+	lines.append("Entretien : %s/jour - Équipements : %s/jour" % [Economy.format_exact(float(fixed.get("maintenance", 0.0))), Economy.format_exact(float(fixed.get("equipment", 0.0)))])
+	lines.append("Charges de ressources : %s/jour" % Economy.format_exact(float(values["resource_daily"])))
+	for resource in Utilities.RESOURCE_KEYS:
+		var resource_cost: Dictionary = values["resource_costs"][resource]
+		if float(resource_cost["quantity"]) <= 0.0:
+			continue
+		lines.append("• %s : %.2f %s/jour - %s%s" % [Utilities.RESOURCE_NAMES[resource], float(resource_cost["quantity"]), Utilities.RESOURCE_UNITS[resource], Economy.format_exact(float(resource_cost["total"])), " dont importé déjà payé" if float(resource_cost["imported"]) > 0.01 else ""])
+	lines.append("Recette actuelle : %s / cycle" % Economy.format_money(int(values["revenue"])))
 	lines.append("Fréquence : toutes les %s de jeu" % Construction.format_minutes(float(values["cycle_minutes"])))
-	lines.append("Revenus bruts par heure de jeu : %s" % Economy.format_exact(float(values["hourly_gross"])))
+	lines.append("Charges journalières : %s" % Economy.format_exact(float(values["fixed_daily"]) + float(values["resource_daily"])))
 	lines.append("Bénéfice net estimé : %s / cycle" % Economy.format_exact(float(values["net_cycle"])))
-	lines.append("Bénéfice net par heure de jeu : %s" % Economy.format_exact(float(values["hourly_net"])))
-	lines.append("Charges journalières : %s" % Economy.format_exact(daily_cost))
+	lines.append("Bénéfice net par jour : %s" % Economy.format_exact(float(values["daily_net"])))
+	lines.append("Bénéfice net par heure de jeu : %s" % Economy.format_exact(float(values["net_hourly"])))
 	lines.append("Rentabilisation brute : %s" % _format_payback_hours(float(values["payback_hours_gross"])))
 	lines.append("Temps de rentabilisation nette estimé : %s" % _format_payback_hours(float(values["payback_hours_net"])))
 	return lines
@@ -4628,12 +4844,23 @@ func _produce(delta: float) -> void:
 		while b["progress"] >= time:
 			b["progress"] -= time
 			var gain: int = int(def["income"]) * b["level"]
-			if def.get("collective_residence", false):
-				gain = int(Utilities.housing_residents_for_cell(buildings, DEFS, cell, population) * POP_TAX_PER_HABITANT)
-			if def.get("population_tax", false):
-				gain = population * POP_TAX_PER_HABITANT
-			if def["random"]:
-				gain = int(gain * rng.randf_range(0.5, 1.5))
+			var goods_cost := 0.0
+			if Commercial.is_commercial(def):
+				var commercial_result := Commercial.evaluate_building(str(b["type"]), def, b, cell, buildings, DEFS, population, bonheur, level, utility_services)
+				gain = int(commercial_result["revenue"])
+				goods_cost = float(commercial_result["goods_cost"])
+				if def["random"]:
+					gain = int(gain * rng.randf_range(0.5, 1.5))
+					goods_cost = float(gain) * float(commercial_result["goods_ratio"])
+				b["pending_goods_cost"] = float(b.get("pending_goods_cost", 0.0)) + goods_cost
+				utility_services.record_commercial_goods_cost(goods_cost)
+			else:
+				if def.get("collective_residence", false):
+					gain = int(Utilities.housing_residents_for_cell(buildings, DEFS, cell, population) * POP_TAX_PER_HABITANT)
+				if def.get("population_tax", false):
+					gain = population * POP_TAX_PER_HABITANT
+				if def["random"]:
+					gain = int(gain * rng.randf_range(0.5, 1.5))
 			if gain > 0:
 				b["pending"] += gain
 				if def["cat"] != "habitation":
@@ -4710,6 +4937,7 @@ func _collect_building(cell: Vector2i) -> void:
 	total_collected += gain
 	var xp_gain := 0 if _is_voirie_type(str(b["type"])) else 2 + int(gain / 25)
 	b["pending"] = 0
+	b["pending_goods_cost"] = 0.0
 	b["coin"].visible = false
 	if xp_gain > 0:
 		_message("Revenus collectes : +%s  (+%d XP)" % [Economy.format_money(gain), xp_gain])
@@ -7394,6 +7622,12 @@ func _icon_for(kind: String) -> ImageTexture:
 			for x in [10, 21, 32]:
 				_icon_rect(img, x, 22, 7, 18, Color(0.20, 0.27, 0.31))
 			_icon_rect(img, 8, 14, 32, 4, Color(0.08, 0.30, 0.62))
+	elif kind == "centre_echanges":
+		_icon_rect(img, 8, 20, 32, 20, Color(0.72, 0.70, 0.62))
+		_icon_rect(img, 5, 16, 38, 5, Color(0.30, 0.40, 0.48))
+		for x in [12, 20, 28, 36]:
+			_icon_rect(img, x, 22, 3, 15, Color(0.92, 0.89, 0.78))
+		_icon_circle(img, 24, 10, 6, Color(0.30, 0.55, 0.68))
 	elif DEFS.has(kind) and DEFS[kind].get("content_model", false):
 		var content_def: Dictionary = DEFS[kind]
 		if content_def.get("collective_residence", false):
@@ -7869,6 +8103,7 @@ func save_game() -> void:
 		"performance_fps_mode": performance_fps_mode,
 		"traffic": _traffic_to_dict(),
 		"transport": transport_system.to_dict(),
+		"exchange": exchange_system.to_dict(),
 		"saved_at_unix": Time.get_unix_time_from_system(),
 		"protected_population_floor": protected_population_floor,
 		"population_departure_active": population_departure_active,
@@ -7887,6 +8122,7 @@ func save_game() -> void:
 			"bridge": bool(b.get("bridge", false)),
 			"progress": b["progress"],
 			"pending": b["pending"],
+			"pending_goods_cost": float(b.get("pending_goods_cost", 0.0)),
 			"construction_start": float(b.get("construction_start", 0.0)),
 			"construction_duration": float(b.get("construction_duration", 0.0)),
 			"construction_complete": bool(b.get("construction_complete", true)),
@@ -7933,6 +8169,7 @@ func load_game() -> void:
 	var parsed = JSON.parse_string(text)
 	if parsed == null or not parsed is Dictionary:
 		return
+	var had_saved_balance: bool = parsed.has("argent")
 	_clear_traffic_agents()
 	_transport_clear_parked_nodes()
 	var legacy_migration := int(parsed.get("save_version", 1)) < Economy.SAVE_VERSION
@@ -8028,6 +8265,7 @@ func load_game() -> void:
 			"node": node,
 			"progress": float(entry.get("progress", 0.0)),
 			"pending": int(def.get("income", 0)) * lvl if legacy_migration and float(def.get("time", 0.0)) > 0.0 else int(entry.get("pending", 0)),
+			"pending_goods_cost": float(entry.get("pending_goods_cost", 0.0)),
 			"coin": null,
 			"level": lvl,
 			"rotation": rotation,
@@ -8080,7 +8318,8 @@ func load_game() -> void:
 	_apply_offline_construction_time(parsed)
 	_update_constructions(false)
 	if legacy_migration:
-		argent = Economy.migrate_legacy_balance(buildings, DEFS, true)
+		if not had_saved_balance:
+			argent = Economy.migrate_legacy_balance(buildings, DEFS, true)
 		total_collected = 0
 		for cell in buildings:
 			total_collected += int(buildings[cell].get("pending", 0))
@@ -8095,6 +8334,10 @@ func load_game() -> void:
 		tutorial_flags = parsed["tutorial"].get("flags", {}).duplicate(true)
 	last_population_game_minute = float(utility_services.day - 1) * Utilities.DAY_MINUTES + utility_services.minute
 	_update_utility_services(0.0)
+	if parsed.has("exchange") and parsed["exchange"] is Dictionary:
+		exchange_system.from_dict(parsed["exchange"])
+	else:
+		exchange_system.reset()
 	if not map_migrated and parsed.has("transport") and parsed["transport"] is Dictionary:
 		transport_system.from_dict(parsed["transport"])
 	else:
@@ -8467,17 +8710,25 @@ func _close_info() -> void:
 	info_panel.visible = false
 
 
-func _building_income(b: Dictionary) -> int:
+func _building_income(b: Dictionary, cell: Vector2i = Vector2i(-1, -1)) -> int:
 	var def: Dictionary = DEFS[b["type"]]
 	if def.get("population_tax", false):
 		return population * POP_TAX_PER_HABITANT
+	if Commercial.is_commercial(def):
+		var result := Commercial.evaluate_building(str(b["type"]), def, b, cell, buildings, DEFS, population, bonheur, level, utility_services)
+		return int(result["revenue"])
 	return int(def["income"]) * int(b["level"])
 
 
-func _building_income_next(b: Dictionary) -> int:
+func _building_income_next(b: Dictionary, cell: Vector2i = Vector2i(-1, -1)) -> int:
 	var def: Dictionary = DEFS[b["type"]]
 	if def.get("population_tax", false):
 		return population * POP_TAX_PER_HABITANT
+	if Commercial.is_commercial(def):
+		var next_building := b.duplicate(true)
+		next_building["level"] = int(b["level"]) + 1
+		var result := Commercial.evaluate_building(str(b["type"]), def, next_building, cell, buildings, DEFS, population, bonheur, level, utility_services)
+		return int(result["revenue"])
 	return int(def["income"]) * (int(b["level"]) + 1)
 
 
@@ -8533,7 +8784,7 @@ func _open_building_info(cell: Vector2i) -> void:
 			info_level.text = "Niveau %d / 10 - %s - %d habitants" % [lvl, def["name"], _housing_population(lvl)]
 		else:
 			info_level.text = "Niveau %d / 10 - %s" % [lvl, def["name"]]
-		info_income.text = "Recette actuelle : %s / cycle (%d s)" % [Economy.format_money(_building_income(b)), int(def["time"])]
+		info_income.text = "Recette actuelle : %s / cycle (%d s)" % [Economy.format_money(_building_income(b, info_cell)), int(def["time"])]
 		info_countdown.visible = true
 		_update_countdown_label(b)
 		if def["random"]:
@@ -8541,7 +8792,7 @@ func _open_building_info(cell: Vector2i) -> void:
 		if lvl < 10:
 			var cost := Economy.upgrade_cost(def, lvl)
 			info_cost.text = "Coût prochain niveau : %s" % Economy.format_money(cost)
-			info_next.text = "Recette niveau %d : %s / cycle" % [lvl + 1, Economy.format_money(_building_income_next(b))]
+			info_next.text = "Recette niveau %d : %s / cycle" % [lvl + 1, Economy.format_money(_building_income_next(b, info_cell))]
 			upgrade_button.visible = true
 			upgrade_button.text = "Améliorer (%s)" % Economy.format_money(cost)
 			upgrade_button.disabled = argent < cost
@@ -8586,6 +8837,12 @@ func _update_building_charges_info(b: Dictionary, def: Dictionary) -> void:
 		for resource in Utilities.RESOURCE_KEYS:
 			if use.has(resource):
 				lines.append("• %s : %.2f %s/jour" % [Utilities.RESOURCE_NAMES[resource], float(use[resource]), Utilities.RESOURCE_UNITS[resource]])
+	if Commercial.is_commercial(def):
+		var commercial_result := Commercial.evaluate_building(kind, def, b, info_cell, buildings, DEFS, population, bonheur, level, utility_services)
+		lines.append("Clients estimés : %.1f / cycle" % float(commercial_result["customers"]))
+		lines.append("Chiffre d'affaires : %s / cycle" % Economy.format_exact(float(commercial_result["revenue"])))
+		lines.append("Coût des marchandises : %s / cycle" % Economy.format_exact(float(commercial_result["goods_cost"])))
+		lines.append("Bénéfice net estimé : %s / cycle" % Economy.format_exact(float(commercial_result["net_cycle"])))
 	info_charges.text = "\n".join(lines)
 	info_charges.visible = not lines.is_empty()
 
@@ -8641,10 +8898,11 @@ func _open_public_services_info() -> void:
 	for child in services_box.get_children():
 		services_box.remove_child(child)
 		child.queue_free()
-	var tabs := HBoxContainer.new()
+	var tabs := GridContainer.new()
+	tabs.columns = 3
 	tabs.add_theme_constant_override("separation", 5)
 	services_box.add_child(tabs)
-	for tab in [["overview", "VUE GÉNÉRALE"], ["services", "SERVICES PUBLICS"], ["population", "POPULATION"], ["finances", "FINANCES MUNICIPALES"]]:
+	for tab in [["overview", "VUE GÉNÉRALE"], ["services", "SERVICES PUBLICS"], ["population", "POPULATION"], ["commerces", "COMMERCES"], ["finances", "FINANCES MUNICIPALES"]]:
 		var button := _make_tool_button(str(tab[1]), 15)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.pressed.connect(_set_mairie_tab.bind(str(tab[0])))
@@ -8661,6 +8919,8 @@ func _open_public_services_info() -> void:
 		_mairie_services_content(content, report)
 	elif mairie_tab == "population":
 		_mairie_population_content(content)
+	elif mairie_tab == "commerces":
+		_mairie_commerces_content(content)
 	elif mairie_tab == "finances":
 		_mairie_finances_content(content, report)
 	else:
@@ -8764,11 +9024,58 @@ func _mairie_population_content(content: VBoxContainer) -> void:
 	_mairie_label(content, "Les résidences consomment selon leur taux d'occupation réel.")
 
 
+func _mairie_commerces_content(content: VBoxContainer) -> void:
+	_mairie_label(content, "GESTION ÉCONOMIQUE DES COMMERCES")
+	var count := 0
+	var total_revenue := 0.0
+	var total_expenses := 0.0
+	var total_net := 0.0
+	var total_clients := 0.0
+	for cell in buildings:
+		var b: Dictionary = buildings[cell]
+		var kind := str(b.get("type", ""))
+		if not DEFS.has(kind):
+			continue
+		var def: Dictionary = DEFS[kind]
+		if not Commercial.is_commercial(def) or not Construction.is_operational(b, _current_game_minute()):
+			continue
+		var result := Commercial.evaluate_building(kind, def, b, cell, buildings, DEFS, population, bonheur, level, utility_services)
+		var cycle_minutes := maxf(1.0, float(result["cycle_minutes"]))
+		var day_factor := 1440.0 / cycle_minutes
+		var revenue_daily := float(result["daily_revenue"])
+		var goods_daily := float(result["goods_cost"]) * day_factor
+		var expenses_daily := goods_daily + float(result["fixed_daily"]) + float(result["resource_daily"])
+		var net_daily := float(result["daily_net"])
+		var clients_daily := float(result["customers"]) * day_factor
+		total_revenue += revenue_daily
+		total_expenses += expenses_daily
+		total_net += net_daily
+		total_clients += clients_daily
+		count += 1
+		_mairie_label(content, "[b]%s - niveau %d[/b]" % [building_display_name(kind, int(b.get("level", 1))), int(b.get("level", 1))])
+		_mairie_label(content, "Clients : %.1f/jour (%.1f/cycle) - Chiffre d'affaires : %s/jour" % [clients_daily, float(result["customers"]), Economy.format_exact(revenue_daily)])
+		_mairie_label(content, "Marchandises : %s/jour - Salaires : %s/jour" % [Economy.format_exact(goods_daily), Economy.format_exact(float(result["fixed_costs"]["personnel"]))])
+		_mairie_label(content, "Énergie, eau et gaz : %s/jour - Autres charges : %s/jour" % [Economy.format_exact(float(result["resource_daily"])), Economy.format_exact(float(result["fixed_costs"]["operating"]) + float(result["fixed_costs"]["maintenance"]) + float(result["fixed_costs"]["equipment"]))])
+		_mairie_label(content, "Dépenses totales : %s/jour - Bénéfice net : %s/jour" % [Economy.format_exact(expenses_daily), Economy.format_exact(net_daily)])
+		_mairie_label(content, "Rentabilité : %s - %s" % ["rentable" if net_daily >= 0.0 else "déficitaire", _format_payback_hours(float(result["payback_hours_net"]))])
+		if float(result["imported_resource_daily"]) > 0.01:
+			_mairie_label(content, "Dont ressources importées déjà payées : %s/jour" % Economy.format_exact(float(result["imported_resource_daily"])))
+	if count == 0:
+		_mairie_label(content, "Aucun commerce en service.")
+	else:
+		_mairie_label(content, "[b]TOTAL %d établissement(s)[/b]" % count)
+		_mairie_label(content, "Clients : %.1f/jour - Chiffre d'affaires : %s/jour" % [total_clients, Economy.format_exact(total_revenue)])
+		_mairie_label(content, "Dépenses : %s/jour - Bénéfice net : %s/jour" % [Economy.format_exact(total_expenses), Economy.format_exact(total_net)])
+
+
 func _mairie_finances_content(content: VBoxContainer, report: Dictionary) -> void:
 	_mairie_label(content, "Solde : %s" % Economy.format_money(argent))
 	_mairie_label(content, "Charges journalières totales : %s" % Economy.format_exact(float(report["total_daily_cost"])))
 	if float(report.get("other_daily_cost", 0.0)) > 0.01:
 		_mairie_label(content, "Aménagement, résidences et commerces : %s" % Economy.format_exact(float(report["other_daily_cost"])))
+	_mairie_label(content, "Achats interurbains aujourd'hui : %s" % Economy.format_exact(exchange_system.daily_cost(utility_services.day)))
+	if float(report.get("pending_commercial_goods_cost", 0.0)) > 0.01:
+		_mairie_label(content, "Marchandises en attente de facturation : %s" % Economy.format_exact(float(report["pending_commercial_goods_cost"])))
 	for category in Utilities.SERVICE_CATEGORIES:
 		var bucket: Dictionary = report["costs"][category]
 		if bool(report["coverage"][category]["active"]):
@@ -8894,7 +9201,13 @@ func _filter_defs() -> void:
 			var group: String = Utilities.UTILITY_DEFS[key]["group"]
 			CATEGORIES["services_publics"][group].append(key)
 			CATEGORIES["utilities"][group].append(key)
-	CATEGORIES["gouvernement"] = ["mairie"]
+	CATEGORIES["gouvernement"] = ["mairie", "centre_echanges"]
+	DEFS["centre_echanges"] = {
+		"name": "Centre des échanges interurbains", "cat": "gouvernement", "menu_cat": "gouvernement",
+		"cost": 0, "xp": 0, "unlock": 1, "time": 0.0, "income": 0, "random": false,
+		"size": 6, "size_x": 6, "size_z": 5, "content_model": true,
+		"exchange_center": true, "construction_minutes": 0.0
+	}
 
 
 func _is_river_tool(type: String) -> bool:
@@ -9014,8 +9327,23 @@ func _apply_economy_config() -> void:
 				def["income"] = Economy.income_for(def, kind)
 		if def.get("utility", false) or def.get("public_service", false) or def.get("urban_maintenance", false) or def.get("collective_residence", false) or category in ["proximite", "commercial", "entreprise", "usine"]:
 			var breakdown := Economy.cost_breakdown(kind, int(def["cost"]))
+			var profile := Commercial.profile_for(kind, def) if Commercial.is_commercial(def) else {}
+			if not profile.is_empty():
+				def["resource_multiplier"] = float(profile["resource_multiplier"])
+				def["gas_multiplier"] = float(profile["gas_multiplier"])
 			for field in breakdown:
-				def[field] = breakdown[field]
+				var multiplier := 1.0
+				if not profile.is_empty():
+					if field == "personnel":
+						multiplier = float(profile["wage_multiplier"])
+					elif field == "maintenance":
+						multiplier = float(profile["maintenance_multiplier"])
+					elif field == "operating":
+						multiplier = float(profile["operating_multiplier"])
+				def[field] = float(breakdown[field]) * multiplier
+		if Commercial.is_commercial(def):
+			def["previous_income"] = int(def.get("income", 0))
+			def["income"] = Commercial.reference_income(kind, def)
 		if _is_voirie_type(kind):
 			def["xp"] = 0
 			def["construction_minutes"] = 0.0

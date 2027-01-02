@@ -3,6 +3,7 @@ extends RefCounted
 const Economy = preload("res://scripts/economy_config.gd")
 const Utilities = preload("res://scripts/utility_services.gd")
 const Construction = preload("res://scripts/construction_config.gd")
+const Commercial = preload("res://scripts/commercial_config.gd")
 
 
 static func text_for_building(cell: Vector2i, b: Dictionary, buildings: Dictionary, defs: Dictionary, utilities, population: int, happiness: int, player_level: int, current_minute: float, category_name: String, report_override: Dictionary = {}) -> String:
@@ -17,6 +18,12 @@ static func text_for_building(cell: Vector2i, b: Dictionary, buildings: Dictiona
 	var residents := 0.0
 	if str(def.get("cat", "")) == "habitation":
 		residents = Utilities.housing_residents_for_cell(buildings, defs, cell, population)
+	var commercial_result := {}
+	if Commercial.is_commercial(def):
+		commercial_result = Commercial.evaluate_building(kind, def, b, cell, buildings, defs, population, happiness, player_level, utilities)
+	var current_income := _current_income(def, b, population, residents)
+	if not commercial_result.is_empty():
+		current_income = int(commercial_result["revenue"])
 	var lines: Array[String] = []
 	lines.append("Catégorie : %s" % category_name)
 	lines.append("Emprise : %d × %d cases" % [int(def.get("size_x", def.get("size", 1))), int(def.get("size_z", def.get("size", 1)))])
@@ -26,7 +33,7 @@ static func text_for_building(cell: Vector2i, b: Dictionary, buildings: Dictiona
 	if not Construction.is_operational(b, current_minute):
 		var remaining := Construction.remaining_minutes(b, current_minute)
 		situation.append("Avancement : %.0f %% - Temps restant : %s" % [Construction.progress_ratio(b, current_minute) * 100.0, _format_seconds(remaining * 60.0)])
-	elif float(def.get("time", 0.0)) > 0.0 and _current_income(def, b, population, residents) > 0:
+	elif float(def.get("time", 0.0)) > 0.0 and current_income > 0:
 		var remaining_cycle := maxf(0.0, float(def["time"]) - float(b.get("progress", 0.0)))
 		situation.append("Prochain revenu : dans %s" % _format_seconds(remaining_cycle))
 	_append_section(lines, "SITUATION ACTUELLE", situation)
@@ -34,10 +41,10 @@ static func text_for_building(cell: Vector2i, b: Dictionary, buildings: Dictiona
 	_append_resources(resources, cell, b, def, buildings, utilities, population, player_level, report, residents)
 	_append_section(lines, "CAPACITÉS ET RESSOURCES", resources)
 	var characteristics: Array[String] = []
-	_append_characteristics(characteristics, b, def, buildings, utilities, population, happiness, player_level, report, residents, level)
+	_append_characteristics(characteristics, b, def, buildings, utilities, population, happiness, player_level, report, residents, level, commercial_result)
 	_append_section(lines, "CARACTÉRISTIQUES", characteristics)
 	var economy: Array[String] = []
-	_append_economy(economy, b, def, utilities, population, residents)
+	_append_economy(economy, b, def, utilities, population, residents, commercial_result)
 	_append_section(lines, "ÉCONOMIE ET ENTRETIEN", economy)
 	return "\n".join(lines)
 
@@ -112,6 +119,9 @@ static func _append_resources(lines: Array[String], cell: Vector2i, b: Dictionar
 			lines.append("Capacité de stockage de cet objet : %.2f %s" % [float(def["storage"]), unit])
 		var current_available := float(utilities.available.get(group, 0.0))
 		lines.append("Quantité municipale disponible : %.2f %s" % [current_available, unit])
+		var imported_available := float(utilities.imported_available.get(group, 0.0))
+		if imported_available > 0.01:
+			lines.append("Dont stock importé : %.2f %s (déjà payé)" % [imported_available, unit])
 		var storage_map: Dictionary = report.get("storage", {})
 		var storage_capacity := float(storage_map.get(group, 0.0))
 		lines.append("Capacité de stockage municipale : %.2f %s" % [storage_capacity, unit])
@@ -134,7 +144,7 @@ static func _append_resources(lines: Array[String], cell: Vector2i, b: Dictionar
 		lines.append("Déficit du réseau : %.2f %s/jour" % [float(coverage.get("deficit", 0.0)), unit])
 
 
-static func _append_characteristics(lines: Array[String], b: Dictionary, def: Dictionary, buildings: Dictionary, utilities, population: int, happiness: int, player_level: int, report: Dictionary, residents: float, level: int) -> void:
+static func _append_characteristics(lines: Array[String], b: Dictionary, def: Dictionary, buildings: Dictionary, utilities, population: int, happiness: int, player_level: int, report: Dictionary, residents: float, level: int, commercial_result: Dictionary = {}) -> void:
 	var kind := str(b.get("type", ""))
 	var category := str(def.get("cat", ""))
 	if category == "habitation":
@@ -144,14 +154,14 @@ static func _append_characteristics(lines: Array[String], b: Dictionary, def: Di
 		lines.append("Capacité maximale : %d habitants" % maximum)
 		lines.append("Habitants installés : %.0f / %d (%.0f %%)" % [residents, maximum, residents / float(maxi(1, maximum)) * 100.0])
 		lines.append("Bonheur municipal : %d %%" % happiness)
-	elif category in ["proximite", "commercial", "entreprise", "usine"]:
+	elif category in ["proximite", "commercial", "entreprise", "usine"] or def.get("commercial", false):
 		if float(def.get("time", 0.0)) > 0.0:
 			lines.append("Cycle de production : %s de jeu" % Construction.format_minutes(float(def["time"]) * Construction.GAME_MINUTES_PER_REAL_SECOND))
-			var income := _current_income(def, b, population, residents)
-			if income > 0:
-				lines.append("Recette de référence : %s / cycle" % Economy.format_money(income))
+			if not commercial_result.is_empty():
+				lines.append("Clients estimés : %.1f / cycle" % float(commercial_result["customers"]))
+				lines.append("Recette de référence : %s / cycle" % Economy.format_money(int(commercial_result["revenue"])))
 		if bool(def.get("random", false)):
-			lines.append("Recette variable selon le cycle")
+			lines.append("Recette variable selon la fréquentation et le cycle")
 	var service_category := Utilities.category_for_building(kind, def)
 	if service_category in ["pompiers", "police", "sante", "education"]:
 		var own_coverage := Utilities.coverage_for_kind(kind)
@@ -175,19 +185,36 @@ static func _append_characteristics(lines: Array[String], b: Dictionary, def: Di
 		lines.append("Charges journalières municipales : %s" % Economy.format_exact(float(report.get("total_daily_cost", 0.0))))
 
 
-static func _append_economy(lines: Array[String], b: Dictionary, def: Dictionary, utilities, population: int, residents: float) -> void:
+static func _append_economy(lines: Array[String], b: Dictionary, def: Dictionary, utilities, population: int, residents: float, commercial_result: Dictionary = {}) -> void:
 	var kind := str(b.get("type", ""))
 	var cost: Dictionary = Utilities.cost_for_building(kind, def)
-	if float(cost.get("total", 0.0)) > 0.0:
-		lines.append("Charges journalières : %s/jour" % Economy.format_exact(float(cost["total"])))
-		lines.append("Fonctionnement : %s - Entretien : %s" % [Economy.format_exact(float(cost["operating"])), Economy.format_exact(float(cost["maintenance"]))])
-		lines.append("Personnel : %s - Équipements : %s" % [Economy.format_exact(float(cost["personnel"])), Economy.format_exact(float(cost["equipment"]))])
-	var income := _current_income(def, b, population, residents)
-	if income > 0 and float(def.get("time", 0.0)) > 0.0:
-		lines.append("Recette actuelle : %s / cycle" % Economy.format_money(income))
-		var cycle_minutes := float(def["time"]) * Construction.GAME_MINUTES_PER_REAL_SECOND
-		var net_cycle := float(income) - float(cost.get("total", 0.0)) * cycle_minutes / 1440.0
-		lines.append("Bénéfice net estimé : %s / cycle" % Economy.format_exact(net_cycle))
+	if not commercial_result.is_empty():
+		lines.append("Charges journalières : %s/jour" % Economy.format_exact(float(commercial_result["fixed_daily"]) + float(commercial_result["resource_daily"])))
+		lines.append("Salaires : %s - Fonctionnement : %s" % [Economy.format_exact(float(cost["personnel"])), Economy.format_exact(float(cost["operating"]))])
+		lines.append("Entretien : %s - Équipements : %s" % [Economy.format_exact(float(cost["maintenance"])), Economy.format_exact(float(cost["equipment"]))])
+		lines.append("Clients estimés : %.1f / cycle" % float(commercial_result["customers"]))
+		lines.append("Chiffre d'affaires : %s / cycle" % Economy.format_exact(float(commercial_result["revenue"])))
+		lines.append("Recette actuelle : %s / cycle" % Economy.format_money(int(commercial_result["revenue"])))
+		lines.append("Coût des marchandises : %s / cycle" % Economy.format_exact(float(commercial_result["goods_cost"])))
+		lines.append("Charges de ressources : %s/jour" % Economy.format_exact(float(commercial_result["resource_daily"])))
+		for resource in Utilities.RESOURCE_KEYS:
+			var resource_cost: Dictionary = commercial_result["resource_costs"][resource]
+			if float(resource_cost["quantity"]) <= 0.0:
+				continue
+			lines.append("• %s : %s%s" % [Utilities.RESOURCE_NAMES[resource], Economy.format_exact(float(resource_cost["total"])), " dont importé déjà payé" if float(resource_cost["imported"]) > 0.01 else ""])
+		lines.append("Bénéfice net estimé : %s / cycle" % Economy.format_exact(float(commercial_result["net_cycle"])))
+		lines.append("Bénéfice net par jour : %s" % Economy.format_exact(float(commercial_result["daily_net"])))
+	else:
+		if float(cost.get("total", 0.0)) > 0.0:
+			lines.append("Charges journalières : %s/jour" % Economy.format_exact(float(cost["total"])))
+			lines.append("Fonctionnement : %s - Entretien : %s" % [Economy.format_exact(float(cost["operating"])), Economy.format_exact(float(cost["maintenance"]))])
+			lines.append("Personnel : %s - Équipements : %s" % [Economy.format_exact(float(cost["personnel"])), Economy.format_exact(float(cost["equipment"]))])
+		var income := _current_income(def, b, population, residents)
+		if income > 0 and float(def.get("time", 0.0)) > 0.0:
+			lines.append("Recette actuelle : %s / cycle" % Economy.format_money(income))
+			var cycle_minutes := float(def["time"]) * Construction.GAME_MINUTES_PER_REAL_SECOND
+			var net_cycle := float(income) - float(cost.get("total", 0.0)) * cycle_minutes / 1440.0
+			lines.append("Bénéfice net estimé : %s / cycle" % Economy.format_exact(net_cycle))
 	var pending := int(b.get("pending", 0))
 	if pending > 0:
 		if str(def.get("cat", "")) == "habitation":

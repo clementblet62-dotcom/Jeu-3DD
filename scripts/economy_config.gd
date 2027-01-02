@@ -65,6 +65,7 @@ const PRICES := {
 	"tech": 1200000,
 	"usine": 2000000,
 	"mairie": 0,
+	"centre_echanges": 0,
 	"ecole": 5000000,
 	"college": 15000000,
 	"universite": 25000000,

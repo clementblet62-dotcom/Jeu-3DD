@@ -33,6 +33,8 @@ const EXPLICIT_MINUTES := {
 
 
 static func duration_for_def(kind: String, def: Dictionary) -> float:
+	if kind == "centre_echanges":
+		return 0.0
 	if def.has("construction_minutes"):
 		return clampf(float(def["construction_minutes"]), 1.0, MAX_CONSTRUCTION_MINUTES)
 	if EXPLICIT_MINUTES.has(kind):
