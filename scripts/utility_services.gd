@@ -139,6 +139,22 @@ func _zero_map() -> Dictionary:
 	return {"electricity": 0.0, "water": 0.0, "gas": 0.0}
 
 
+static func _ensure_supply_ledger(b: Dictionary) -> void:
+	if not b.get("resource_supplied", null) is Dictionary:
+		b["resource_supplied"] = {}
+	if not b.get("resource_imported_supplied", null) is Dictionary:
+		b["resource_imported_supplied"] = {}
+
+
+static func _record_supply(b: Dictionary, resource: String, delivered: float, imported: float) -> void:
+	_ensure_supply_ledger(b)
+	b["resource_supply_recorded"] = true
+	var supplied := maxf(0.0, float(b["resource_supplied"].get(resource, 0.0)) + delivered)
+	var imported_supplied := clampf(float(b["resource_imported_supplied"].get(resource, 0.0)) + imported, 0.0, supplied)
+	b["resource_supplied"][resource] = supplied
+	b["resource_imported_supplied"][resource] = imported_supplied
+
+
 func add_imported_stock(resource: String, quantity: float) -> void:
 	if not RESOURCE_KEYS.has(resource) or quantity <= 0.0:
 		return
@@ -269,6 +285,7 @@ func calculate_report(buildings: Dictionary, defs: Dictionary, population_value:
 		"consumption": _zero_map(),
 		"municipal_consumption": _zero_map(),
 		"private_consumption": _zero_map(),
+		"resource_consumers": [],
 		"maintenance": _zero_map(),
 		"costs": empty_costs(),
 		"infrastructures": [],
@@ -349,6 +366,8 @@ func calculate_report(buildings: Dictionary, defs: Dictionary, population_value:
 			total_housing_capacity += capacity
 		if def.get("utility", false) or def["cat"] == "proximite" or def["cat"] == "commercial" or def["cat"] == "entreprise" or def["cat"] == "usine" or def["cat"] == "services_publics":
 			var use := building_consumption(kind, def, building_level, 1.0, report["gas_active"])
+			_ensure_supply_ledger(b)
+			report["resource_consumers"].append({"building": b, "demand": use.duplicate(true)})
 			for resource in use:
 				report["consumption"][resource] += float(use[resource])
 				if private_commercial:
@@ -360,6 +379,9 @@ func calculate_report(buildings: Dictionary, defs: Dictionary, population_value:
 			var residents := float(population_value) * float(item["capacity"]) / float(total_housing_capacity)
 			var kind: String = buildings[item["cell"]]["type"]
 			var use := building_consumption(kind, defs[kind], float(item["level"]), residents, report["gas_active"])
+			var housing_building: Dictionary = buildings[item["cell"]]
+			_ensure_supply_ledger(housing_building)
+			report["resource_consumers"].append({"building": housing_building, "demand": use.duplicate(true)})
 			for resource in use:
 				report["consumption"][resource] += float(use[resource])
 				report["municipal_consumption"][resource] += float(use[resource])
@@ -603,6 +625,13 @@ func _integrate(minutes_value: float, report: Dictionary) -> void:
 		daily_consumption[resource] += delivered_amount
 		daily_municipal_imported_consumption[resource] += imported_used * municipal_ratio
 		daily_municipal_consumption[resource] += delivered_amount * municipal_ratio
+		for consumer in report.get("resource_consumers", []):
+			var target: Dictionary = consumer.get("building", {})
+			var consumer_demand := maxf(0.0, float(consumer.get("demand", {}).get(resource, 0.0)))
+			if target.is_empty() or consumer_demand <= 0.0 or demand <= 0.0:
+				continue
+			var share := consumer_demand * fraction / demand
+			_record_supply(target, resource, delivered_amount * share, imported_used * share)
 		if demand > 0.01:
 			shortage[resource] = clampf((demand_amount - delivered_amount) / maxf(demand_amount, 0.000001), 0.0, 1.0)
 		else:

@@ -2907,6 +2907,8 @@ func _commercial_profitability_lines(kind: String, def: Dictionary) -> Array[Str
 	var pseudo_building := {"type": kind, "level": 1}
 	var values := Commercial.evaluate_building(kind, def, pseudo_building, Vector2i(-1, -1), buildings, DEFS, population, bonheur, level, utility_services)
 	var fixed: Dictionary = values["fixed_costs"]
+	var private_account := bool(values.get("private_account", true))
+	var chargeable_resource_daily := float(values["local_resource_daily"]) if private_account else float(values["resource_daily"])
 	lines.append("RENTABILITÉ DU COMMERCE")
 	lines.append("Prix de construction : %s" % Economy.format_money(int(def["cost"])))
 	lines.append("Clients estimés : %.1f / cycle" % float(values["customers"]))
@@ -2919,6 +2921,8 @@ func _commercial_profitability_lines(kind: String, def: Dictionary) -> Array[Str
 	lines.append("Salaires : %s/jour - Fonctionnement : %s/jour" % [Economy.format_exact(float(fixed.get("personnel", 0.0))), Economy.format_exact(float(fixed.get("operating", 0.0)))])
 	lines.append("Entretien : %s/jour - Équipements : %s/jour" % [Economy.format_exact(float(fixed.get("maintenance", 0.0))), Economy.format_exact(float(fixed.get("equipment", 0.0)))])
 	lines.append("Charges de ressources : %s/jour" % Economy.format_exact(float(values["resource_daily"])))
+	lines.append("Dont ressources locales facturées : %s/jour" % Economy.format_exact(float(values["local_resource_daily"])))
+	lines.append("Dont importations déjà payées, exclues du net privé : %s/jour" % Economy.format_exact(float(values["imported_resource_daily"])))
 	for resource in Utilities.RESOURCE_KEYS:
 		var resource_cost: Dictionary = values["resource_costs"][resource]
 		if float(resource_cost["quantity"]) <= 0.0:
@@ -2926,7 +2930,7 @@ func _commercial_profitability_lines(kind: String, def: Dictionary) -> Array[Str
 		lines.append("• %s : %.2f %s/jour - %s%s" % [Utilities.RESOURCE_NAMES[resource], float(resource_cost["quantity"]), Utilities.RESOURCE_UNITS[resource], Economy.format_exact(float(resource_cost["total"])), " dont importé déjà payé" if float(resource_cost["imported"]) > 0.01 else ""])
 	lines.append("Recette actuelle : %s / cycle" % Economy.format_money(int(values["revenue"])))
 	lines.append("Fréquence : toutes les %s de jeu" % Construction.format_minutes(float(values["cycle_minutes"])))
-	lines.append("Charges journalières : %s" % Economy.format_exact(float(values["fixed_daily"]) + float(values["resource_daily"])))
+	lines.append("Charges journalières : %s" % Economy.format_exact(float(values["fixed_daily"]) + chargeable_resource_daily))
 	lines.append("Bénéfice net estimé : %s / cycle" % Economy.format_exact(float(values["net_cycle"])))
 	lines.append("Bénéfice net par jour : %s" % Economy.format_exact(float(values["daily_net"])))
 	lines.append("Bénéfice net par heure de jeu : %s" % Economy.format_exact(float(values["net_hourly"])))
@@ -4859,7 +4863,7 @@ func _produce(delta: float) -> void:
 			var goods_cost := 0.0
 			var private_expenses := 0.0
 			if Commercial.is_commercial(def):
-				var commercial_result := Commercial.evaluate_building(str(b["type"]), def, b, cell, buildings, DEFS, population, bonheur, level, utility_services)
+				var commercial_result := Commercial.evaluate_building(str(b["type"]), def, b, cell, buildings, DEFS, population, bonheur, level, utility_services, _is_private_commercial(b, def))
 				gain = int(commercial_result["revenue"])
 				goods_cost = float(commercial_result["goods_cost"])
 				if def["random"]:
@@ -4867,8 +4871,10 @@ func _produce(delta: float) -> void:
 					goods_cost = float(gain) * float(commercial_result["goods_ratio"])
 				b["pending_goods_cost"] = float(b.get("pending_goods_cost", 0.0)) + goods_cost
 				if _is_private_commercial(b, def):
-					private_expenses = goods_cost + float(commercial_result["fixed_cycle"]) + float(commercial_result["resource_cycle"])
+					private_expenses = goods_cost + float(commercial_result["fixed_cycle"]) + float(commercial_result["chargeable_resource_cycle"])
 					b["pending_private_expenses"] = float(b.get("pending_private_expenses", 0.0)) + private_expenses
+					b["resource_supplied"] = {}
+					b["resource_imported_supplied"] = {}
 				else:
 					utility_services.record_commercial_goods_cost(goods_cost)
 			else:
@@ -7072,6 +7078,7 @@ func _place_building_at_cell(cell: Vector2i, defer_finish: bool = false, announc
 	var construction_duration := float(def.get("construction_minutes", Construction.duration_for_def(mode, def)))
 	buildings[cell] = {
 		"type": mode, "node": node, "progress": 0.0, "pending": 0, "pending_goods_cost": 0.0, "pending_private_expenses": 0.0,
+		"resource_supplied": {}, "resource_imported_supplied": {}, "resource_supply_recorded": true,
 		"revenue_owner": "private" if Commercial.is_commercial(def) else "municipal",
 		"coin": null, "level": 1, "rotation": build_rotation, "bridge": crosses_river,
 		"construction_start": _current_game_minute(), "construction_duration": construction_duration,
@@ -8162,6 +8169,9 @@ func save_game() -> void:
 			"pending": b["pending"],
 			"pending_goods_cost": float(b.get("pending_goods_cost", 0.0)),
 			"pending_private_expenses": float(b.get("pending_private_expenses", 0.0)),
+			"resource_supplied": b.get("resource_supplied", {}).duplicate(true),
+			"resource_imported_supplied": b.get("resource_imported_supplied", {}).duplicate(true),
+			"resource_supply_recorded": bool(b.get("resource_supply_recorded", false)),
 			"revenue_owner": str(b.get("revenue_owner", "private" if Commercial.is_commercial(DEFS[b["type"]]) else "municipal")),
 			"construction_start": float(b.get("construction_start", 0.0)),
 			"construction_duration": float(b.get("construction_duration", 0.0)),
@@ -8293,6 +8303,12 @@ func load_game() -> void:
 		var saved_private_expenses := float(entry.get("pending_private_expenses", 0.0))
 		if not entry.has("pending_private_expenses") and revenue_owner == "private":
 			saved_private_expenses = float(entry.get("pending_goods_cost", 0.0))
+		var resource_supplied: Dictionary = {}
+		var resource_imported_supplied: Dictionary = {}
+		if entry.get("resource_supplied", null) is Dictionary:
+			resource_supplied = entry["resource_supplied"].duplicate(true)
+		if entry.get("resource_imported_supplied", null) is Dictionary:
+			resource_imported_supplied = entry["resource_imported_supplied"].duplicate(true)
 		var lvl := int(entry.get("level", 1))
 		var rotation := int(entry.get("rotation", 0))
 		var cells := _building_cells(cell, def, rotation)
@@ -8351,6 +8367,9 @@ func load_game() -> void:
 			"pending": int(entry.get("pending", 0)),
 			"pending_goods_cost": float(entry.get("pending_goods_cost", 0.0)),
 			"pending_private_expenses": saved_private_expenses,
+			"resource_supplied": resource_supplied,
+			"resource_imported_supplied": resource_imported_supplied,
+			"resource_supply_recorded": bool(entry.get("resource_supply_recorded", revenue_owner == "private")),
 			"revenue_owner": revenue_owner,
 			"coin": null,
 			"level": lvl,
@@ -9137,7 +9156,8 @@ func _mairie_commerces_content(content: VBoxContainer) -> void:
 		var day_factor := 1440.0 / cycle_minutes
 		var revenue_daily := float(result["daily_revenue"])
 		var goods_daily := float(result["goods_cost"]) * day_factor
-		var expenses_daily := goods_daily + float(result["fixed_daily"]) + float(result["resource_daily"])
+		var chargeable_resource_daily := float(result["local_resource_daily"]) if private_commercial else float(result["resource_daily"])
+		var expenses_daily := goods_daily + float(result["fixed_daily"]) + chargeable_resource_daily
 		var net_daily := float(result["daily_net"])
 		var clients_daily := float(result["customers"]) * day_factor
 		total_revenue += revenue_daily
@@ -9150,11 +9170,13 @@ func _mairie_commerces_content(content: VBoxContainer) -> void:
 		_mairie_label(content, "Clients : %.1f/jour (%.1f/cycle) - Chiffre d'affaires : %s/jour" % [clients_daily, float(result["customers"]), Economy.format_exact(revenue_daily)])
 		_mairie_label(content, "Marchandises : %s/jour - Salaires : %s/jour" % [Economy.format_exact(goods_daily), Economy.format_exact(float(result["fixed_costs"]["personnel"]))])
 		_mairie_label(content, "Marge brute : %s/jour - Marge d'exploitation : %s/jour" % [Economy.format_exact((float(result["revenue"]) - float(result["goods_cost"])) * day_factor), Economy.format_exact(float(result["operating_margin_cycle"]) * day_factor)])
-		_mairie_label(content, "Énergie, eau et gaz : %s/jour - Autres charges : %s/jour" % [Economy.format_exact(float(result["resource_daily"])), Economy.format_exact(float(result["fixed_costs"]["operating"]) + float(result["fixed_costs"]["maintenance"]) + float(result["fixed_costs"]["equipment"]))])
+		_mairie_label(content, "Ressources totales : %s/jour - dont locales : %s/jour - dont importées : %s/jour" % [Economy.format_exact(float(result["resource_daily"])), Economy.format_exact(float(result["local_resource_daily"])), Economy.format_exact(float(result["imported_resource_daily"]))])
+		_mairie_label(content, "Autres charges : %s/jour" % Economy.format_exact(float(result["fixed_costs"]["operating"]) + float(result["fixed_costs"]["maintenance"]) + float(result["fixed_costs"]["equipment"])))
 		_mairie_label(content, "Dépenses totales : %s/jour - Bénéfice net %s : %s/jour" % [Economy.format_exact(expenses_daily), "privé" if private_commercial else "municipal", Economy.format_exact(net_daily)])
 		_mairie_label(content, "Rentabilité : %s - %s" % ["rentable" if net_daily >= 0.0 else "déficitaire", _format_payback_hours(float(result["payback_hours_net"]))])
 		if float(result["imported_resource_daily"]) > 0.01:
-			_mairie_label(content, "Dont ressources importées déjà payées : %s/jour" % Economy.format_exact(float(result["imported_resource_daily"])))
+			var import_note := "exclues du net privé" if private_commercial else "traitement municipal legacy"
+			_mairie_label(content, "Importations déjà payées (%s) : %s/jour" % [import_note, Economy.format_exact(float(result["imported_resource_daily"]))])
 	if count == 0:
 		_mairie_label(content, "Aucun commerce en service.")
 	else:

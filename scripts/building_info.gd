@@ -191,9 +191,10 @@ static func _append_economy(lines: Array[String], b: Dictionary, def: Dictionary
 	var kind := str(b.get("type", ""))
 	var cost: Dictionary = Utilities.cost_for_building(kind, def)
 	var private_commercial: bool = Commercial.is_commercial(def) and str(b.get("revenue_owner", "private")) != "municipal"
+	var chargeable_resource_daily := float(commercial_result.get("local_resource_daily", 0.0)) if private_commercial else float(commercial_result.get("resource_daily", 0.0))
 	if not commercial_result.is_empty():
 		lines.append("Compte : %s" % ("PRIVÉ - hors trésorerie municipale" if private_commercial else "MUNICIPAL"))
-		lines.append("Charges journalières : %s/jour" % Economy.format_exact(float(commercial_result["fixed_daily"]) + float(commercial_result["resource_daily"])))
+		lines.append("Charges journalières : %s/jour" % Economy.format_exact(float(commercial_result["fixed_daily"]) + chargeable_resource_daily))
 		lines.append("Salaires : %s - Fonctionnement : %s" % [Economy.format_exact(float(cost["personnel"])), Economy.format_exact(float(cost["operating"]))])
 		lines.append("Entretien : %s - Équipements : %s" % [Economy.format_exact(float(cost["maintenance"])), Economy.format_exact(float(cost["equipment"]))])
 		lines.append("Clients estimés : %.1f / cycle" % float(commercial_result["customers"]))
@@ -203,6 +204,11 @@ static func _append_economy(lines: Array[String], b: Dictionary, def: Dictionary
 		lines.append("Marge brute : %s / cycle (%.1f %%)" % [Economy.format_exact(float(commercial_result["gross_margin_cycle"])), float(commercial_result["gross_margin_rate"]) * 100.0])
 		lines.append("Marge d'exploitation : %s / cycle" % Economy.format_exact(float(commercial_result["operating_margin_cycle"])))
 		lines.append("Charges de ressources : %s/jour" % Economy.format_exact(float(commercial_result["resource_daily"])))
+		if private_commercial:
+			lines.append("Dont ressources locales facturées : %s/jour" % Economy.format_exact(float(commercial_result["local_resource_daily"])))
+			lines.append("Dont importations déjà payées, exclues du net privé : %s/jour" % Economy.format_exact(float(commercial_result["imported_resource_daily"])))
+		else:
+			lines.append("Dont importations dans le traitement municipal legacy : %s/jour" % Economy.format_exact(float(commercial_result["imported_resource_daily"])))
 		for resource in Utilities.RESOURCE_KEYS:
 			var resource_cost: Dictionary = commercial_result["resource_costs"][resource]
 			if float(resource_cost["quantity"]) <= 0.0:

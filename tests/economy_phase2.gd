@@ -87,9 +87,12 @@ func _run() -> void:
 	check_value(game.argent == money_before_build - int(game.DEFS["epicerie"]["cost"]), "paiement construction exact")
 	check_value(game.xp > xp_before_build, "XP construction légitime conservée")
 	complete_building(shop_cell)
+	game.buildings[shop_cell]["resource_supplied"] = {"electricity": 3.0}
+	game.buildings[shop_cell]["resource_imported_supplied"] = {}
+	game.buildings[shop_cell]["resource_supply_recorded"] = true
 	game.buildings[shop_cell]["progress"] = float(game.DEFS["epicerie"]["time"])
-	var expected: Dictionary = Commercial.evaluate_building("epicerie", game.DEFS["epicerie"], game.buildings[shop_cell], shop_cell, game.buildings, game.DEFS, game.population, game.bonheur, game.level, game.utility_services)
-	var expected_private_expenses := float(expected["goods_cost"]) + float(expected["fixed_cycle"]) + float(expected["resource_cycle"])
+	var expected: Dictionary = Commercial.evaluate_building("epicerie", game.DEFS["epicerie"], game.buildings[shop_cell], shop_cell, game.buildings, game.DEFS, game.population, game.bonheur, game.level, game.utility_services, true)
+	var expected_private_expenses := float(expected["goods_cost"]) + float(expected["fixed_cycle"]) + float(expected["chargeable_resource_cycle"])
 	check_value(is_equal_approx(float(expected["gross_margin_cycle"]), float(expected["revenue"]) - float(expected["goods_cost"])), "marge brute calculée")
 	check_value(is_equal_approx(float(expected["net_cycle"]), float(expected["revenue"]) - expected_private_expenses), "bénéfice net complet")
 	game._produce(0.0)
@@ -108,7 +111,8 @@ func _run() -> void:
 	var private_before: float = game.private_argent
 	var xp_before_collection: int = game.xp
 	game._collect_building(shop_cell)
-	check_value(is_equal_approx(game.private_argent, private_before + float(expected["revenue"]) - expected_private_expenses), "bénéfice net privé crédité")
+	var expected_net := snappedf(float(expected["revenue"]) - expected_private_expenses, 0.01)
+	check_value(is_equal_approx(game.private_argent, snappedf(private_before + expected_net, 0.01)), "bénéfice net privé crédité")
 	check_value(is_equal_approx(game.private_argent * 100.0, round(game.private_argent * 100.0)), "compte privé arrondi au centime")
 	check_value(game.argent == municipal_before and game.total_collected == collected_before, "aucun bénéfice privé dans la mairie")
 	check_value(game.xp == xp_before_collection, "aucun XP de collecte commerciale")

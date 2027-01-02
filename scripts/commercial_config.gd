@@ -76,10 +76,11 @@ static func reference_income(kind: String, def: Dictionary) -> int:
 	return int(result["revenue"])
 
 
-static func evaluate(kind: String, def: Dictionary, building_level: int, population: float, nearby_population: float, happiness: float, accessibility: float, competition: int, resource_use: Dictionary, imported_shares: Dictionary = {}) -> Dictionary:
+static func evaluate(kind: String, def: Dictionary, building_level: int, population: float, nearby_population: float, happiness: float, accessibility: float, competition: int, resource_use: Dictionary, imported_shares: Dictionary = {}, recorded_supply: bool = false, supplied_use: Dictionary = {}, supplied_imported: Dictionary = {}, private_account: bool = false) -> Dictionary:
 	var profile := profile_for(kind, def)
 	var level := clampi(building_level, 1, 10)
 	var cycle_minutes := maxf(1.0, float(def.get("time", 0.0)) * Construction.GAME_MINUTES_PER_REAL_SECOND)
+	var cycle_fraction := cycle_minutes / 1440.0
 	var demand := maxf(0.0, nearby_population) + maxf(0.0, population) * 0.15
 	var customers := 0.0
 	if demand > 0.01:
@@ -94,29 +95,44 @@ static func evaluate(kind: String, def: Dictionary, building_level: int, populat
 	var goods_cost := float(revenue) * float(profile["goods_ratio"])
 	var fixed_costs := Utilities.cost_for_building(kind, def)
 	var fixed_daily := float(fixed_costs.get("total", 0.0))
-	var fixed_cycle := fixed_daily * cycle_minutes / 1440.0
+	var fixed_cycle := fixed_daily * cycle_fraction
 	var resource_daily := 0.0
 	var local_resource_daily := 0.0
 	var imported_resource_daily := 0.0
 	var resource_costs := {}
 	for resource in Utilities.RESOURCE_KEYS:
-		var quantity := maxf(0.0, float(resource_use.get(resource, 0.0)))
-		var total := quantity * float(Economy.TARIFFS.get(resource, 0.0))
-		var imported_share := clampf(float(imported_shares.get(resource, 0.0)), 0.0, 1.0)
-		var imported := total * imported_share
-		var local := total - imported
+		var demand_quantity := maxf(0.0, float(resource_use.get(resource, 0.0)))
+		var cycle_quantity := demand_quantity * cycle_fraction
+		var imported_quantity := 0.0
+		if recorded_supply:
+			cycle_quantity = maxf(0.0, float(supplied_use.get(resource, 0.0)))
+			imported_quantity = clampf(float(supplied_imported.get(resource, 0.0)), 0.0, cycle_quantity)
+		else:
+			var imported_share := clampf(float(imported_shares.get(resource, 0.0)), 0.0, 1.0)
+			imported_quantity = cycle_quantity * imported_share
+		var local_quantity := maxf(0.0, cycle_quantity - imported_quantity)
+		var daily_quantity := cycle_quantity / cycle_fraction
+		var daily_imported := imported_quantity / cycle_fraction
+		var daily_local := local_quantity / cycle_fraction
+		var tariff := float(Economy.TARIFFS.get(resource, 0.0))
+		var total := daily_quantity * tariff
+		var local := daily_local * tariff
+		var imported := daily_imported * tariff
 		resource_costs[resource] = {
-			"quantity": quantity, "total": total, "local": local, "imported": imported,
-			"imported_share": imported_share
+			"quantity": daily_quantity, "total": total, "local": local, "imported": imported,
+			"imported_share": imported_quantity / cycle_quantity if cycle_quantity > 0.0 else 0.0,
+			"cycle_quantity": cycle_quantity, "cycle_total": total * cycle_fraction,
+			"cycle_local": local * cycle_fraction, "cycle_imported": imported * cycle_fraction
 		}
 		resource_daily += total
 		local_resource_daily += local
 		imported_resource_daily += imported
-	var resource_cycle := resource_daily * cycle_minutes / 1440.0
-	var local_resource_cycle := local_resource_daily * cycle_minutes / 1440.0
-	var imported_resource_cycle := imported_resource_daily * cycle_minutes / 1440.0
+	var resource_cycle := resource_daily * cycle_fraction
+	var local_resource_cycle := local_resource_daily * cycle_fraction
+	var imported_resource_cycle := imported_resource_daily * cycle_fraction
+	var chargeable_resource_cycle := local_resource_cycle if private_account else resource_cycle
 	var gross_margin_cycle := float(revenue) - goods_cost
-	var operating_margin_cycle := gross_margin_cycle - fixed_cycle - resource_cycle
+	var operating_margin_cycle := gross_margin_cycle - fixed_cycle - chargeable_resource_cycle
 	var net_cycle := operating_margin_cycle
 	var cycle_hours := cycle_minutes / 60.0
 	var construction_price := maxf(0.0, float(def.get("cost", 0)))
@@ -132,6 +148,8 @@ static func evaluate(kind: String, def: Dictionary, building_level: int, populat
 		"resource_daily": resource_daily, "resource_cycle": resource_cycle,
 		"local_resource_daily": local_resource_daily, "imported_resource_daily": imported_resource_daily,
 		"local_resource_cycle": local_resource_cycle, "imported_resource_cycle": imported_resource_cycle,
+		"chargeable_resource_cycle": chargeable_resource_cycle, "recorded_supply": recorded_supply,
+		"private_account": private_account,
 		"net_cycle": net_cycle, "daily_revenue": float(revenue) * 1440.0 / cycle_minutes,
 		"daily_net": net_cycle * 1440.0 / cycle_minutes, "gross_hourly": gross_hourly,
 		"net_hourly": net_hourly,
@@ -207,7 +225,7 @@ static func imported_shares(utilities) -> Dictionary:
 	return result
 
 
-static func evaluate_building(kind: String, def: Dictionary, b: Dictionary, cell: Vector2i, buildings: Dictionary, defs: Dictionary, population: int, happiness: int, player_level: int, utilities) -> Dictionary:
+static func evaluate_building(kind: String, def: Dictionary, b: Dictionary, cell: Vector2i, buildings: Dictionary, defs: Dictionary, population: int, happiness: int, player_level: int, utilities, recorded_supply: bool = false) -> Dictionary:
 	var level := clampi(int(b.get("level", 1)), 1, 10)
 	var use := Utilities.building_consumption(kind, def, level, 0.0, player_level >= Utilities.GAS_LEVEL)
 	var profile := profile_for(kind, def)
@@ -215,4 +233,11 @@ static func evaluate_building(kind: String, def: Dictionary, b: Dictionary, cell
 	var nearby := nearby_population(buildings, defs, cell, population, radius)
 	var competition := competition_count(buildings, defs, cell, radius)
 	var access := accessibility(buildings, defs, cell)
-	return evaluate(kind, def, level, float(population), nearby, float(happiness), access, competition, use, imported_shares(utilities))
+	var has_supply_ledger := bool(b.get("resource_supply_recorded", false))
+	if not has_supply_ledger:
+		for resource in Utilities.RESOURCE_KEYS:
+			if float(b.get("resource_supplied", {}).get(resource, 0.0)) > 0.0 or float(b.get("resource_imported_supplied", {}).get(resource, 0.0)) > 0.0:
+				has_supply_ledger = true
+	var use_recorded_supply := recorded_supply and has_supply_ledger
+	var private_account := str(b.get("revenue_owner", "private")) != "municipal"
+	return evaluate(kind, def, level, float(population), nearby, float(happiness), access, competition, use, imported_shares(utilities), use_recorded_supply, b.get("resource_supplied", {}), b.get("resource_imported_supplied", {}), private_account)
