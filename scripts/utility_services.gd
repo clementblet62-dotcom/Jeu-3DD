@@ -89,6 +89,8 @@ var shortage_time := {}
 var messages: Array = []
 var invoices: Array = []
 var payment_history: Array = []
+var transport_daily_cost := 0.0
+var transport_electricity_use := 0.0
 
 
 func _init() -> void:
@@ -107,6 +109,8 @@ func reset() -> void:
 	messages.clear()
 	invoices.clear()
 	payment_history.clear()
+	transport_daily_cost = 0.0
+	transport_electricity_use = 0.0
 
 
 func _zero_map() -> Dictionary:
@@ -224,7 +228,7 @@ func calculate_report(buildings: Dictionary, defs: Dictionary, population_value:
 		"coverage": {},
 		"happiness": 100.0,
 		"total_daily_cost": 0.0,
-		"other_daily_cost": 0.0,
+		"other_daily_cost": transport_daily_cost,
 		"gas_active": gas_active(level_value),
 		"population": population_value
 	}
@@ -302,6 +306,7 @@ func calculate_report(buildings: Dictionary, defs: Dictionary, population_value:
 				report["consumption"][resource] += float(use[resource])
 	elif population_value > 0:
 		_add_housing_consumption(report["consumption"], 1, float(population_value), report["gas_active"])
+	report["consumption"]["electricity"] += transport_electricity_use
 	for resource in RESOURCE_KEYS:
 		if resource != "electricity" and float(report["distribution"][resource]) <= 0.0:
 			report["distribution"][resource] = float(report["production"][resource]) + float(report["supply"][resource])

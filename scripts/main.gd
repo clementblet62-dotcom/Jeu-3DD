@@ -6,6 +6,9 @@ const UrbanContent = preload("res://scripts/urban_content.gd")
 const Construction = preload("res://scripts/construction_config.gd")
 const CoastalContent = preload("res://scripts/coastal_content.gd")
 const BuildingInfo = preload("res://scripts/building_info.gd")
+const TransportContent = preload("res://scripts/transport_content.gd")
+const TransportSystem = preload("res://scripts/transport_system.gd")
+const TransportGraphics = preload("res://scripts/transport_graphics.gd")
 const TUTORIAL_STEPS := [
 	{"title": "Bienvenue dans ta ville", "text": "Ce didacticiel t'accompagne pour découvrir l'interface et construire ta première maison."},
 	{"title": "Barre supérieure", "text": "Habitants, solde en W, bonheur et niveau sont affichés en haut de l'écran."},
@@ -147,6 +150,17 @@ var DEFS := {
 var island
 var city_graphics = preload("res://scripts/city_graphics.gd").new()
 var utility_services = Utilities.new()
+var transport_system = TransportSystem.new()
+var transport_panel: PanelContainer
+var transport_body: VBoxContainer
+var transport_tab := "overview"
+var transport_selected_line := ""
+var transport_selected_stop := ""
+var transport_selected_bus := ""
+var transport_refresh_timer := 0.0
+var transport_routes_dirty := true
+var transport_last_day := 1
+var transport_parked_nodes: Dictionary = {}
 var utilities_animation_enabled := true
 var pivot: Node3D
 var camera: Camera3D
@@ -258,6 +272,7 @@ var build_info_return_button: Button
 var build_info_kind := ""
 var build_info_placed_mode := false
 var build_info_placed_cell := Vector2i(-1, -1)
+var build_info_bus_id := ""
 var settings_panel: PanelContainer
 var mail_button: Button
 var mail_badge: Label
@@ -340,6 +355,8 @@ var last_input_touch := false
 var last_touch_msec := -1000
 var last_tap_time := 0.0
 var last_tap_cell := Vector2i(-1, -1)
+var last_bus_tap_id := ""
+var last_bus_tap_time := 0.0
 var notification_timer := 0.0
 var road_edit_mode := false
 var road_edit_cells: Dictionary = {}
@@ -922,6 +939,17 @@ func _setup_ui() -> void:
 	book_button.offset_bottom = -20.0
 	book_button.pressed.connect(_toggle_menu.bind(true))
 	layer.add_child(book_button)
+	var transport_button := _make_tool_button("TRANSPORTS", 18)
+	transport_button.anchor_left = 1.0
+	transport_button.anchor_top = 1.0
+	transport_button.anchor_right = 1.0
+	transport_button.anchor_bottom = 1.0
+	transport_button.offset_left = -260.0
+	transport_button.offset_top = -84.0
+	transport_button.offset_right = -100.0
+	transport_button.offset_bottom = -20.0
+	transport_button.pressed.connect(_show_transport_panel)
+	layer.add_child(transport_button)
 
 	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 	hover_panel = PanelContainer.new()
@@ -949,9 +977,352 @@ func _setup_ui() -> void:
 	notification_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(notification_stack)
 	_create_build_info_panel(layer)
+	_create_transport_interface(layer)
 	_create_utility_interfaces(layer)
 	_create_tutorial_ui(layer)
 	_select_category("service")
+
+
+func _create_transport_interface(layer: CanvasLayer) -> void:
+	transport_panel = PanelContainer.new()
+	transport_panel.anchor_left = 0.16
+	transport_panel.anchor_top = 0.12
+	transport_panel.anchor_right = 0.84
+	transport_panel.anchor_bottom = 0.90
+	transport_panel.visible = false
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(1.0, 1.0, 1.0, 0.98)
+	style.border_color = Color(0.72, 0.76, 0.80)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(7)
+	style.content_margin_left = 14.0
+	style.content_margin_right = 14.0
+	style.content_margin_top = 12.0
+	style.content_margin_bottom = 12.0
+	transport_panel.add_theme_stylebox_override("panel", style)
+	layer.add_child(transport_panel)
+	var root := VBoxContainer.new()
+	root.add_theme_constant_override("separation", 8)
+	transport_panel.add_child(root)
+	var header := HBoxContainer.new()
+	root.add_child(header)
+	var title := _make_label(24)
+	title.text = "TRANSPORTS EN COMMUN"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_color_override("font_color", Color.BLACK)
+	header.add_child(title)
+	var close_button := _make_tool_button("FERMER", 16)
+	close_button.pressed.connect(_hide_transport_panel)
+	header.add_child(close_button)
+	var tabs := GridContainer.new()
+	tabs.columns = 3
+	root.add_child(tabs)
+	for tab in [["overview", "Vue générale"], ["fleet", "Flotte"], ["lines", "Lignes"], ["demand", "Demande"], ["finance", "Finances"]]:
+		var button := _make_tool_button(str(tab[1]), 15)
+		button.pressed.connect(_set_transport_tab.bind(str(tab[0])))
+		tabs.add_child(button)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	root.add_child(scroll)
+	transport_body = VBoxContainer.new()
+	transport_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	transport_body.add_theme_constant_override("separation", 6)
+	scroll.add_child(transport_body)
+
+
+func _show_transport_panel() -> void:
+	if menu_panel != null:
+		menu_panel.visible = false
+	if settings_panel != null:
+		settings_panel.visible = false
+	_transport_sync(true)
+	transport_panel.visible = true
+	_refresh_transport_panel()
+
+
+func _hide_transport_panel() -> void:
+	transport_panel.visible = false
+
+
+func _set_transport_tab(tab: String) -> void:
+	transport_tab = tab
+	_refresh_transport_panel()
+
+
+func _transport_label(text: String, font_size: int = 17) -> Label:
+	var label := _make_label(font_size)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.add_theme_color_override("font_color", Color.BLACK)
+	transport_body.add_child(label)
+	return label
+
+
+func _transport_button(text: String, callback: Callable) -> Button:
+	var button := _make_tool_button(text, 15)
+	button.pressed.connect(callback)
+	transport_body.add_child(button)
+	return button
+
+
+func _transport_option(items: Array, selected: String) -> OptionButton:
+	var option := OptionButton.new()
+	if ui_theme != null:
+		option.theme = ui_theme
+	var selected_index := 0
+	for index in range(items.size()):
+		var item: Dictionary = items[index]
+		option.add_item(str(item["label"]))
+		option.set_item_metadata(index, item["id"])
+		if str(item["id"]) == selected:
+			selected_index = index
+	if items.is_empty():
+		option.add_item("Aucun")
+		option.set_item_metadata(0, "")
+	option.select(selected_index)
+	transport_body.add_child(option)
+	return option
+
+
+func _refresh_transport_panel() -> void:
+	if transport_body == null:
+		return
+	for child in transport_body.get_children():
+		transport_body.remove_child(child)
+		child.queue_free()
+	match transport_tab:
+		"fleet":
+			_refresh_transport_fleet()
+		"lines":
+			_refresh_transport_lines()
+		"demand":
+			_refresh_transport_demand()
+		"finance":
+			_refresh_transport_finance()
+		_:
+			_refresh_transport_overview()
+
+
+func _refresh_transport_overview() -> void:
+	var active_lines := 0
+	var frequency_total := 0.0
+	for line in transport_system.lines.values():
+		if bool(line.get("active", false)):
+			active_lines += 1
+			frequency_total += float(line.get("frequency", 10.0))
+	var average_frequency := frequency_total / maxf(1.0, float(active_lines))
+	var coverage: Dictionary = transport_system.coverage(population, _transport_stop_population())
+	_transport_label("Bus : %d / %d places de dépôt" % [transport_system.fleet_count(), transport_system.depot_capacity()])
+	_transport_label("Lignes actives : %d / %d - Arrêts : %d" % [active_lines, transport_system.lines.size(), transport_system.stops.size()])
+	_transport_label("Passagers transportés aujourd'hui : %d" % int(transport_system.stats.get("passengers_today", 0)))
+	_transport_label("Population couverte : %.0f %% - Fréquence moyenne : %.0f min" % [float(coverage["ratio"]) * 100.0, average_frequency])
+	_transport_label("Temps moyen d'attente : %.1f min" % (average_frequency * 0.5))
+	_transport_label("État : %s" % ("réseau opérationnel" if active_lines > 0 else "aucune ligne active"))
+
+
+func _refresh_transport_fleet() -> void:
+	_transport_label("Disponibles : %d - En circulation : %d - Maintenance : %d" % [transport_system.available_bus_count(), transport_system.circulating_bus_count(), transport_system.maintenance_bus_count()])
+	_transport_label("Places de dépôt libres : %d - Places passagers : %d" % [maxi(0, transport_system.depot_capacity() - transport_system.fleet_count()), transport_system.total_passenger_capacity()])
+	for model in TransportContent.BUS_MODELS:
+		var data: Dictionary = TransportContent.BUS_MODELS[model]
+		_transport_button("ACHETER %s - %s" % [str(data["name"]).to_upper(), Economy.format_money(int(data["cost"]))], _transport_buy_bus.bind(str(model)))
+	for bus in transport_system.buses.values():
+		var line_name := "non affecté"
+		if transport_system.lines.has(str(bus.get("line_id", ""))):
+			line_name = str(transport_system.lines[bus["line_id"]]["name"])
+		_transport_label("%s - %s - %s - %d/%d passagers" % [bus["id"], bus["name"], str(bus["status"]).to_upper(), int(bus["passengers"]), int(bus["capacity"])])
+		_transport_label("Ligne : %s - Rotations : %d - Distance : %.1f" % [line_name, int(bus.get("rotations", 0)), float(bus.get("distance", 0.0))])
+		var maintenance := str(bus.get("status", "")) == "maintenance"
+		_transport_button("REMETTRE EN SERVICE" if maintenance else "ENVOYER EN MAINTENANCE", _transport_toggle_maintenance.bind(str(bus["id"])))
+
+
+func _refresh_transport_lines() -> void:
+	_transport_button("NOUVELLE LIGNE", _transport_create_line)
+	if transport_system.lines.is_empty():
+		_transport_label("Crée une ligne puis ajoute ses arrêts dans l'ordre souhaité.")
+		return
+	if not transport_system.lines.has(transport_selected_line):
+		transport_selected_line = str(transport_system.lines.keys()[0])
+	var line_items: Array = []
+	for line in transport_system.lines.values():
+		line_items.append({"id": str(line["id"]), "label": "%s - %s" % [line["name"], "active" if bool(line["active"]) else "suspendue"]})
+	var line_option := _transport_option(line_items, transport_selected_line)
+	line_option.item_selected.connect(_transport_select_line.bind(line_option))
+	var line: Dictionary = transport_system.lines[transport_selected_line]
+	_transport_label("%s - Fréquence : %.0f min - Bus affectés : %d" % [line["name"], float(line["frequency"]), line["bus_ids"].size()])
+	_transport_label("Itinéraire : %s - Durée : %.1f min - Bus nécessaires : %d" % ["valide" if bool(line["route_valid"]) else str(line.get("alert", "invalide")), float(line.get("route_duration", 0.0)), int(line.get("required_buses", 0))])
+	_transport_label("Temps moyen d'attente : %.1f min" % (float(line["frequency"]) * 0.5))
+	_transport_label("Rotations : %d - Passagers : %d - Distance : %.2f km" % [int(line.get("rotations", 0)), int(line.get("passengers", 0)), float(line.get("distance", 0.0)) * TransportContent.KM_PER_WORLD_UNIT])
+	var stop_items: Array = []
+	for stop in transport_system.stops.values():
+		stop_items.append({"id": str(stop["id"]), "label": "%s - %s" % [stop["name"], stop["id"]]})
+	if not transport_system.stops.has(transport_selected_stop):
+		transport_selected_stop = "" if stop_items.is_empty() else str(stop_items[0]["id"])
+	var stop_option := _transport_option(stop_items, transport_selected_stop)
+	stop_option.item_selected.connect(_transport_select_stop.bind(stop_option))
+	_transport_button("AJOUTER L'ARRÊT SÉLECTIONNÉ", _transport_add_stop)
+	for index in range(line["stops"].size()):
+		var stop_id := str(line["stops"][index])
+		var stop_name := str(transport_system.stops[stop_id]["name"]) if transport_system.stops.has(stop_id) else stop_id
+		_transport_label("%d. %s" % [index + 1, stop_name])
+		_transport_button("MONTER", _transport_move_stop.bind(str(line["id"]), stop_id, -1))
+		_transport_button("DESCENDRE", _transport_move_stop.bind(str(line["id"]), stop_id, 1))
+		_transport_button("RETIRER", _transport_remove_stop.bind(str(line["id"]), stop_id))
+	var frequency_items: Array = []
+	for frequency in TransportContent.FREQUENCIES:
+		frequency_items.append({"id": frequency, "label": "Toutes les %d min" % int(frequency)})
+	var frequency_option := _transport_option(frequency_items, str(float(line["frequency"])))
+	frequency_option.item_selected.connect(_transport_select_frequency.bind(frequency_option))
+	_transport_button("SUSPENDRE LA LIGNE" if bool(line["active"]) else "ACTIVER LA LIGNE", _transport_toggle_line.bind(str(line["id"])))
+	var bus_items: Array = []
+	for bus in transport_system.buses.values():
+		if str(bus.get("status", "")) == "maintenance":
+			continue
+		if not str(bus.get("line_id", "")).is_empty() and str(bus["line_id"]) != str(line["id"]):
+			continue
+		bus_items.append({"id": str(bus["id"]), "label": "%s - %s" % [bus["id"], bus["name"]]})
+	if not transport_system.buses.has(transport_selected_bus):
+		transport_selected_bus = "" if bus_items.is_empty() else str(bus_items[0]["id"])
+	var bus_option := _transport_option(bus_items, transport_selected_bus)
+	bus_option.item_selected.connect(_transport_select_bus.bind(bus_option))
+	_transport_button("AFFECTER LE BUS SÉLECTIONNÉ", _transport_assign_bus)
+	for bus_id in line["bus_ids"]:
+		if transport_system.buses.has(bus_id):
+			_transport_label("Bus affecté : %s" % bus_id)
+			_transport_button("RETIRER LE BUS", _transport_unassign_bus.bind(str(bus_id)))
+
+
+func _refresh_transport_demand() -> void:
+	var coverage: Dictionary = transport_system.coverage(population, _transport_stop_population())
+	var recommendation: Dictionary = transport_system.recommendation(population, _transport_activity_count())
+	_transport_label("Population proche des arrêts actifs : %.0f - Non desservie : %.0f" % [float(coverage["covered"]), float(coverage["uncovered"])])
+	_transport_label("Demande estimée : %.0f passagers - Capacité transportable : %d" % [float(recommendation["demand"]), int(recommendation["capacity"])])
+	_transport_label("Bus disponibles : %d - Recommandés : %d - Manquants : %d" % [int(recommendation["available"]), int(recommendation["recommended"]), int(recommendation["missing"])])
+	for stop in transport_system.stops.values():
+		_transport_label("%s - Attente : %d - Aujourd'hui : %d" % [stop["name"], int(stop.get("waiting", 0)), int(stop.get("daily_passengers", 0))])
+
+
+func _refresh_transport_finance() -> void:
+	var finance: Dictionary = transport_system.finance()
+	_transport_label("Revenus des tickets : %s" % Economy.format_exact(float(finance["revenue"])))
+	_transport_label("Fonctionnement : %s - Entretien : %s" % [Economy.format_exact(float(finance["operating"])), Economy.format_exact(float(finance["maintenance"]))])
+	_transport_label("Personnel : %s - Énergie : %s" % [Economy.format_exact(float(finance["personnel"])), Economy.format_exact(float(finance["energy"]))])
+	_transport_label("Résultat journalier : %s" % Economy.format_exact(float(finance["result"])))
+	_transport_label("Rotations aujourd'hui : %d - Distance : %.2f km - Charges intégrées à la facture globale." % [int(transport_system.stats.get("rotations_today", 0)), float(transport_system.stats.get("distance_today", 0.0)) * TransportContent.KM_PER_WORLD_UNIT])
+
+
+func _transport_select_line(index: int, option: OptionButton) -> void:
+	transport_selected_line = str(option.get_item_metadata(index))
+	_refresh_transport_panel()
+
+
+func _transport_select_stop(index: int, option: OptionButton) -> void:
+	transport_selected_stop = str(option.get_item_metadata(index))
+
+
+func _transport_select_bus(index: int, option: OptionButton) -> void:
+	transport_selected_bus = str(option.get_item_metadata(index))
+
+
+func _transport_select_frequency(index: int, option: OptionButton) -> void:
+	if not transport_system.lines.has(transport_selected_line):
+		return
+	transport_system.set_line_frequency(transport_selected_line, float(option.get_item_metadata(index)))
+	_transport_changed()
+
+
+func _transport_changed() -> void:
+	transport_routes_dirty = true
+	_transport_sync(true)
+
+
+func _transport_buy_bus(model: String) -> void:
+	var data: Dictionary = TransportContent.bus_model(model)
+	if argent < int(data["cost"]):
+		_message("Pas assez d'argent pour acheter ce bus.")
+		return
+	var result: Dictionary = transport_system.add_bus(model)
+	if not bool(result.get("ok", false)):
+		_message(str(result.get("error", "Achat impossible.")))
+		return
+	argent -= int(data["cost"])
+	_transport_changed()
+	_message("%s ajouté à la flotte." % str(data["name"]))
+
+
+func _transport_create_line() -> void:
+	var line: Dictionary = transport_system.create_line()
+	transport_selected_line = str(line["id"])
+	_transport_changed()
+
+
+func _transport_add_stop() -> void:
+	if transport_system.add_stop_to_line(transport_selected_line, transport_selected_stop):
+		_transport_changed()
+
+
+func _transport_remove_stop(line_id: String, stop_id: String) -> void:
+	transport_system.remove_stop_from_line(line_id, stop_id)
+	_transport_changed()
+
+
+func _transport_move_stop(line_id: String, stop_id: String, direction: int) -> void:
+	transport_system.move_stop_in_line(line_id, stop_id, direction)
+	_transport_changed()
+
+
+func _transport_toggle_line(line_id: String) -> void:
+	var line: Dictionary = transport_system.lines[line_id]
+	transport_system.set_line_active(line_id, not bool(line["active"]))
+	_transport_changed()
+
+
+func _transport_assign_bus() -> void:
+	if transport_system.assign_bus(transport_selected_line, transport_selected_bus):
+		_transport_changed()
+
+
+func _transport_unassign_bus(bus_id: String) -> void:
+	transport_system.unassign_bus(bus_id)
+	_transport_changed()
+
+
+func _transport_toggle_maintenance(bus_id: String) -> void:
+	if not transport_system.buses.has(bus_id):
+		return
+	transport_system.set_bus_maintenance(bus_id, str(transport_system.buses[bus_id]["status"]) != "maintenance")
+	_transport_changed()
+
+
+func _transport_stop_population() -> Dictionary:
+	var capacities: Dictionary = {}
+	var total_capacity := 0.0
+	for stop_id in transport_system.stops:
+		capacities[stop_id] = 0.0
+	for cell in buildings:
+		var b: Dictionary = buildings[cell]
+		var def: Dictionary = DEFS[b["type"]]
+		if str(def.get("cat", "")) != "habitation" or not Construction.is_operational(b, _current_game_minute()):
+			continue
+		var capacity := float(def.get("capacity", _housing_population(int(b.get("level", 1)))))
+		total_capacity += capacity
+		var center := _building_center(cell, def, int(b.get("rotation", 0)))
+		for stop_id in transport_system.stops:
+			var stop: Dictionary = transport_system.stops[stop_id]
+			var stop_cell: Vector2i = stop["cell"]
+			if not buildings.has(stop_cell):
+				continue
+			var stop_center := _building_center(stop_cell, DEFS[buildings[stop_cell]["type"]], int(buildings[stop_cell].get("rotation", 0)))
+			if center.distance_to(stop_center) <= float(TransportContent.STOP_POPULATION_RADIUS) * BUILD_CELL:
+				capacities[stop_id] = float(capacities[stop_id]) + capacity
+	if total_capacity <= 0.0:
+		return capacities
+	var ratio := minf(1.0, float(population) / total_capacity)
+	for stop_id in capacities:
+		capacities[stop_id] = float(capacities[stop_id]) * ratio
+	return capacities
 
 
 func _create_utility_interfaces(layer: CanvasLayer) -> void:
@@ -1471,6 +1842,43 @@ func _refresh_population_panel() -> void:
 			recommendation.text = Utilities.recommendation_for_service(report, category, level, DEFS)
 			row.add_child(recommendation)
 		population_gauges.add_child(row)
+	if not transport_system.stops.is_empty():
+		active_count += 1
+		var transport_coverage: Dictionary = transport_system.coverage(population, _transport_stop_population())
+		var recommendation: Dictionary = transport_system.recommendation(population, _transport_activity_count())
+		var transport_row := VBoxContainer.new()
+		transport_row.add_theme_constant_override("separation", 3)
+		var transport_top := HBoxContainer.new()
+		transport_top.add_theme_constant_override("separation", 6)
+		transport_row.add_child(transport_top)
+		var transport_icon := TextureRect.new()
+		transport_icon.texture = _icon_for("bus_stop_shelter")
+		transport_icon.custom_minimum_size = Vector2(32, 32)
+		transport_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		transport_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		transport_top.add_child(transport_icon)
+		var transport_name := _make_label(18)
+		transport_name.text = "Transports en commun"
+		transport_name.add_theme_color_override("font_color", Color.BLACK)
+		transport_top.add_child(transport_name)
+		var transport_gauge := ProgressBar.new()
+		transport_gauge.max_value = 100.0
+		transport_gauge.value = float(transport_coverage["ratio"]) * 100.0
+		transport_gauge.show_percentage = false
+		transport_gauge.custom_minimum_size = Vector2(150, 20)
+		transport_gauge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var transport_fill := StyleBoxFlat.new()
+		transport_fill.bg_color = Color(0.20, 0.65, 0.25) if float(transport_coverage["ratio"]) >= 1.0 else Color(0.85, 0.15, 0.15)
+		transport_fill.set_corner_radius_all(4)
+		transport_gauge.add_theme_stylebox_override("fill", transport_fill)
+		transport_top.add_child(transport_gauge)
+		transport_row.add_child(transport_top)
+		var transport_values := _make_label(16)
+		transport_values.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		transport_values.add_theme_color_override("font_color", Color.BLACK)
+		transport_values.text = "%d bus - %d recommandés - %d manquants" % [int(recommendation["available"]), int(recommendation["recommended"]), int(recommendation["missing"])]
+		transport_row.add_child(transport_values)
+		population_gauges.add_child(transport_row)
 	if active_count == 0:
 		var empty := _make_label(17)
 		empty.text = "Aucun service n'est nécessaire pour le moment."
@@ -1804,6 +2212,7 @@ func _show_build_info(kind: String) -> void:
 	build_info_kind = kind
 	build_info_placed_mode = false
 	build_info_placed_cell = Vector2i(-1, -1)
+	build_info_bus_id = ""
 	if build_info_action_button != null:
 		build_info_action_button.visible = true
 		build_info_action_button.text = "PLACER"
@@ -1824,6 +2233,10 @@ func _show_build_info(kind: String) -> void:
 
 
 func _on_build_info_action_pressed() -> void:
+	if not build_info_bus_id.is_empty():
+		_close_build_info()
+		_show_transport_panel()
+		return
 	if not build_info_placed_mode:
 		_confirm_build_placement()
 		return
@@ -1839,6 +2252,33 @@ func _on_build_info_action_pressed() -> void:
 		_open_public_services_info()
 	else:
 		_open_building_info(cell)
+
+
+func _open_bus_info(bus_id: String) -> void:
+	if not transport_system.buses.has(bus_id):
+		return
+	build_info_placed_mode = true
+	build_info_bus_id = bus_id
+	build_info_placed_cell = Vector2i(-1, -1)
+	build_info_kind = ""
+	info_cell = Vector2i(-1, -1)
+	mode = "explorer"
+	_clear_ghost()
+	_clear_demolish_hover()
+	if info_panel != null:
+		info_panel.visible = false
+	if menu_panel != null:
+		menu_panel.visible = false
+	build_info_title.text = str(transport_system.buses[bus_id]["name"])
+	build_info_icon.texture = _icon_for("bus_stop_shelter")
+	if build_info_action_button != null:
+		build_info_action_button.visible = true
+		build_info_action_button.text = "GESTION"
+	if build_info_return_button != null:
+		build_info_return_button.text = "FERMER"
+	_refresh_placed_info()
+	build_info_panel.visible = true
+	_update_road_controls()
 
 
 func _open_placed_info(cell: Vector2i, report_override: Dictionary = {}) -> void:
@@ -1884,6 +2324,10 @@ func _open_placed_info(cell: Vector2i, report_override: Dictionary = {}) -> void
 func _refresh_placed_info(report_override: Dictionary = {}) -> void:
 	if not build_info_placed_mode:
 		return
+	if not build_info_bus_id.is_empty():
+		if transport_system.buses.has(build_info_bus_id):
+			build_info_details.text = _bus_info_text(build_info_bus_id)
+		return
 	if not buildings.has(build_info_placed_cell) and not rivers.has(build_info_placed_cell):
 		return
 	build_info_details.text = _placed_info_text(build_info_placed_cell, report_override)
@@ -1899,9 +2343,107 @@ func _placed_info_text(cell: Vector2i, report_override: Dictionary = {}) -> Stri
 	if not DEFS.has(kind):
 		return ""
 	var def: Dictionary = DEFS[kind]
+	if def.get("transport_model", false):
+		return _transport_building_info_text(cell, b)
 	var category_key := str(def.get("menu_cat", def.get("cat", "")))
 	var category_name := str(CAT_NAMES.get(category_key, category_key))
 	return BuildingInfo.text_for_building(cell, b, buildings, DEFS, utility_services, population, bonheur, level, _current_game_minute(), category_name, report_override)
+
+
+func _transport_building_info_text(cell: Vector2i, b: Dictionary) -> String:
+	var kind := str(b["type"])
+	var def: Dictionary = DEFS[kind]
+	var id := str(b.get("transport_id", ""))
+	var role := str(def.get("transport_role", ""))
+	var lines: Array[String] = []
+	lines.append("Catégorie : Transports en commun")
+	lines.append("Emprise : %d × %d cases" % [_size_x(def), _size_z(def)])
+	if role == "stop":
+		if not transport_system.stops.has(id):
+			transport_system.sync_buildings(buildings, DEFS)
+		var stop: Dictionary = transport_system.stops.get(id, {})
+		var serving: Array = []
+		var bus_count := 0
+		var frequency_total := 0.0
+		for line in transport_system.lines.values():
+			if not line["stops"].has(id):
+				continue
+			serving.append(str(line["name"]))
+			if bool(line.get("active", false)) and bool(line.get("route_valid", false)):
+				bus_count += line["bus_ids"].size()
+				frequency_total += float(line.get("frequency", 10.0))
+		lines.append("Nom : %s" % str(stop.get("name", def["name"])))
+		lines.append("Numéro d'arrêt : %d" % int(stop.get("number", 0)))
+		lines.append("Lignes : %s" % (", ".join(serving) if not serving.is_empty() else "pas encore relié au réseau"))
+		lines.append("Bus qui passent : %d" % bus_count)
+		var average_frequency := frequency_total / maxf(1.0, float(serving.size()))
+		lines.append("Fréquence moyenne : %s" % ("%.1f min" % average_frequency if frequency_total > 0.0 else "non applicable"))
+		lines.append("Prochain passage estimé : %s" % ("%.1f min" % (average_frequency * 0.5) if frequency_total > 0.0 else "non applicable"))
+		lines.append("Passagers en attente : %d" % int(stop.get("waiting", 0)))
+		lines.append("Passagers transportés aujourd'hui : %d" % int(stop.get("daily_passengers", 0)))
+		lines.append("Fréquentation : %s" % ("élevée" if int(stop.get("daily_passengers", 0)) > 20 else "modérée" if int(stop.get("daily_passengers", 0)) > 5 else "faible"))
+		lines.append("État : %s" % ("en service" if frequency_total > 0.0 else "non relié"))
+	else:
+		if not transport_system.depots.has(id):
+			transport_system.sync_buildings(buildings, DEFS)
+		var depot: Dictionary = transport_system.depots.get(id, {})
+		var stored := 0
+		for bus in transport_system.buses.values():
+			if str(bus.get("status", "")) == "depot":
+				stored += 1
+		var finance: Dictionary = transport_system.finance()
+		lines.append("Nom : %s" % str(depot.get("name", def["name"])))
+		lines.append("Capacité maximale du dépôt : %d bus" % int(depot.get("capacity", 0)))
+		lines.append("Bus stockés : %d - En circulation : %d - En maintenance : %d" % [stored, transport_system.circulating_bus_count(), transport_system.maintenance_bus_count()])
+		lines.append("Places de stationnement disponibles : %d" % maxi(0, int(depot.get("capacity", 0)) - transport_system.fleet_count()))
+		lines.append("Capacité totale de la flotte : %d bus" % transport_system.depot_capacity())
+		lines.append("Charges journalières : %s" % Economy.format_exact(float(finance["total_cost"])))
+		lines.append("Coûts d'entretien : %s" % Economy.format_exact(float(finance["maintenance"])))
+		lines.append("État général : %s" % ("opérationnel" if not transport_system.depots.is_empty() else "indisponible"))
+	return "\n".join(lines)
+
+
+func _bus_info_text(bus_id: String) -> String:
+	if not transport_system.buses.has(bus_id):
+		return ""
+	var bus: Dictionary = transport_system.buses[bus_id]
+	var model: Dictionary = TransportContent.bus_model(str(bus["model"]))
+	var line_name := "non affecté"
+	if transport_system.lines.has(str(bus.get("line_id", ""))):
+		line_name = str(transport_system.lines[bus["line_id"]]["name"])
+	var status := str(bus.get("status", "depot"))
+	var status_text := "au dépôt" if status == "depot" else "en maintenance" if status == "maintenance" else "en circulation"
+	var next_stop := "aucun - véhicule au dépôt"
+	var eta := 0.0
+	var agent := _transport_bus_agent(bus_id)
+	if not agent.is_empty() and not agent.get("route", []).is_empty():
+		var route: Array = agent["route"]
+		var segment_seconds := _traffic_segment_length(agent["from"], agent["to"]) / maxf(0.2, float(agent["cruise_speed"]))
+		for offset in range(1, route.size() + 1):
+			var route_index := (int(agent["route_index"]) + offset) % route.size()
+			for stop_id in agent.get("route_stop_indices", {}):
+				if int(agent["route_stop_indices"][stop_id]) == route_index and transport_system.stops.has(stop_id):
+					next_stop = str(transport_system.stops[stop_id]["name"])
+					eta = maxf(0.0, (float(offset) - float(agent["progress"])) * segment_seconds * Construction.GAME_MINUTES_PER_REAL_SECOND)
+					break
+			if next_stop != "aucun - véhicule au dépôt":
+				break
+	var daily_cost := float(model["operating_cost"]) + float(model["maintenance_cost"]) + float(model["personnel_cost"])
+	if status == "circulation":
+		daily_cost += float(model["energy_cost"])
+	var lines: Array[String] = []
+	lines.append("Identification : %s" % bus_id)
+	lines.append("Modèle : %s" % str(model["name"]))
+	lines.append("Ligne affectée : %s" % line_name)
+	lines.append("État : %s" % status_text.to_upper())
+	lines.append("Capacité maximale : %d passagers" % int(bus["capacity"]))
+	lines.append("Passagers à bord : %d - Places disponibles : %d" % [int(bus["passengers"]), maxi(0, int(bus["capacity"]) - int(bus["passengers"]))])
+	lines.append("Prochain arrêt : %s" % next_stop)
+	lines.append("Temps estimé avant le prochain arrêt : %.1f min" % eta)
+	lines.append("Rotations effectuées : %d - Distance parcourue : %.1f" % [int(bus.get("rotations", 0)), float(bus.get("distance", 0.0))])
+	lines.append("Maintenance : %d %%" % int(bus.get("maintenance", 100.0)))
+	lines.append("Charges journalières associées : %s" % Economy.format_exact(daily_cost))
+	return "\n".join(lines)
 
 
 func _river_info_text(cell: Vector2i, report_override: Dictionary = {}) -> String:
@@ -1998,6 +2540,7 @@ func _close_build_info() -> void:
 	build_info_kind = ""
 	build_info_placed_mode = false
 	build_info_placed_cell = Vector2i(-1, -1)
+	build_info_bus_id = ""
 	if menu_panel != null:
 		menu_panel.visible = not was_placed
 
@@ -2216,6 +2759,7 @@ func _select_category(cat: String) -> void:
 	build_info_kind = ""
 	build_info_placed_mode = false
 	build_info_placed_cell = Vector2i(-1, -1)
+	build_info_bus_id = ""
 	if cat == "utilities":
 		cat = "services_publics"
 	if cat != "explorer" and not CATEGORIES.has(cat):
@@ -2295,7 +2839,7 @@ func _show_urban_groups() -> void:
 	_clear_building_grid()
 	if building_grid == null:
 		return
-	for group in UrbanContent.URBAN_GROUPS:
+	for group in UrbanContent.URBAN_GROUPS + TransportContent.URBAN_GROUPS:
 		var button := _make_tool_button(str(group[1]), 17)
 		button.custom_minimum_size = Vector2(144, 80)
 		button.pressed.connect(_select_urban_group.bind(str(group[0])))
@@ -2461,6 +3005,7 @@ func _select_tool(kind: String) -> void:
 	build_info_kind = ""
 	build_info_placed_mode = false
 	build_info_placed_cell = Vector2i(-1, -1)
+	build_info_bus_id = ""
 	_clear_item_actions()
 	_clear_ghost()
 	_clear_demolish_hover()
@@ -2897,6 +3442,8 @@ func _finish_road_stroke(screen_pos: Vector2) -> void:
 			built += 1
 	if built > 0:
 		_refresh_road_network()
+		transport_routes_dirty = true
+		_transport_sync(true)
 	var skipped := invalid_count + cells_to_build.size() - built
 	if built > 0:
 		_message("%d element(s) de voirie construit(s), %d case(s) ignoree(s)" % [built, skipped])
@@ -2923,6 +3470,8 @@ func _update_ghost(screen_pos: Vector2) -> void:
 	var ghost_rotation := build_rotation
 	if DEFS[mode].get("coastal", false) and not build_rotation_manual:
 		ghost_rotation = _coastal_rotation_for_cell(cell, DEFS[mode])
+	if DEFS[mode].get("transport_role", "") == "stop" and not build_rotation_manual:
+		ghost_rotation = _transport_rotation_for_cell(cell, DEFS[mode])
 	if _is_road_type(mode):
 		ghost_shape = _road_shape_for_cell(cell)
 		if build_rotation_manual:
@@ -2960,6 +3509,8 @@ func _update_ghost(screen_pos: Vector2) -> void:
 	if valid and not _terrain_allows_building(cell, def, ghost_rotation, mode):
 		valid = false
 	if valid and def.get("coastal", false) and not _coastal_placement_valid(cell, def, ghost_rotation):
+		valid = false
+	if valid and def.get("transport_role", "") == "stop" and _transport_stop_road_connection(cell, def, ghost_rotation).is_empty():
 		valid = false
 	if (_size_x(def) > 1 or _size_z(def) > 1) and not _is_voirie_type(mode):
 		ghost_node.scale = _building_scale(mode, def, 1, ghost_rotation, false)
@@ -3009,6 +3560,50 @@ func _road_crosses_river(cell: Vector2i, def: Dictionary, rotation: int) -> bool
 		if river_cells.has(c) or island.is_river_at(point.x, point.z):
 			return true
 	return false
+
+
+func _transport_stop_road_connection(cell: Vector2i, def: Dictionary, rotation: int) -> Dictionary:
+	var footprint := _building_cells(cell, def, rotation)
+	var center := _building_center(cell, def, rotation)
+	var best: Dictionary = {}
+	var best_distance := INF
+	for fc in footprint:
+		for offset in [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]:
+			var neighbor: Vector2i = fc + offset
+			if footprint.has(neighbor):
+				continue
+			var primary = cell_to_primary.get(neighbor, null)
+			if primary == null or not buildings.has(primary):
+				continue
+			if not _is_traffic_road_type(str(buildings[primary]["type"])):
+				continue
+			var distance := center.distance_to(_traffic_road_center(primary))
+			if distance < best_distance:
+				best_distance = distance
+				best = {"cell": primary}
+	return best
+
+
+func _transport_rotation_for_cell(cell: Vector2i, def: Dictionary) -> int:
+	var connection := _transport_stop_road_connection(cell, def, 0)
+	if connection.is_empty():
+		return 0
+	var center := _building_center(cell, def, 0)
+	var direction := _traffic_road_center(connection["cell"]) - center
+	direction.y = 0.0
+	if direction.length() < 0.01:
+		return 0
+	direction = direction.normalized()
+	var best_rotation := 0
+	var best_score := -INF
+	for rotation in [0, 90, 180, 270]:
+		var angle := deg_to_rad(float(rotation))
+		var facade := Vector3(sin(angle), 0, cos(angle))
+		var score := facade.dot(direction)
+		if score > best_score:
+			best_score = score
+			best_rotation = rotation
+	return best_rotation
 
 
 func _coastal_rotation_for_cell(cell: Vector2i, def: Dictionary) -> int:
@@ -3104,7 +3699,7 @@ func _building_radius(def: Dictionary) -> float:
 
 func _building_scale(kind: String, def: Dictionary, level: int, rotation: int, include_growth: bool = true) -> Vector3:
 	level = 1
-	if _is_road_type(kind):
+	if _is_road_type(kind) or def.get("transport_model", false):
 		return Vector3.ONE
 	if _size_x(def) == 1 and _size_z(def) == 1:
 		return Vector3.ONE
@@ -3364,6 +3959,7 @@ func _return_to_base() -> void:
 		build_info_panel.visible = false
 	build_info_placed_mode = false
 	build_info_placed_cell = Vector2i(-1, -1)
+	build_info_bus_id = ""
 	if menu_panel != null:
 		menu_panel.visible = false
 	_set_selected("Mode Explorer")
@@ -3555,6 +4151,7 @@ func _process(delta: float) -> void:
 	_update_hover(delta)
 	_update_notification_entries(delta)
 	_update_traffic(delta)
+	_update_transport(delta)
 	message_timer += delta
 	if message_timer >= 4.0 and message_label != null and message_label.visible:
 		message_label.visible = false
@@ -4215,6 +4812,18 @@ func handle_tap(screen_pos: Vector2) -> void:
 			_place_building(screen_pos)
 		_update_stats()
 		return
+	var bus_id_tapped := _bus_at_screen(screen_pos)
+	if not bus_id_tapped.is_empty():
+		var bus_tap_now := Time.get_ticks_msec() / 1000.0
+		if bus_id_tapped == last_bus_tap_id and bus_tap_now - last_bus_tap_time < 0.5:
+			_open_bus_info(bus_id_tapped)
+			last_bus_tap_id = ""
+			last_bus_tap_time = 0.0
+		else:
+			last_bus_tap_id = bus_id_tapped
+			last_bus_tap_time = bus_tap_now
+			_message("Double-clic pour ouvrir la fiche du bus !")
+		return
 	var coin_cell = _coin_at_screen(screen_pos)
 	if coin_cell != null:
 		last_tap_cell = coin_cell
@@ -4485,9 +5094,11 @@ func _pedestrian_target() -> int:
 	return clampi(int(ceil(float(population) / PEDESTRIANS_PER_RESIDENT)), 1, MAX_PEDESTRIANS)
 
 
-func _traffic_count(is_car: bool) -> int:
+func _traffic_count(is_car: bool, include_buses: bool = true) -> int:
 	var count := 0
 	for agent in traffic_agents:
+		if is_car and bool(agent.get("is_bus", false)) and not include_buses:
+			continue
 		if bool(agent.get("is_car", false)) == is_car:
 			count += 1
 	return count
@@ -4616,7 +5227,7 @@ func _agent_traffic_position(agent: Dictionary) -> Vector3:
 func _spawn_traffic_agent() -> void:
 	if _traffic_count(false) < _pedestrian_target():
 		_spawn_pedestrian()
-	elif _traffic_count(true) < MAX_CARS:
+	elif _traffic_count(true, false) < MAX_CARS:
 		_spawn_car()
 
 
@@ -4871,6 +5482,8 @@ func _traffic_vector_from_json(value: Variant) -> Variant:
 func _traffic_to_dict() -> Array:
 	var result: Array = []
 	for agent in traffic_agents:
+		if bool(agent.get("is_bus", false)):
+			continue
 		var item := {
 			"is_car": bool(agent.get("is_car", false)),
 			"variant": int(agent.get("variant", 0)),
@@ -4898,6 +5511,8 @@ func _traffic_to_dict() -> Array:
 				destination = agent["pos"]
 			item["destination"] = [float(destination.x), float(destination.y), float(destination.z)]
 			item["has_destination"] = bool(agent.get("has_destination", false))
+			item["transport_stop_id"] = str(agent.get("transport_stop_id", ""))
+			item["transport_destination_stop"] = str(agent.get("transport_destination_stop", ""))
 		result.append(item)
 	return result
 
@@ -4909,6 +5524,8 @@ func _traffic_from_dict(data: Variant) -> void:
 	for item in data:
 		if not item is Dictionary:
 			continue
+		if bool(item.get("is_bus", false)):
+			continue
 		var is_car := bool(item.get("is_car", false))
 		var agent := {
 			"is_car": is_car,
@@ -4918,6 +5535,8 @@ func _traffic_from_dict(data: Variant) -> void:
 			"speed": float(item.get("speed", 1.0)),
 			"cruise_speed": float(item.get("cruise_speed", 1.0)),
 			"state": str(item.get("state", "walk")),
+			"transport_stop_id": str(item.get("transport_stop_id", "")),
+			"transport_destination_stop": str(item.get("transport_destination_stop", "")),
 			"stop_timer": float(item.get("stop_timer", 0.0)),
 			"fall_timer": float(item.get("fall_timer", 0.0)),
 			"safe_timer": float(item.get("safe_timer", 0.0)),
@@ -4963,6 +5582,8 @@ func _traffic_from_dict(data: Variant) -> void:
 		agent["variant"] = variant
 		var node := _make_traffic_node(is_car, variant)
 		agent["node"] = node
+		if str(agent.get("state", "")) == "on_bus":
+			node.visible = false
 		add_child(node)
 		if is_car:
 			node.position = _agent_traffic_position(agent)
@@ -5031,8 +5652,28 @@ func _update_pedestrian(agent: Dictionary, delta: float) -> void:
 			agent["state"] = "walk"
 			agent["safe_timer"] = 2.0
 		return
+	var transport_stop_id := str(agent.get("transport_stop_id", ""))
+	if str(agent.get("state", "walk")) == "on_bus":
+		return
+	if str(agent.get("state", "walk")) == "bus_wait":
+		agent["wait_timer"] = maxf(0.0, float(agent.get("wait_timer", 0.0)) - delta)
+		return
+	if not transport_stop_id.is_empty():
+		if not transport_system.stops.has(transport_stop_id):
+			agent["transport_stop_id"] = ""
+			agent["has_destination"] = false
+		else:
+			var stop_target := _transport_stop_position(transport_stop_id)
+			if agent["pos"].distance_to(stop_target) < 0.65:
+				agent["state"] = "bus_wait"
+				agent["wait_timer"] = 999.0
+				agent["has_destination"] = false
+				agent["dir"] = Vector3.ZERO
+				return
+			agent["destination"] = stop_target
+			agent["has_destination"] = true
 	agent["safe_timer"] = maxf(0.0, float(agent.get("safe_timer", 0.0)) - delta)
-	if str(agent.get("state", "walk")) == "wait":
+	if str(agent.get("state", "walk")) == "wait" and transport_stop_id.is_empty():
 		agent["wait_timer"] = maxf(0.0, float(agent["wait_timer"]) - delta)
 		if float(agent["wait_timer"]) <= 0.0:
 			agent["state"] = "walk"
@@ -5067,7 +5708,7 @@ func _update_pedestrian(agent: Dictionary, delta: float) -> void:
 	var height: float = island.terrain_height_at(next_pos.x, next_pos.z)
 	agent["pos"] = Vector3(next_pos.x, height + 0.05, next_pos.z)
 	agent["anim_time"] = float(agent.get("anim_time", 0.0)) + delta * float(agent["speed"]) * 7.0
-	if rng.randf() < delta * 0.035:
+	if transport_stop_id.is_empty() and rng.randf() < delta * 0.035:
 		agent["state"] = "wait"
 		agent["wait_timer"] = rng.randf_range(0.5, 1.5)
 
@@ -5179,6 +5820,362 @@ func _animate_traffic_node(agent: Dictionary, delta: float) -> void:
 		part.rotation.x = swing * direction
 
 
+func _transport_activity_count() -> int:
+	var count := 0
+	var current := _current_game_minute()
+	for cell in buildings:
+		var b: Dictionary = buildings[cell]
+		if not Construction.is_operational(b, current):
+			continue
+		var category := str(DEFS[b["type"]].get("cat", ""))
+		if category in ["proximite", "commercial", "entreprise", "usine", "services_publics", "gouvernement"]:
+			count += 1
+	return count
+
+
+func _transport_road_graph() -> Dictionary:
+	var graph := {"adjacency": {}, "centers": {}, "stop_roads": {}}
+	for cell in buildings:
+		var b: Dictionary = buildings[cell]
+		if not _is_traffic_road_type(str(b["type"])):
+			continue
+		graph["centers"][cell] = _traffic_road_center(cell)
+		var neighbors: Array = []
+		for connection in _road_connection_primaries(cell, true):
+			if not neighbors.has(connection["cell"]):
+				neighbors.append(connection["cell"])
+		graph["adjacency"][cell] = neighbors
+	for stop_id in transport_system.stops:
+		var stop: Dictionary = transport_system.stops[stop_id]
+		var cell: Vector2i = stop["cell"]
+		if not buildings.has(cell):
+			continue
+		var b: Dictionary = buildings[cell]
+		var connection := _transport_stop_road_connection(cell, DEFS[b["type"]], int(b.get("rotation", 0)))
+		if not connection.is_empty():
+			graph["stop_roads"][stop_id] = connection["cell"]
+	return graph
+
+
+func _transport_electricity_use() -> float:
+	var total := 0.0
+	for bus in transport_system.buses.values():
+		if str(bus.get("model", "")) == "electric" and str(bus.get("status", "")) == "circulation":
+			total += TransportContent.ELECTRIC_BUS_DAILY_KWH
+	return total
+
+
+func _transport_sync(force_routes: bool = false) -> void:
+	transport_system.sync_buildings(buildings, DEFS)
+	var graph := _transport_road_graph()
+	if force_routes or transport_routes_dirty:
+		var alerts: Array = transport_system.build_routes(graph["adjacency"], graph["stop_roads"], graph["centers"])
+		transport_routes_dirty = false
+		for line_id in alerts:
+			if transport_system.lines.has(line_id):
+				_push_notification("Ligne %s suspendue : itinéraire routier impossible." % transport_system.lines[line_id]["name"], 5.0)
+	utility_services.transport_daily_cost = float(transport_system.finance()["total_cost"])
+	utility_services.transport_electricity_use = _transport_electricity_use()
+	_transport_sync_fleet()
+	if transport_panel != null and transport_panel.visible:
+		_refresh_transport_panel()
+	if build_info_panel != null and build_info_panel.visible and build_info_placed_mode:
+		_refresh_placed_info()
+
+
+func _transport_bus_agent(bus_id: String) -> Dictionary:
+	for agent in traffic_agents:
+		if bool(agent.get("is_bus", false)) and str(agent.get("bus_id", "")) == bus_id:
+			return agent
+	return {}
+
+
+func _transport_remove_bus_agent(bus_id: String) -> void:
+	for index in range(traffic_agents.size() - 1, -1, -1):
+		var agent: Dictionary = traffic_agents[index]
+		if bool(agent.get("is_bus", false)) and str(agent.get("bus_id", "")) == bus_id:
+			_remove_traffic_agent_at(index)
+
+
+func _transport_clear_parked_nodes() -> void:
+	for node in transport_parked_nodes.values():
+		if node != null and is_instance_valid(node):
+			node.queue_free()
+	transport_parked_nodes.clear()
+
+
+func _transport_update_parked_bus(bus: Dictionary, active: bool) -> void:
+	var bus_id := str(bus["id"])
+	var parked = transport_parked_nodes.get(bus_id, null)
+	if active:
+		if parked != null and is_instance_valid(parked):
+			parked.queue_free()
+		transport_parked_nodes.erase(bus_id)
+		return
+	if parked != null and is_instance_valid(parked):
+		return
+	var depot_id := str(bus.get("depot_id", ""))
+	if not transport_system.depots.has(depot_id) and not transport_system.depots.is_empty():
+		depot_id = str(transport_system.depots.keys()[0])
+	if not transport_system.depots.has(depot_id):
+		return
+	var depot: Dictionary = transport_system.depots[depot_id]
+	var depot_cell: Vector2i = depot["cell"]
+	if not buildings.has(depot_cell):
+		return
+	var depot_building: Dictionary = buildings[depot_cell]
+	var depot_node: Node3D = depot_building.get("node", null)
+	if depot_node == null or not is_instance_valid(depot_node):
+		return
+	var index: int = transport_system.buses.keys().find(bus_id)
+	var offset := Vector3(-4.0 + float(index % 3) * 4.0, 0.25, 7.0 + float(index / 3) * 2.0)
+	var node := TransportGraphics.make_bus_model(str(bus["model"]))
+	node.set_meta("bus_id", bus_id)
+	node.position = depot_node.global_transform * offset
+	node.rotation.y = depot_node.rotation.y
+	add_child(node)
+	transport_parked_nodes[bus_id] = node
+
+
+func _transport_sync_fleet() -> void:
+	for bus_id in transport_system.buses:
+		var bus: Dictionary = transport_system.buses[bus_id]
+		var line_id := str(bus.get("line_id", ""))
+		var line: Dictionary = transport_system.lines.get(line_id, {})
+		var agent := _transport_bus_agent(bus_id)
+		var active: bool = not line.is_empty() and bool(line.get("active", false)) and bool(line.get("route_valid", false)) and line.get("route", []).size() >= 2 and str(bus.get("status", "")) != "maintenance"
+		if active:
+			if agent.is_empty():
+				_spawn_bus_agent(bus, line)
+			elif agent.get("route", []) != line["route"]:
+				agent["route"] = line["route"].duplicate()
+				agent["route_stop_indices"] = line["route_stop_indices"].duplicate(true)
+				agent["route_index"] = 0
+				agent["from"] = line["route"][0]
+				agent["to"] = line["route"][1]
+				agent["progress"] = 0.0
+			bus["status"] = "circulation"
+		else:
+			if not agent.is_empty():
+				_transport_remove_bus_agent(bus_id)
+			if str(bus.get("status", "")) != "maintenance":
+				bus["status"] = "depot"
+		_transport_update_parked_bus(bus, active)
+
+
+func _spawn_bus_agent(bus: Dictionary, line: Dictionary) -> void:
+	var route: Array = line["route"]
+	if route.size() < 2:
+		return
+	var model: Dictionary = TransportContent.bus_model(str(bus["model"]))
+	var start_index := int(bus.get("rotations", 0)) % route.size()
+	var agent := {
+		"from": route[start_index], "to": route[(start_index + 1) % route.size()],
+		"progress": 0.0, "speed": float(model["speed"]) * 0.45,
+		"cruise_speed": float(model["speed"]), "is_car": true, "is_bus": true,
+		"free_roam": false, "node": null, "variant": 0, "stop_timer": 0.0,
+		"anim_time": 0.0, "remove": false, "bus_id": str(bus["id"]),
+		"line_id": str(line["id"]), "route": route.duplicate(),
+		"route_stop_indices": line["route_stop_indices"].duplicate(true),
+		"route_index": start_index, "state": "driving"
+	}
+	var node := TransportGraphics.make_bus_model(str(bus["model"]))
+	agent["node"] = node
+	node.set_meta("bus_id", str(bus["id"]))
+	node.position = _agent_traffic_position(agent)
+	add_child(node)
+	traffic_agents.append(agent)
+
+
+func _transport_stop_position(stop_id: String) -> Vector3:
+	if not transport_system.stops.has(stop_id):
+		return Vector3.ZERO
+	var stop: Dictionary = transport_system.stops[stop_id]
+	var cell: Vector2i = stop["cell"]
+	if not buildings.has(cell):
+		return Vector3.ZERO
+	var b: Dictionary = buildings[cell]
+	var def: Dictionary = DEFS[b["type"]]
+	var center := _building_center(cell, def, int(b.get("rotation", 0)))
+	var rotation := int(b.get("rotation", 0))
+	var radius := _building_radius(def) + 0.8
+	var target: Vector3 = center
+	for direction in [
+		Vector3(sin(deg_to_rad(rotation)), 0, cos(deg_to_rad(rotation))),
+		Vector3(sin(deg_to_rad(rotation + 90)), 0, cos(deg_to_rad(rotation + 90))),
+		Vector3(sin(deg_to_rad(rotation + 180)), 0, cos(deg_to_rad(rotation + 180))),
+		Vector3(sin(deg_to_rad(rotation + 270)), 0, cos(deg_to_rad(rotation + 270)))
+	]:
+		target = center + direction.normalized() * radius
+		if island != null:
+			target.y = island.terrain_height_at(target.x, target.z) + 0.05
+		if not _pedestrian_position_blocked(target):
+			return target
+	target.y = center.y + 0.05
+	return target
+
+
+func _transport_sync_passenger_visuals() -> void:
+	var active_stops := transport_system.active_stop_ids()
+	for agent in traffic_agents:
+		if bool(agent.get("is_bus", false)) or not bool(agent.get("free_roam", false)):
+			continue
+		var state := str(agent.get("state", "walk"))
+		var stop_id := str(agent.get("transport_stop_id", ""))
+		if state == "on_bus":
+			continue
+		if not stop_id.is_empty() and (not active_stops.has(stop_id) or int(transport_system.stops[stop_id].get("waiting", 0)) <= 0):
+			agent["transport_stop_id"] = ""
+			agent["has_destination"] = false
+			if state == "bus_wait":
+				agent["state"] = "walk"
+				_choose_pedestrian_direction(agent)
+	for stop_id in transport_system.stops:
+		if not active_stops.has(stop_id):
+			continue
+		var desired := mini(2, int(transport_system.stops[stop_id].get("waiting", 0)))
+		var assigned := 0
+		for agent in traffic_agents:
+			if bool(agent.get("is_bus", false)):
+				continue
+			if str(agent.get("transport_stop_id", "")) == stop_id and str(agent.get("state", "")) in ["walk", "bus_wait"]:
+				assigned += 1
+		if assigned >= desired:
+			continue
+		for agent in traffic_agents:
+			if assigned >= desired:
+				break
+			if bool(agent.get("is_bus", false)) or not bool(agent.get("free_roam", false)):
+				continue
+			if str(agent.get("state", "walk")) != "walk" or not str(agent.get("transport_stop_id", "")).is_empty():
+				continue
+			if agent.get("node", null) == null or not is_instance_valid(agent["node"]) or not agent["node"].visible:
+				continue
+			agent["transport_stop_id"] = stop_id
+			agent["destination"] = _transport_stop_position(stop_id)
+			agent["has_destination"] = true
+			agent["state"] = "walk"
+			assigned += 1
+
+
+func _transport_visual_board_alight(stop_id: String, exchange: Dictionary) -> void:
+	var destinations: Array = exchange.get("destinations", [])
+	var remaining_boarding := mini(int(exchange.get("boarded", 0)), destinations.size())
+	var destination_index := 0
+	for agent in traffic_agents:
+		if remaining_boarding <= 0:
+			break
+		if bool(agent.get("is_bus", false)) or str(agent.get("transport_stop_id", "")) != stop_id or str(agent.get("state", "")) != "bus_wait":
+			continue
+		agent["state"] = "on_bus"
+		agent["transport_stop_id"] = ""
+		agent["transport_destination_stop"] = str(destinations[destination_index])
+		destination_index += 1
+		remaining_boarding -= 1
+		if agent.get("node", null) != null and is_instance_valid(agent["node"]):
+			agent["node"].visible = false
+	var remaining_alighting := int(exchange.get("alighted", 0))
+	for agent in traffic_agents:
+		if remaining_alighting <= 0:
+			break
+		if bool(agent.get("is_bus", false)) or str(agent.get("state", "")) != "on_bus" or str(agent.get("transport_destination_stop", "")) != stop_id:
+			continue
+		agent["state"] = "walk"
+		agent["transport_destination_stop"] = ""
+		agent["transport_stop_id"] = ""
+		agent["pos"] = _transport_stop_position(stop_id)
+		agent["has_destination"] = false
+		if agent.get("node", null) != null and is_instance_valid(agent["node"]):
+			agent["node"].visible = true
+			agent["node"].position = agent["pos"]
+		_choose_pedestrian_destination(agent)
+		remaining_alighting -= 1
+
+
+func _transport_bus_stop_at_index(agent: Dictionary, route_index: int) -> void:
+	var stop_id := ""
+	for candidate in agent.get("route_stop_indices", {}):
+		if int(agent["route_stop_indices"][candidate]) == route_index:
+			stop_id = str(candidate)
+			break
+	if stop_id.is_empty():
+		return
+	var exchange: Dictionary = transport_system.board_and_alight(str(agent["bus_id"]), stop_id)
+	_transport_visual_board_alight(stop_id, exchange)
+	var revenue := int(exchange.get("revenue", 0.0))
+	if revenue > 0:
+		argent += revenue
+		total_collected += revenue
+	agent["stop_timer"] = TransportContent.BUS_STOP_DWELL_SECONDS
+	agent["speed"] = 0.0
+
+
+func _update_bus(agent: Dictionary, delta: float) -> void:
+	var bus_id := str(agent.get("bus_id", ""))
+	if not transport_system.buses.has(bus_id):
+		agent["remove"] = true
+		return
+	var line: Dictionary = transport_system.lines.get(str(agent.get("line_id", "")), {})
+	if line.is_empty() or not bool(line.get("active", false)) or not bool(line.get("route_valid", false)) or line.get("route", []).size() < 2:
+		agent["remove"] = true
+		transport_routes_dirty = true
+		return
+	if not buildings.has(agent["from"]) or not buildings.has(agent["to"]):
+		agent["remove"] = true
+		transport_routes_dirty = true
+		return
+	if not _is_traffic_road_type(str(buildings[agent["from"]]["type"])) or not _is_traffic_road_type(str(buildings[agent["to"]]["type"])):
+		agent["remove"] = true
+		transport_routes_dirty = true
+		return
+	if float(agent.get("stop_timer", 0.0)) > 0.0:
+		agent["stop_timer"] = maxf(0.0, float(agent["stop_timer"]) - delta)
+		agent["speed"] = move_toward(float(agent["speed"]), 0.0, delta * 4.0)
+		return
+	var target := float(agent["cruise_speed"])
+	if _road_shape_for_cell(agent["from"]) == "curve":
+		target *= 0.65
+	if _traffic_hazard_near(agent) or _car_blocked_ahead(agent):
+		target = 0.0
+	agent["speed"] = move_toward(float(agent["speed"]), target, delta * 2.5)
+	if float(agent["speed"]) <= 0.02:
+		return
+	agent["progress"] = float(agent["progress"]) + delta * float(agent["speed"]) / _traffic_segment_length(agent["from"], agent["to"])
+	agent["anim_time"] = float(agent.get("anim_time", 0.0)) + delta * float(agent["speed"])
+	if float(agent["progress"]) < 1.0:
+		return
+	var route: Array = agent["route"]
+	var next_index := (int(agent["route_index"]) + 1) % route.size()
+	agent["previous_from"] = agent["from"]
+	agent["previous_to"] = agent["to"]
+	agent["route_index"] = next_index
+	agent["from"] = route[next_index]
+	agent["to"] = route[(next_index + 1) % route.size()]
+	agent["progress"] = 0.0
+	if next_index == 0:
+		transport_system.complete_rotation(bus_id, float(line.get("route_distance", 0.0)))
+	_transport_bus_stop_at_index(agent, next_index)
+	agent["speed"] = minf(float(agent["speed"]), float(agent["cruise_speed"]) * 0.60)
+
+
+func _update_transport(delta: float) -> void:
+	transport_refresh_timer += delta
+	if transport_refresh_timer < 0.5:
+		return
+	var elapsed := transport_refresh_timer
+	transport_refresh_timer = 0.0
+	if utility_services.day != transport_last_day:
+		transport_system.advance_day(utility_services.day)
+		transport_last_day = utility_services.day
+	_transport_sync()
+	transport_system.update_demand(population, _transport_activity_count(), elapsed * Construction.GAME_MINUTES_PER_REAL_SECOND)
+	_transport_sync_passenger_visuals()
+	if transport_panel != null and transport_panel.visible:
+		_refresh_transport_panel()
+	if build_info_panel != null and build_info_panel.visible and not build_info_bus_id.is_empty():
+		_refresh_placed_info()
+
+
 func _update_traffic(delta: float) -> void:
 	_reconcile_pedestrians()
 	traffic_timer += delta
@@ -5187,7 +6184,9 @@ func _update_traffic(delta: float) -> void:
 		_spawn_traffic_agent()
 	for i in range(traffic_agents.size() - 1, -1, -1):
 		var agent: Dictionary = traffic_agents[i]
-		if bool(agent.get("free_roam", false)):
+		if bool(agent.get("is_bus", false)):
+			_update_bus(agent, delta)
+		elif bool(agent.get("free_roam", false)):
 			_update_pedestrian(agent, delta)
 		else:
 			_update_car(agent, delta)
@@ -5455,6 +6454,8 @@ func _place_building_at_cell(cell: Vector2i, defer_finish: bool = false, announc
 	var def: Dictionary = DEFS[mode]
 	if def.get("coastal", false) and not build_rotation_manual:
 		build_rotation = _coastal_rotation_for_cell(cell, def)
+	if def.get("transport_role", "") == "stop" and not build_rotation_manual:
+		build_rotation = _transport_rotation_for_cell(cell, def)
 	if _shop_limit_reached(mode):
 		if announce:
 			_message("Limite de 5 commerces atteinte pour cette catégorie")
@@ -5473,6 +6474,10 @@ func _place_building_at_cell(cell: Vector2i, defer_finish: bool = false, announc
 	if not _terrain_allows_building(cell, def, build_rotation, mode):
 		if announce:
 			_message("Construis sur une zone plane constructible, hors eau, rivière et montagne !")
+		return false
+	if def.get("transport_role", "") == "stop" and _transport_stop_road_connection(cell, def, build_rotation).is_empty():
+		if announce:
+			_message("Installe l'arrêt à proximité immédiate d'une route de transport en commun !")
 		return false
 	if island.nature_near(center, _building_radius(def)):
 		if announce:
@@ -5530,6 +6535,8 @@ func _place_building_at_cell(cell: Vector2i, defer_finish: bool = false, announc
 		add_xp(def["xp"])
 	if def["cat"] == "habitation" and not def.get("collective_residence", false):
 		_tutorial_action("placed")
+	if def.get("transport_role", "") != "" or _is_traffic_road_type(mode):
+		_transport_sync()
 	if not defer_finish:
 		_finish_placement()
 	return true
@@ -5773,6 +6780,7 @@ func _toggle_menu(open: bool) -> void:
 	build_info_kind = ""
 	build_info_placed_mode = false
 	build_info_placed_cell = Vector2i(-1, -1)
+	build_info_bus_id = ""
 	if open:
 		_clear_ghost()
 		_clear_item_actions()
@@ -6422,6 +7430,7 @@ func save_game() -> void:
 		"utilities": utility_services.to_dict(),
 		"utilities_animation_enabled": utilities_animation_enabled,
 		"traffic": _traffic_to_dict(),
+		"transport": transport_system.to_dict(),
 		"saved_at_unix": Time.get_unix_time_from_system(),
 		"protected_population_floor": protected_population_floor,
 		"population_departure_active": population_departure_active,
@@ -6433,6 +7442,7 @@ func save_game() -> void:
 			"x": cell.x,
 			"y": cell.y,
 			"type": b["type"],
+			"transport_id": str(b.get("transport_id", "")),
 			"level": b["level"],
 			"rotation": int(b.get("rotation", 0)),
 			"auto_rotation": bool(b.get("auto_rotation", true)),
@@ -6486,6 +7496,7 @@ func load_game() -> void:
 	if parsed == null or not parsed is Dictionary:
 		return
 	_clear_traffic_agents()
+	_transport_clear_parked_nodes()
 	var legacy_migration := int(parsed.get("save_version", 1)) < Economy.SAVE_VERSION
 	var saved_map_cells := int(parsed.get("map_cells", 125))
 	var map_migrated := saved_map_cells != MAP_CELLS
@@ -6573,6 +7584,7 @@ func load_game() -> void:
 			cell_to_primary[c] = cell
 		var b := {
 			"type": kind,
+			"transport_id": "" if map_migrated else str(entry.get("transport_id", "")),
 			"node": node,
 			"progress": float(entry.get("progress", 0.0)),
 			"pending": int(def.get("income", 0)) * lvl if legacy_migration and float(def.get("time", 0.0)) > 0.0 else int(entry.get("pending", 0)),
@@ -6641,6 +7653,13 @@ func load_game() -> void:
 	last_population_game_minute = float(utility_services.day - 1) * Utilities.DAY_MINUTES + utility_services.minute
 	population_change_progress = 0.0
 	_update_utility_services(0.0)
+	if not map_migrated and parsed.has("transport") and parsed["transport"] is Dictionary:
+		transport_system.from_dict(parsed["transport"])
+	else:
+		transport_system.reset()
+	transport_last_day = utility_services.day
+	transport_routes_dirty = true
+	_transport_sync(true)
 	_update_stats()
 
 
@@ -6705,6 +7724,31 @@ func _update_objective_label() -> void:
 	if text != last_objective_text:
 		last_objective_text = text
 		_push_notification(text, 5.0)
+
+
+func _bus_at_screen(screen_pos: Vector2) -> String:
+	if camera == null:
+		return ""
+	var best := 70.0
+	var result := ""
+	for agent in traffic_agents:
+		if not bool(agent.get("is_bus", false)):
+			continue
+		var node: Node3D = agent.get("node", null)
+		if node == null or not is_instance_valid(node) or not node.visible or camera.is_position_behind(node.global_position):
+			continue
+		var distance := camera.unproject_position(node.global_position).distance_to(screen_pos)
+		if distance < best:
+			best = distance
+			result = str(agent.get("bus_id", ""))
+	for node in transport_parked_nodes.values():
+		if node == null or not is_instance_valid(node) or not node.visible or camera.is_position_behind(node.global_position):
+			continue
+		var distance := camera.unproject_position(node.global_position).distance_to(screen_pos)
+		if distance < best:
+			best = distance
+			result = str(node.get_meta("bus_id", ""))
+	return result
 
 
 func _building_at_screen(screen_pos: Vector2, _radius: float = 80.0, check_terrain: bool = true) -> Variant:
@@ -6932,6 +7976,8 @@ func _remove_river(cell: Vector2i) -> bool:
 	_refresh_river_visuals()
 	_refresh_road_network()
 	_reconcile_traffic_with_roads()
+	transport_routes_dirty = true
+	_transport_sync(true)
 	_message("Rivière supprimée.")
 	return true
 
@@ -6969,6 +8015,9 @@ func _sell_building(cell: Vector2i) -> void:
 	if _is_road_type(kind):
 		_refresh_road_network()
 		_reconcile_traffic_with_roads()
+	if def.get("transport_role", "") != "" or _is_road_type(kind):
+		transport_routes_dirty = true
+		_transport_sync(true)
 	_message("%s vendue : +%s" % [building_display_name(kind, int(b["level"])), Economy.format_money(refund)])
 
 
@@ -7447,6 +8496,18 @@ func _add_content_defs() -> void:
 			"content_model": true, "urban_group": str(row["group"]), "urban_variant": int(row["variant"]),
 			"maintenance": float(row["maintenance"]), "urban_maintenance": bool(row["urban_maintenance"])
 		}
+	for row in TransportContent.def_rows():
+		var key := str(row["key"])
+		DEFS[key] = {
+			"name": row["name"], "cat": "commodites", "menu_cat": "amenagement", "cost": int(row["cost"]),
+			"xp": int(row["xp"]), "unlock": int(row["unlock"]), "time": 0.0, "income": 0, "random": false,
+			"size": maxi(int(row["size_x"]), int(row["size_z"])), "size_x": int(row["size_x"]), "size_z": int(row["size_z"]),
+			"content_model": true, "transport_model": true, "transport_role": str(row["transport_role"]),
+			"urban_group": "transport", "maintenance": float(row["maintenance"]),
+			"construction_minutes": float(row["construction_minutes"]), "coin_h": 4.0
+		}
+		if row.has("fleet_capacity"):
+			DEFS[key]["fleet_capacity"] = int(row["fleet_capacity"])
 
 
 func _add_coastal_defs() -> void:

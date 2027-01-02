@@ -2,6 +2,7 @@ extends RefCounted
 
 const UrbanContent = preload("res://scripts/urban_content.gd")
 const CoastalContent = preload("res://scripts/coastal_content.gd")
+const TransportGraphics = preload("res://scripts/transport_graphics.gd")
 const BUILD_CELL := 2.0
 const STONE_BLOCK_W := 0.30
 const STONE_BLOCK_H := 0.16
@@ -23,6 +24,8 @@ func make_building(kind: String, def: Dictionary, building_level: int = 1, dims:
 		return _batch_static_model(make_petite_maison_classique(building_level), kind, pick_key)
 	if def.get("coastal", false):
 		return _batch_static_model(CoastalContent.make_model(kind, def), kind, pick_key)
+	if def.get("transport_model", false):
+		return _batch_static_model(TransportGraphics.make_building_model(kind, def), kind, pick_key)
 	if def.get("content_model", false):
 		return _batch_static_model(UrbanContent.make_model(kind, def), kind, pick_key)
 	if def.get("utility", false):
