@@ -21,6 +21,7 @@ Un **bouton livre en bas a droite de l'ecran** ouvre une **fenetre** avec tous l
 ## Sauvegarde, vente et objectifs
 
 - **Sauvegarde automatique** : ta ville est sauvegardée toutes les 30 secondes et à la fermeture. À la réouverture, tout est restauré (argent, bâtiments, niveaux, revenus en attente, arbres/roches enlevés, caméra, objectifs).
+- **Écriture sécurisée** : le JSON est écrit dans `sauvegarde.json.tmp`, relu et validé avant de remplacer `sauvegarde.json`. Une copie `sauvegarde.json.bak` sert au retour arrière si le remplacement échoue. Godot 4.2 et les systèmes de fichiers ne garantissent pas une atomicité universelle : une coupure d’alimentation, un crash entre deux opérations ou une écriture concurrente peuvent laisser des fichiers temporaires ou des copies à vérifier. En cas d’échec résiduel, ne pas écraser la copie `.bak` et vérifier son contenu avant toute restauration manuelle.
 - **Vendre un bâtiment** : dans le menu, choisis **Vendre**, puis touche un bâtiment pour le vendre et récupérer **50 %** de l'investissement.
 - **Améliorer tous les bâtiments productifs** (habitations, commerces, entreprises, usine, mairie) : touche le bâtiment pour le faire monter jusqu'au **niveau 10**. Coût d'une amélioration : **50 × le niveau actuel** (50, 100, 150... 450), pour que ce soit rapide et accessible.
 - **Objectifs** : des quêtes guident le jeu en haut de l'écran (première habitation, 10 habitants, 3 commerces, niveau 5, 500 000 W collectés), avec des récompenses en argent et en XP.

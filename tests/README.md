@@ -11,6 +11,7 @@ La suite est composée de scripts Godot `SceneTree` autonomes, organisés par sy
 - `private_municipal_accounts/` : séparation des comptes privés et municipaux.
 - `interface/` : fiches, menus, navigation et régression d'interface.
 - `performance/` : profils graphiques, FPS et suspension en arrière-plan.
+- `save_security/` : écriture temporaire validée, erreurs de fichiers et migrations de rivières.
 
 ## Exécution
 

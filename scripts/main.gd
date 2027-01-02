@@ -15,6 +15,7 @@ const TransportSystem = preload("res://scripts/transport_system.gd")
 const TransportGraphics = preload("res://scripts/transport_graphics.gd")
 const ExchangeContent = preload("res://scripts/exchange_content.gd")
 const ExchangeSystem = preload("res://scripts/exchange_system.gd")
+const SaveManager = preload("res://scripts/save_manager.gd")
 const TUTORIAL_STEPS := [
 	{"title": "Bienvenue dans ta ville", "text": "Ce didacticiel t'accompagne pour découvrir l'interface et construire ta première maison."},
 	{"title": "Barre supérieure", "text": "Habitants, solde en W, bonheur et niveau sont affichés en haut de l'écran."},
@@ -157,6 +158,7 @@ var DEFS := {
 var island
 var city_graphics = preload("res://scripts/city_graphics.gd").new()
 var utility_services = Utilities.new()
+var save_manager = SaveManager.new()
 var fiscal_system = FiscalSystem.new()
 var transport_system = TransportSystem.new()
 var exchange_system = ExchangeSystem.new()
@@ -238,6 +240,8 @@ var river_cells: Dictionary = {}
 var occupied: Dictionary = {}
 var cell_to_primary: Dictionary = {}
 var rng := RandomNumberGenerator.new()
+var last_save_error := ""
+var last_load_error := ""
 
 var mode := "explorer"
 var build_rotation := 0
@@ -8145,36 +8149,67 @@ func _rivers_to_dict() -> Array:
 
 
 func _restore_rivers(data: Variant, cell_offset: int) -> void:
-	if not data is Array:
+	if not data is Array or not DEFS.has("riviere"):
 		return
+	var def: Dictionary = DEFS["riviere"]
 	var river_points: Array = []
+	var claimed_cells: Dictionary = {}
 	for entry in data:
-		if not entry is Dictionary or not DEFS.has("riviere"):
+		if not entry is Dictionary:
 			continue
 		var primary := Vector2i(int(entry.get("x", 0)) + cell_offset, int(entry.get("y", 0)) + cell_offset)
-		var def: Dictionary = DEFS["riviere"]
 		var rotation := int(entry.get("rotation", 0.0))
+		var saved_cells: Array = []
+		var raw_cells = entry.get("cells", [])
+		if raw_cells is Array:
+			for pair in raw_cells:
+				if pair is Array and pair.size() >= 2:
+					saved_cells.append(Vector2i(int(pair[0]) + cell_offset, int(pair[1]) + cell_offset))
+		if saved_cells.is_empty():
+			saved_cells = _building_cells(primary, def, rotation)
 		var cells: Array = []
-		for pair in entry.get("cells", []):
-			if pair is Array and pair.size() >= 2:
-				cells.append(Vector2i(int(pair[0]) + cell_offset, int(pair[1]) + cell_offset))
+		for saved_cell in saved_cells:
+			var c: Vector2i = saved_cell
+			if c.x < 0 or c.x >= MAP_CELLS or c.y < 0 or c.y >= MAP_CELLS:
+				continue
+			if claimed_cells.has(c) or (occupied.has(c) and not river_cells.has(c)):
+				continue
+			cells.append(c)
 		if cells.is_empty():
-			cells = _building_cells(primary, def, rotation)
-		for c in cells:
+			continue
+		var target_primary := primary
+		if not rivers.has(target_primary) and (not cells.has(target_primary) or claimed_cells.has(target_primary)):
+			target_primary = cells[0]
+		if not rivers.has(target_primary):
+			rivers[target_primary] = {"cells": [], "node": null, "rotation": rotation}
+		var river: Dictionary = rivers[target_primary]
+		for saved_cell in cells:
+			var c: Vector2i = saved_cell
+			claimed_cells[c] = true
+			if not river["cells"].has(c):
+				river["cells"].append(c)
+			river_cells[c] = target_primary
+			occupied[c] = true
+			cell_to_primary[c] = target_primary
 			var point := build_cell_center(c)
 			river_points.append(point)
 			island.set_manual_river(point.x, point.z, true, false)
-		rivers[primary] = {"cells": cells, "node": null, "rotation": rotation}
-		for c in cells:
-			river_cells[c] = primary
-			occupied[c] = true
-			cell_to_primary[c] = primary
 	island.rebuild_terrain_at_points(river_points)
 	_refresh_river_visuals()
 
 
+func _report_persistence_error(message: String) -> void:
+	if message.is_empty():
+		return
+	push_warning(message)
+	_message(message)
+
+
 func save_game() -> void:
+	last_save_error = ""
 	if pivot == null:
+		last_save_error = "Sauvegarde impossible : scène non initialisée."
+		_report_persistence_error(last_save_error)
 		return
 	var data := {
 		"save_version": Economy.SAVE_VERSION,
@@ -8239,10 +8274,9 @@ func save_game() -> void:
 			"construction_complete": bool(b.get("construction_complete", true)),
 			"construction_notified": bool(b.get("construction_notified", true))
 		})
-	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if file != null:
-		file.store_string(JSON.stringify(data))
-		file.close()
+	if not save_manager.write_json(SAVE_PATH, data):
+		last_save_error = save_manager.last_error
+		_report_persistence_error(last_save_error)
 
 
 func _load_cells_are_free(cell: Vector2i, def: Dictionary, rotation: int, kind: String = "") -> bool:
@@ -8292,16 +8326,16 @@ func _saved_transport_id_for_entry(entry: Dictionary, def: Dictionary, transport
 
 
 func load_game() -> void:
-	if not FileAccess.file_exists(SAVE_PATH):
+	last_load_error = ""
+	var read_result := save_manager.read_json(SAVE_PATH)
+	if not bool(read_result.get("exists", false)):
 		return
-	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
-	if file == null:
+	if not bool(read_result.get("ok", false)):
+		last_load_error = str(read_result.get("error", "Lecture de la sauvegarde impossible."))
+		_report_persistence_error(last_load_error)
 		return
-	var text := file.get_as_text()
-	file.close()
-	var parsed = JSON.parse_string(text)
-	if parsed == null or not parsed is Dictionary:
-		return
+	var parsed: Dictionary = read_result["data"]
+	var text := str(read_result.get("text", ""))
 	var had_saved_balance: bool = parsed.has("argent")
 	_clear_traffic_agents()
 	_transport_clear_parked_nodes()
@@ -8311,6 +8345,12 @@ func load_game() -> void:
 	var map_migrated := saved_map_cells != MAP_CELLS
 	var cell_offset := int(round((MAP_CELLS - saved_map_cells) / 2.0)) if map_migrated else 0
 	var transport_cell_offset := Vector2i(cell_offset, cell_offset)
+	var saved_rivers: Array = []
+	if parsed.get("rivers", null) is Array:
+		saved_rivers = parsed["rivers"].duplicate(true)
+	var saved_nature: Dictionary = {}
+	if parsed.get("nature", null) is Dictionary:
+		saved_nature = parsed["nature"].duplicate(true)
 	argent = int(parsed.get("argent", Economy.STARTING_BALANCE))
 	private_argent = float(parsed.get("private_argent", 0.0))
 	population = int(parsed.get("population", 0))
@@ -8334,8 +8374,6 @@ func load_game() -> void:
 	cam_dist = clampf(float(parsed.get("cam_dist", 184.0)), MIN_CAM_DIST, MAX_CAM_DIST)
 	pivot.position = Vector3(float(parsed.get("pivot_x", 0.0)), 0, float(parsed.get("pivot_z", 0.0)))
 	_clamp_pivot()
-	if parsed.has("nature") and not map_migrated:
-		island.apply_nature_state(parsed["nature"])
 	buildings.clear()
 	for river in rivers.values():
 		var old_river_node: Node3D = river.get("node", null)
@@ -8346,8 +8384,9 @@ func load_game() -> void:
 	river_cells.clear()
 	occupied.clear()
 	cell_to_primary.clear()
-	if not map_migrated:
-		_restore_rivers(parsed.get("rivers", []), cell_offset)
+	_restore_rivers(saved_rivers, cell_offset)
+	if not saved_nature.is_empty():
+		island.apply_nature_state(saved_nature)
 	schools = 0
 	enterprises = 0
 	var skipped_outside := 0
