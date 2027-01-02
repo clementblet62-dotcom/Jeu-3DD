@@ -29,7 +29,9 @@ Un **bouton livre en bas a droite de l'ecran** ouvre une **fenetre** avec tous l
 
 - Les prix de construction, les revenus de référence et les coûts génériques sont centralisés dans `scripts/economy_config.gd` ; les profils de frequentation, marchandises et marges sont dans `scripts/commercial_config.gd`.
 - Les coûts explicites des services publics et infrastructures restent dans `scripts/utility_services.gd` et ne sont pas écrasés par le barème générique des commerces.
-- Impôt des habitants : **500 W par habitant par cycle de taxe de la mairie**, collecté dans la trésorerie municipale.
+- Impôt des habitants : **500 W par habitant par cycle de taxe de la mairie** au taux résidentiel par défaut de **100 %**, collecté dans la trésorerie municipale.
+- **Fiscalité configurable** dans **Mairie → FISCALITÉ** : taxe résidentielle de **0 à 200 %**, taxes commerciale et industrielle de **0 à 50 %**, avec des réglages indépendants par pas de 5 points. Les taux commerciale et industrielle commencent à **0 %** pour ne pas modifier arbitrairement les comptes existants ; ils deviennent actifs dès que le joueur les règle. La base commerciale et industrielle est le chiffre d’affaires du cycle ; pour un commerce privé, l’impôt est déduit du net privé puis transféré à la mairie. La taxe résidentielle porte sur la population installée, tandis que les revenus locatifs des logements restent des autres recettes municipales.
+- Les taux s’appliquent aux nouveaux cycles produits. Les recettes et impôts déjà en attente conservent leur montant lors d’un changement de taux ou d’un rechargement, sans double encaissement ni recalcul rétroactif.
 
 ## Besoins en services publics
 

@@ -3,6 +3,7 @@ extends Node3D
 const Utilities = preload("res://scripts/utility_services.gd")
 const Economy = preload("res://scripts/economy_config.gd")
 const Commercial = preload("res://scripts/commercial_config.gd")
+const FiscalSystem = preload("res://scripts/fiscal_system.gd")
 const UrbanContent = preload("res://scripts/urban_content.gd")
 const Construction = preload("res://scripts/construction_config.gd")
 const Population = preload("res://scripts/population_config.gd")
@@ -156,6 +157,7 @@ var DEFS := {
 var island
 var city_graphics = preload("res://scripts/city_graphics.gd").new()
 var utility_services = Utilities.new()
+var fiscal_system = FiscalSystem.new()
 var transport_system = TransportSystem.new()
 var exchange_system = ExchangeSystem.new()
 var exchange_panel: PanelContainer
@@ -2330,7 +2332,7 @@ func _update_utility_services(delta: float) -> void:
 
 
 func _update_utility_happiness(delta: float, report: Dictionary) -> void:
-	var target := float(report["happiness"])
+	var target := clampf(float(report["happiness"]) + fiscal_system.happiness_modifier(), 0.0, 100.0)
 	var difference := target - float(bonheur)
 	var max_change := maxf(0.5, delta * 4.0)
 	if absf(difference) <= max_change:
@@ -2777,7 +2779,7 @@ func _placed_info_text(cell: Vector2i, report_override: Dictionary = {}) -> Stri
 		return _transport_building_info_text(cell, b)
 	var category_key := str(def.get("menu_cat", def.get("cat", "")))
 	var category_name := str(CAT_NAMES.get(category_key, category_key))
-	return BuildingInfo.text_for_building(cell, b, buildings, DEFS, utility_services, population, bonheur, level, _current_game_minute(), category_name, report_override)
+	return BuildingInfo.text_for_building(cell, b, buildings, DEFS, utility_services, population, bonheur, level, _current_game_minute(), category_name, report_override, fiscal_system)
 
 
 func _transport_building_info_text(cell: Vector2i, b: Dictionary) -> String:
@@ -2931,11 +2933,11 @@ func _commercial_profitability_lines(kind: String, def: Dictionary) -> Array[Str
 	lines.append("Recette actuelle : %s / cycle" % Economy.format_money(int(values["revenue"])))
 	lines.append("Fréquence : toutes les %s de jeu" % Construction.format_minutes(float(values["cycle_minutes"])))
 	lines.append("Charges journalières : %s" % Economy.format_exact(float(values["fixed_daily"]) + chargeable_resource_daily))
-	lines.append("Bénéfice net estimé : %s / cycle" % Economy.format_exact(float(values["net_cycle"])))
-	lines.append("Bénéfice net par jour : %s" % Economy.format_exact(float(values["daily_net"])))
-	lines.append("Bénéfice net par heure de jeu : %s" % Economy.format_exact(float(values["net_hourly"])))
+	lines.append("Bénéfice net estimé (avant impôt) : %s / cycle" % Economy.format_exact(float(values["net_cycle"])))
+	lines.append("Bénéfice net par jour (avant impôt) : %s" % Economy.format_exact(float(values["daily_net"])))
+	lines.append("Bénéfice net par heure de jeu (avant impôt) : %s" % Economy.format_exact(float(values["net_hourly"])))
 	lines.append("Rentabilisation brute : %s" % _format_payback_hours(float(values["payback_hours_gross"])))
-	lines.append("Temps de rentabilisation nette estimé : %s" % _format_payback_hours(float(values["payback_hours_net"])))
+	lines.append("Temps de rentabilisation nette estimé (avant impôt) : %s" % _format_payback_hours(float(values["payback_hours_net"])))
 	return lines
 
 
@@ -4844,6 +4846,43 @@ func _is_private_commercial(b: Dictionary, def: Dictionary) -> bool:
 	return Commercial.is_commercial(def) and str(b.get("revenue_owner", "private")) != "municipal"
 
 
+func _set_pending_fiscal(b: Dictionary, category: String, amount: int) -> void:
+	if amount <= 0 or not FiscalSystem.CATEGORIES.has(category):
+		return
+	b["pending_fiscal_tax"] = int(b.get("pending_fiscal_tax", 0)) + amount
+	b["pending_fiscal_category"] = category
+
+
+func _fiscal_pending_totals() -> Dictionary:
+	var result := {"residential": 0, "commercial": 0, "industrial": 0}
+	for cell in buildings:
+		var b: Dictionary = buildings[cell]
+		var category := str(b.get("pending_fiscal_category", ""))
+		if result.has(category):
+			result[category] += int(b.get("pending_fiscal_tax", 0))
+	return result
+
+
+func _fiscal_tax_bases() -> Dictionary:
+	var result := {
+		"residential": float(population) * float(Economy.POP_TAX_PER_HABITANT),
+		"commercial": 0.0,
+		"industrial": 0.0
+	}
+	var current := _current_game_minute()
+	for cell in buildings:
+		var b: Dictionary = buildings[cell]
+		if not Construction.is_operational(b, current) or not DEFS.has(b["type"]):
+			continue
+		var def: Dictionary = DEFS[b["type"]]
+		var category := FiscalSystem.category_for_def(def)
+		if not FiscalSystem.CATEGORIES.has(category) or not result.has(category) or category == "residential":
+			continue
+		var commercial_result := Commercial.evaluate_building(str(b["type"]), def, b, cell, buildings, DEFS, population, bonheur, level, utility_services)
+		result[category] += float(commercial_result["revenue"])
+	return result
+
+
 func _produce(delta: float) -> void:
 	var produced := false
 	var current := _current_game_minute()
@@ -4869,6 +4908,8 @@ func _produce(delta: float) -> void:
 				if def["random"]:
 					gain = int(gain * rng.randf_range(0.5, 1.5))
 					goods_cost = float(gain) * float(commercial_result["goods_ratio"])
+				var fiscal_category := FiscalSystem.category_for_def(def)
+				_set_pending_fiscal(b, fiscal_category, fiscal_system.tax_for(fiscal_category, gain))
 				b["pending_goods_cost"] = float(b.get("pending_goods_cost", 0.0)) + goods_cost
 				if _is_private_commercial(b, def):
 					private_expenses = goods_cost + float(commercial_result["fixed_cycle"]) + float(commercial_result["chargeable_resource_cycle"])
@@ -4881,7 +4922,8 @@ func _produce(delta: float) -> void:
 				if def.get("collective_residence", false):
 					gain = int(Utilities.housing_residents_for_cell(buildings, DEFS, cell, population) * POP_TAX_PER_HABITANT)
 				if def.get("population_tax", false):
-					gain = population * POP_TAX_PER_HABITANT
+					gain = fiscal_system.residential_tax(population)
+					_set_pending_fiscal(b, "residential", gain)
 				if def["random"]:
 					gain = int(gain * rng.randf_range(0.5, 1.5))
 			if gain > 0:
@@ -4961,19 +5003,34 @@ func _collect_building(cell: Vector2i) -> void:
 	var private_commercial := _is_private_commercial(b, def)
 	var gain: int = b["pending"]
 	var private_expenses := float(b.get("pending_private_expenses", b.get("pending_goods_cost", 0.0)))
-	if gain <= 0 and not (private_commercial and private_expenses > 0.0):
+	var fiscal_tax := maxi(0, int(b.get("pending_fiscal_tax", 0)))
+	var fiscal_category := str(b.get("pending_fiscal_category", ""))
+	if not FiscalSystem.CATEGORIES.has(fiscal_category):
+		fiscal_tax = 0
+		fiscal_category = ""
+	if gain <= 0 and not (private_commercial and (private_expenses > 0.0 or fiscal_tax > 0)):
 		return
 	if private_commercial:
-		var net_private := snappedf(float(gain) - private_expenses, 0.01)
+		var net_private := snappedf(float(gain) - private_expenses - float(fiscal_tax), 0.01)
 		private_argent = snappedf(private_argent + net_private, 0.01)
-		_message("Benefice prive net : %s (hors tresorerie municipale)" % Economy.format_exact(net_private))
+		if fiscal_tax > 0 and FiscalSystem.CATEGORIES.has(fiscal_category):
+			argent += fiscal_tax
+			total_collected += fiscal_tax
+			fiscal_system.record_collection(fiscal_category, fiscal_tax)
+			_message("Benefice prive net apres impôt : %s - impôt municipal : +%s" % [Economy.format_exact(net_private), Economy.format_money(fiscal_tax)])
+		else:
+			_message("Benefice prive net : %s (hors tresorerie municipale)" % Economy.format_exact(net_private))
 	else:
 		argent += gain
 		total_collected += gain
+		if fiscal_tax > 0 and FiscalSystem.CATEGORIES.has(fiscal_category):
+			fiscal_system.record_collection(fiscal_category, mini(fiscal_tax, gain))
 		_message("Revenus municipaux collectes : +%s" % Economy.format_money(gain))
 	b["pending"] = 0
 	b["pending_goods_cost"] = 0.0
 	b["pending_private_expenses"] = 0.0
+	b["pending_fiscal_tax"] = 0
+	b["pending_fiscal_category"] = ""
 	if b["coin"] != null:
 		b["coin"].visible = false
 	_update_notification()
@@ -7078,6 +7135,7 @@ func _place_building_at_cell(cell: Vector2i, defer_finish: bool = false, announc
 	var construction_duration := float(def.get("construction_minutes", Construction.duration_for_def(mode, def)))
 	buildings[cell] = {
 		"type": mode, "node": node, "progress": 0.0, "pending": 0, "pending_goods_cost": 0.0, "pending_private_expenses": 0.0,
+		"pending_fiscal_tax": 0, "pending_fiscal_category": "",
 		"resource_supplied": {}, "resource_imported_supplied": {}, "resource_supply_recorded": true,
 		"revenue_owner": "private" if Commercial.is_commercial(def) else "municipal",
 		"coin": null, "level": 1, "rotation": build_rotation, "bridge": crosses_river,
@@ -7273,7 +7331,7 @@ func _update_notification() -> void:
 			continue
 		if private_commercial and (b["pending"] > 0 or private_due):
 			pending_count += 1
-			private_total += float(b["pending"]) - private_expenses
+			private_total += float(b["pending"]) - private_expenses - float(b.get("pending_fiscal_tax", 0))
 		elif not private_commercial and b["pending"] > 0:
 			pending_count += 1
 			municipal_total += int(b["pending"])
@@ -8149,6 +8207,7 @@ func save_game() -> void:
 		"traffic": _traffic_to_dict(),
 		"transport": transport_system.to_dict(),
 		"exchange": exchange_system.to_dict(),
+		"fiscal": fiscal_system.to_dict(),
 		"saved_at_unix": Time.get_unix_time_from_system(),
 		"protected_population_floor": protected_population_floor,
 		"population_departure_active": population_departure_active,
@@ -8169,6 +8228,8 @@ func save_game() -> void:
 			"pending": b["pending"],
 			"pending_goods_cost": float(b.get("pending_goods_cost", 0.0)),
 			"pending_private_expenses": float(b.get("pending_private_expenses", 0.0)),
+			"pending_fiscal_tax": int(b.get("pending_fiscal_tax", 0)),
+			"pending_fiscal_category": str(b.get("pending_fiscal_category", "")),
 			"resource_supplied": b.get("resource_supplied", {}).duplicate(true),
 			"resource_imported_supplied": b.get("resource_imported_supplied", {}).duplicate(true),
 			"resource_supply_recorded": bool(b.get("resource_supply_recorded", false)),
@@ -8264,6 +8325,10 @@ func load_game() -> void:
 	level = int(parsed.get("level", 1))
 	xp = int(parsed.get("xp", 0))
 	total_collected = int(parsed.get("total_collected", 0))
+	if parsed.get("fiscal", null) is Dictionary:
+		fiscal_system.from_dict(parsed["fiscal"])
+	else:
+		fiscal_system.reset()
 	azimuth = float(parsed.get("azimuth", 0.0))
 	elevation = float(parsed.get("elevation", deg_to_rad(45.0)))
 	cam_dist = clampf(float(parsed.get("cam_dist", 184.0)), MIN_CAM_DIST, MAX_CAM_DIST)
@@ -8303,6 +8368,11 @@ func load_game() -> void:
 		var saved_private_expenses := float(entry.get("pending_private_expenses", 0.0))
 		if not entry.has("pending_private_expenses") and revenue_owner == "private":
 			saved_private_expenses = float(entry.get("pending_goods_cost", 0.0))
+		var pending_fiscal_tax := maxi(0, int(entry.get("pending_fiscal_tax", 0)))
+		var pending_fiscal_category := str(entry.get("pending_fiscal_category", ""))
+		if not FiscalSystem.CATEGORIES.has(pending_fiscal_category):
+			pending_fiscal_tax = 0
+			pending_fiscal_category = ""
 		var resource_supplied: Dictionary = {}
 		var resource_imported_supplied: Dictionary = {}
 		if entry.get("resource_supplied", null) is Dictionary:
@@ -8367,6 +8437,8 @@ func load_game() -> void:
 			"pending": int(entry.get("pending", 0)),
 			"pending_goods_cost": float(entry.get("pending_goods_cost", 0.0)),
 			"pending_private_expenses": saved_private_expenses,
+			"pending_fiscal_tax": pending_fiscal_tax,
+			"pending_fiscal_category": pending_fiscal_category,
 			"resource_supplied": resource_supplied,
 			"resource_imported_supplied": resource_imported_supplied,
 			"resource_supply_recorded": bool(entry.get("resource_supply_recorded", revenue_owner == "private")),
@@ -8815,7 +8887,7 @@ func _close_info() -> void:
 func _building_income(b: Dictionary, cell: Vector2i = Vector2i(-1, -1)) -> int:
 	var def: Dictionary = DEFS[b["type"]]
 	if def.get("population_tax", false):
-		return population * POP_TAX_PER_HABITANT
+		return fiscal_system.residential_tax(population)
 	if def.get("collective_residence", false):
 		return int(Utilities.housing_residents_for_cell(buildings, DEFS, cell, population) * POP_TAX_PER_HABITANT)
 	if Commercial.is_commercial(def):
@@ -8827,7 +8899,7 @@ func _building_income(b: Dictionary, cell: Vector2i = Vector2i(-1, -1)) -> int:
 func _building_income_next(b: Dictionary, cell: Vector2i = Vector2i(-1, -1)) -> int:
 	var def: Dictionary = DEFS[b["type"]]
 	if def.get("population_tax", false):
-		return population * POP_TAX_PER_HABITANT
+		return fiscal_system.residential_tax(population)
 	if def.get("collective_residence", false):
 		var next_buildings := buildings.duplicate(true)
 		var next_residence := b.duplicate(true)
@@ -8952,7 +9024,7 @@ func _update_building_charges_info(b: Dictionary, def: Dictionary) -> void:
 		lines.append("Clients estimés : %.1f / cycle" % float(commercial_result["customers"]))
 		lines.append("Chiffre d'affaires : %s / cycle" % Economy.format_exact(float(commercial_result["revenue"])))
 		lines.append("Coût des marchandises : %s / cycle" % Economy.format_exact(float(commercial_result["goods_cost"])))
-		lines.append("Bénéfice net estimé : %s / cycle" % Economy.format_exact(float(commercial_result["net_cycle"])))
+		lines.append("Bénéfice net estimé (avant impôt) : %s / cycle" % Economy.format_exact(float(commercial_result["net_cycle"])))
 	info_charges.text = "\n".join(lines)
 	info_charges.visible = not lines.is_empty()
 
@@ -9012,7 +9084,7 @@ func _open_public_services_info() -> void:
 	tabs.columns = 3
 	tabs.add_theme_constant_override("separation", 5)
 	services_box.add_child(tabs)
-	for tab in [["overview", "VUE GÉNÉRALE"], ["services", "SERVICES PUBLICS"], ["population", "POPULATION"], ["commerces", "COMMERCES"], ["finances", "FINANCES MUNICIPALES"]]:
+	for tab in [["overview", "VUE GÉNÉRALE"], ["services", "SERVICES PUBLICS"], ["population", "POPULATION"], ["commerces", "COMMERCES"], ["fiscal", "FISCALITÉ"], ["finances", "FINANCES MUNICIPALES"]]:
 		var button := _make_tool_button(str(tab[1]), 15)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.pressed.connect(_set_mairie_tab.bind(str(tab[0])))
@@ -9031,6 +9103,8 @@ func _open_public_services_info() -> void:
 		_mairie_population_content(content)
 	elif mairie_tab == "commerces":
 		_mairie_commerces_content(content)
+	elif mairie_tab == "fiscal":
+		_mairie_fiscal_content(content)
 	elif mairie_tab == "finances":
 		_mairie_finances_content(content, report)
 	else:
@@ -9172,8 +9246,8 @@ func _mairie_commerces_content(content: VBoxContainer) -> void:
 		_mairie_label(content, "Marge brute : %s/jour - Marge d'exploitation : %s/jour" % [Economy.format_exact((float(result["revenue"]) - float(result["goods_cost"])) * day_factor), Economy.format_exact(float(result["operating_margin_cycle"]) * day_factor)])
 		_mairie_label(content, "Ressources totales : %s/jour - dont locales : %s/jour - dont importées : %s/jour" % [Economy.format_exact(float(result["resource_daily"])), Economy.format_exact(float(result["local_resource_daily"])), Economy.format_exact(float(result["imported_resource_daily"]))])
 		_mairie_label(content, "Autres charges : %s/jour" % Economy.format_exact(float(result["fixed_costs"]["operating"]) + float(result["fixed_costs"]["maintenance"]) + float(result["fixed_costs"]["equipment"])))
-		_mairie_label(content, "Dépenses totales : %s/jour - Bénéfice net %s : %s/jour" % [Economy.format_exact(expenses_daily), "privé" if private_commercial else "municipal", Economy.format_exact(net_daily)])
-		_mairie_label(content, "Rentabilité : %s - %s" % ["rentable" if net_daily >= 0.0 else "déficitaire", _format_payback_hours(float(result["payback_hours_net"]))])
+		_mairie_label(content, "Dépenses totales avant impôt : %s/jour - Bénéfice net %s (avant impôt) : %s/jour" % [Economy.format_exact(expenses_daily), "privé" if private_commercial else "municipal", Economy.format_exact(net_daily)])
+		_mairie_label(content, "Rentabilité : %s - %s (avant impôt)" % ["rentable" if net_daily >= 0.0 else "déficitaire", _format_payback_hours(float(result["payback_hours_net"]))])
 		if float(result["imported_resource_daily"]) > 0.01:
 			var import_note := "exclues du net privé" if private_commercial else "traitement municipal legacy"
 			_mairie_label(content, "Importations déjà payées (%s) : %s/jour" % [import_note, Economy.format_exact(float(result["imported_resource_daily"]))])
@@ -9182,13 +9256,73 @@ func _mairie_commerces_content(content: VBoxContainer) -> void:
 	else:
 		_mairie_label(content, "[b]TOTAL %d établissement(s)[/b]" % count)
 		_mairie_label(content, "Clients : %.1f/jour - Chiffre d'affaires : %s/jour" % [total_clients, Economy.format_exact(total_revenue)])
-		_mairie_label(content, "Dépenses : %s/jour - Bénéfice net : %s/jour" % [Economy.format_exact(total_expenses), Economy.format_exact(total_net)])
+		_mairie_label(content, "Dépenses avant impôt : %s/jour - Bénéfice net (avant impôt) : %s/jour" % [Economy.format_exact(total_expenses), Economy.format_exact(total_net)])
+
+
+func _change_fiscal_rate(category: String, delta: float) -> void:
+	if not fiscal_system.is_category(category):
+		return
+	var previous := fiscal_system.rate(category)
+	if not fiscal_system.set_rate(category, previous + delta):
+		return
+	save_game()
+	_update_stats()
+	_message("Taxe %s : %.1f %%" % [FiscalSystem.LABELS[category], fiscal_system.rate(category)])
+	if info_panel != null and info_panel.visible and info_cell.x >= 0 and buildings.has(info_cell) and buildings[info_cell]["type"] == "mairie":
+		_open_public_services_info()
+
+
+func _mairie_fiscal_content(content: VBoxContainer) -> void:
+	_mairie_label(content, "FISCALITÉ MUNICIPALE")
+	_mairie_label(content, "Les taux s'appliquent au prochain cycle produit. Les recettes déjà en attente conservent leur montant et ne sont pas recalculées.")
+	var bases := _fiscal_tax_bases()
+	var pending := _fiscal_pending_totals()
+	for category in FiscalSystem.CATEGORIES:
+		var current_rate := fiscal_system.rate(category)
+		var base := float(bases[category])
+		var estimated := fiscal_system.tax_for(category, base)
+		var higher_rate := minf(float(FiscalSystem.MAX_RATES[category]), current_rate + FiscalSystem.RATE_STEP)
+		var lower_rate := maxf(float(FiscalSystem.MIN_RATES[category]), current_rate - FiscalSystem.RATE_STEP)
+		var higher_estimate := fiscal_system.tax_for(category, base, higher_rate)
+		var lower_estimate := fiscal_system.tax_for(category, base, lower_rate)
+		_mairie_label(content, "[b]Taxe %s - %.1f %%[/b]" % [FiscalSystem.LABELS[category], current_rate])
+		_mairie_label(content, "Base fiscale estimée : %s / cycle - Limites : %.0f à %.0f %%" % [Economy.format_exact(base), float(FiscalSystem.MIN_RATES[category]), float(FiscalSystem.MAX_RATES[category])])
+		_mairie_label(content, "Encaissé : %s - En attente : %s - Estimation au taux actuel : %s" % [Economy.format_money(int(fiscal_system.collected[category])), Economy.format_money(int(pending[category])), Economy.format_money(estimated)])
+		_mairie_label(content, "Si +%.0f points : %s (%s) - Si -%.0f points : %s (%s)" % [FiscalSystem.RATE_STEP, Economy.format_money(higher_estimate), Economy.format_money(higher_estimate - estimated), FiscalSystem.RATE_STEP, Economy.format_money(lower_estimate), Economy.format_money(lower_estimate - estimated)])
+		var controls := HBoxContainer.new()
+		controls.add_theme_constant_override("separation", 6)
+		var decrease := _make_tool_button("− %.0f pts" % FiscalSystem.RATE_STEP, 16)
+		decrease.pressed.connect(_change_fiscal_rate.bind(category, -FiscalSystem.RATE_STEP))
+		controls.add_child(decrease)
+		var increase := _make_tool_button("+ %.0f pts" % FiscalSystem.RATE_STEP, 16)
+		increase.pressed.connect(_change_fiscal_rate.bind(category, FiscalSystem.RATE_STEP))
+		controls.add_child(increase)
+		content.add_child(controls)
+	_mairie_label(content, "Impact fiscal estimé sur le bonheur : %.1f point(s). Le bonheur existant influence ensuite la croissance résidentielle et l’activité commerciale." % fiscal_system.happiness_modifier())
+	_mairie_label(content, "La taxe résidentielle porte sur la population installée ; les revenus locatifs des logements restent des autres recettes municipales.")
+
+
+func _municipal_paid_expenses() -> int:
+	var total := 0
+	for entry in utility_services.payment_history:
+		total += int(entry.get("amount", 0))
+	return total
+
+
+func _other_municipal_revenues() -> int:
+	return maxi(0, total_collected - fiscal_system.collected_total())
 
 
 func _mairie_finances_content(content: VBoxContainer, report: Dictionary) -> void:
-	_mairie_label(content, "Solde municipal : %s" % Economy.format_money(argent))
+	_mairie_label(content, "Solde municipal / trésorerie actuelle : %s" % Economy.format_money(argent))
 	_mairie_label(content, "Solde privé des commerces : %s - hors mairie" % Economy.format_exact(private_argent))
-	_mairie_label(content, "Charges journalières totales : %s" % Economy.format_exact(float(report["total_daily_cost"])))
+	_mairie_label(content, "Recettes municipales cumulées : %s" % Economy.format_money(total_collected))
+	_mairie_label(content, "Taxe résidentielle encaissée : %s" % Economy.format_money(int(fiscal_system.collected["residential"])))
+	_mairie_label(content, "Taxe commerciale encaissée : %s" % Economy.format_money(int(fiscal_system.collected["commercial"])))
+	_mairie_label(content, "Taxe industrielle encaissée : %s" % Economy.format_money(int(fiscal_system.collected["industrial"])))
+	_mairie_label(content, "Autres recettes municipales hors taxes : %s" % Economy.format_money(_other_municipal_revenues()))
+	_mairie_label(content, "Dépenses municipales payées (historique) : %s" % Economy.format_money(_municipal_paid_expenses()))
+	_mairie_label(content, "Charges journalières totales estimées : %s" % Economy.format_exact(float(report["total_daily_cost"])))
 	if float(report.get("other_daily_cost", 0.0)) > 0.01:
 		_mairie_label(content, "Aménagement, résidences et commerces : %s" % Economy.format_exact(float(report["other_daily_cost"])))
 	_mairie_label(content, "Achats interurbains aujourd'hui : %s" % Economy.format_exact(exchange_system.daily_cost(utility_services.day)))
