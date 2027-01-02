@@ -4,6 +4,7 @@ const Economy = preload("res://scripts/economy_config.gd")
 const Utilities = preload("res://scripts/utility_services.gd")
 const Construction = preload("res://scripts/construction_config.gd")
 const Commercial = preload("res://scripts/commercial_config.gd")
+const Population = preload("res://scripts/population_config.gd")
 
 
 static func text_for_building(cell: Vector2i, b: Dictionary, buildings: Dictionary, defs: Dictionary, utilities, population: int, happiness: int, player_level: int, current_minute: float, category_name: String, report_override: Dictionary = {}, fiscal_system = null) -> String:
@@ -150,7 +151,7 @@ static func _append_characteristics(lines: Array[String], b: Dictionary, def: Di
 	var kind := str(b.get("type", ""))
 	var category := str(def.get("cat", ""))
 	if category == "habitation":
-		var maximum := int(def.get("capacity", 10 + (level - 1) * 2))
+		var maximum := Population.residential_capacity_for_display(def, level)
 		if bool(def.get("collective_residence", false)):
 			lines.append("Architecture : %d étages - %d appartements" % [int(def.get("floors", 0)), int(def.get("apartments", 0))])
 		lines.append("Capacité maximale : %d habitants" % maximum)

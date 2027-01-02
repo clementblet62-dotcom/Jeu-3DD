@@ -1,11 +1,26 @@
 extends RefCounted
 
+const BASE_HOUSING_CAPACITY := 10
+const HOUSING_CAPACITY_PER_LEVEL := 2
+const MAX_HOUSING_LEVEL := 10
+
 const BASE_ARRIVALS_PER_GAME_MINUTE := 1.0 / 30.0
 const MAX_ARRIVALS_PER_GAME_MINUTE := 2.0 / 30.0
 const FREE_PLACES_REFERENCE := 100.0
 const MAX_ARRIVALS_PER_UPDATE := 8
 const MAX_ACCUMULATED_ARRIVALS := 8.0
 const SLOWED_HAPPINESS_MULTIPLIER := 0.35
+
+
+static func individual_housing_capacity(building_level: int) -> int:
+	var level := clampi(building_level, 1, MAX_HOUSING_LEVEL)
+	return BASE_HOUSING_CAPACITY + (level - 1) * HOUSING_CAPACITY_PER_LEVEL
+
+
+static func residential_capacity_for_display(def: Dictionary, building_level: int) -> int:
+	if bool(def.get("collective_residence", false)):
+		return int(def.get("capacity", individual_housing_capacity(building_level)))
+	return individual_housing_capacity(building_level)
 
 
 static func growth_rate(free_places: int, happiness: int, service_coverage: float, residential_buildings: int, population: int) -> float:

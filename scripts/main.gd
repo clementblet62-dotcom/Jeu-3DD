@@ -47,9 +47,9 @@ const COMMERCIAL_ACCOUNTS_VERSION := 2
 const MAX_LEVEL := 100
 const SAVE_PATH := "user://sauvegarde.json"
 const POP_TAX_PER_HABITANT := Economy.POP_TAX_PER_HABITANT
-const HOUSE_BASE_POPULATION := 10
-const HOUSE_POPULATION_PER_LEVEL := 2
-const MAX_BUILDING_LEVEL := 10
+const HOUSE_BASE_POPULATION := Population.BASE_HOUSING_CAPACITY
+const HOUSE_POPULATION_PER_LEVEL := Population.HOUSING_CAPACITY_PER_LEVEL
+const MAX_BUILDING_LEVEL := Population.MAX_HOUSING_LEVEL
 const MAX_CARS := 6
 const MAX_PEDESTRIANS := 10
 const PEDESTRIANS_PER_RESIDENT := 10.0
@@ -2971,7 +2971,7 @@ func _build_info_text(kind: String) -> String:
 	if def["cat"] == "habitation":
 		if def.get("collective_residence", false):
 			lines.append("Architecture : %d étages - %d appartements" % [int(def.get("floors", 0)), int(def.get("apartments", 0))])
-		lines.append("Capacité : %d habitants" % int(def.get("capacity", _housing_population(1))))
+		lines.append("Capacité : %d habitants" % Population.residential_capacity_for_display(def, 1))
 		lines.append("Revenus : %s par cycle" % Economy.format_money(int(def["income"])))
 	if SHOP_TYPES.has(kind):
 		lines.append("Commerces construits : %d / %d" % [_shop_count(kind), MAX_SHOPS_PER_CATEGORY])
@@ -3522,7 +3522,7 @@ func _add_building_menu_button(kind: String) -> void:
 		if int(def["cost"]) > 0:
 			cost_text = Economy.format_money(int(def["cost"]))
 		if def["cat"] == "habitation" and def.has("capacity"):
-			button.text = "%s\n%d hab. (%s)%s" % [def["name"], int(def.get("capacity", _housing_population(1))), cost_text, footprint_text]
+			button.text = "%s\n%d hab. (%s)%s" % [def["name"], Population.residential_capacity_for_display(def, 1), cost_text, footprint_text]
 		else:
 			button.text = "%s (%s%s)%s" % [def["name"], cost_text, count_text, footprint_text]
 	else:
@@ -4260,6 +4260,8 @@ func _building_radius(def: Dictionary) -> float:
 func _building_scale(kind: String, def: Dictionary, level: int, rotation: int, include_growth: bool = true) -> Vector3:
 	var visual_level := clampi(level, 1, MAX_BUILDING_LEVEL)
 	if _is_road_type(kind) or def.get("transport_model", false):
+		return Vector3.ONE
+	if kind == "centre_echanges":
 		return Vector3.ONE
 	if _size_x(def) == 1 and _size_z(def) == 1:
 		return Vector3.ONE
@@ -7236,8 +7238,7 @@ func _place_building_at_cell(cell: Vector2i, defer_finish: bool = false, announc
 
 
 func _housing_population(building_level: int) -> int:
-	var lvl := clampi(building_level, 1, MAX_BUILDING_LEVEL)
-	return HOUSE_BASE_POPULATION + (lvl - 1) * HOUSE_POPULATION_PER_LEVEL
+	return Population.individual_housing_capacity(building_level)
 
 
 func _residential_capacity() -> int:
