@@ -4,6 +4,8 @@ const Utilities = preload("res://scripts/utility_services.gd")
 const Economy = preload("res://scripts/economy_config.gd")
 const UrbanContent = preload("res://scripts/urban_content.gd")
 const Construction = preload("res://scripts/construction_config.gd")
+const Population = preload("res://scripts/population_config.gd")
+const PerformanceConfig = preload("res://scripts/performance_config.gd")
 const CoastalContent = preload("res://scripts/coastal_content.gd")
 const BuildingInfo = preload("res://scripts/building_info.gd")
 const TransportContent = preload("res://scripts/transport_content.gd")
@@ -162,6 +164,14 @@ var transport_routes_dirty := true
 var transport_last_day := 1
 var transport_parked_nodes: Dictionary = {}
 var utilities_animation_enabled := true
+var performance_profile := "balanced"
+var performance_fps_mode := "auto"
+var performance_effects_enabled := true
+var application_active := true
+var performance_light: DirectionalLight3D
+var performance_environment: Environment
+var performance_profile_option: OptionButton
+var performance_fps_option: OptionButton
 var pivot: Node3D
 var camera: Camera3D
 var habitants_value: Label
@@ -241,6 +251,7 @@ var road_stroke_lock_point := Vector3.ZERO
 var road_ghost_materials: Dictionary = {}
 var current_category := "service"
 var current_public_subcategory := ""
+var current_public_main_subcategory := ""
 var current_utility_subcategory := ""
 var current_residence_subcategory := ""
 var current_urban_subcategory := ""
@@ -250,6 +261,8 @@ var population := 0
 var bonheur := 100
 var last_population_game_minute := -1.0
 var population_change_progress := 0.0
+var population_arrivals_recent := 0
+var current_utility_report: Dictionary = {}
 var protected_population_floor := 0
 var population_departure_active := false
 var loaded_save_timestamp := -1.0
@@ -384,6 +397,7 @@ func _ready() -> void:
 	_setup_fonts()
 	_setup_environment()
 	_setup_light()
+	_apply_performance_profile()
 	_setup_camera()
 	island = preload("res://scripts/island.gd").new()
 	add_child(island)
@@ -534,20 +548,77 @@ func _setup_environment() -> void:
 	environment.fog_light_color = Color(0.72, 0.82, 0.92)
 	environment.fog_density = 0.002
 	environment.fog_sky_affect = 0.3
+	performance_environment = environment
 	var world_environment := WorldEnvironment.new()
-	world_environment.environment = environment
+	world_environment.environment = performance_environment
 	add_child(world_environment)
 
 
 func _setup_light() -> void:
-	var light := DirectionalLight3D.new()
-	light.rotation_degrees = Vector3(-55, -35, 0)
-	light.light_color = Color(1.0, 0.96, 0.88)
-	light.light_energy = 1.1
-	light.shadow_enabled = true
-	light.directional_shadow_max_distance = 200.0
-	light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	add_child(light)
+	performance_light = DirectionalLight3D.new()
+	performance_light.rotation_degrees = Vector3(-55, -35, 0)
+	performance_light.light_color = Color(1.0, 0.96, 0.88)
+	performance_light.light_energy = 1.1
+	performance_light.shadow_enabled = true
+	performance_light.directional_shadow_max_distance = 200.0
+	performance_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	add_child(performance_light)
+
+
+func _performance_interval(base_seconds: float) -> float:
+	return base_seconds * float(PerformanceConfig.get_profile(performance_profile)["update_scale"])
+
+
+func _selected_fps() -> int:
+	match performance_fps_mode:
+		"30":
+			return 30
+		"60":
+			return 60
+		"none":
+			return 0
+	return PerformanceConfig.default_fps(performance_profile, OS.has_feature("mobile"))
+
+
+func _apply_performance_profile() -> void:
+	var profile := PerformanceConfig.get_profile(performance_profile)
+	Engine.max_fps = _selected_fps()
+	if performance_light != null:
+		performance_light.shadow_enabled = bool(profile["shadows"])
+		performance_light.directional_shadow_max_distance = float(profile["shadow_distance"])
+		performance_light.directional_shadow_mode = int(profile["shadow_mode"])
+	if performance_environment != null:
+		performance_environment.fog_enabled = bool(profile["fog"])
+	performance_effects_enabled = bool(profile["effects"])
+	_update_visibility()
+	_sync_performance_options()
+
+
+func _sync_performance_options() -> void:
+	if performance_profile_option != null:
+		for index in range(performance_profile_option.item_count):
+			if str(performance_profile_option.get_item_metadata(index)) == performance_profile:
+				performance_profile_option.select(index)
+				break
+	if performance_fps_option != null:
+		for index in range(performance_fps_option.item_count):
+			if str(performance_fps_option.get_item_metadata(index)) == performance_fps_mode:
+				performance_fps_option.select(index)
+				break
+
+
+func _on_performance_profile_selected(index: int) -> void:
+	if performance_profile_option == null:
+		return
+	performance_profile = str(performance_profile_option.get_item_metadata(index))
+	_apply_performance_profile()
+
+
+func _on_performance_fps_selected(index: int) -> void:
+	if performance_fps_option == null:
+		return
+	performance_fps_mode = str(performance_fps_option.get_item_metadata(index))
+	Engine.max_fps = _selected_fps()
 
 
 func _setup_camera() -> void:
@@ -738,9 +809,13 @@ func _setup_ui() -> void:
 	settings_panel.anchor_bottom = 0.7
 	settings_panel.visible = false
 	layer.add_child(settings_panel)
+	var settings_scroll := ScrollContainer.new()
+	settings_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	settings_panel.add_child(settings_scroll)
 	var settings_vbox := VBoxContainer.new()
+	settings_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	settings_vbox.add_theme_constant_override("separation", 10)
-	settings_panel.add_child(settings_vbox)
+	settings_scroll.add_child(settings_vbox)
 	var settings_title := _make_label(24)
 	settings_title.text = "Paramètres"
 	settings_vbox.add_child(settings_title)
@@ -762,6 +837,27 @@ func _setup_ui() -> void:
 	animation_check.button_pressed = utilities_animation_enabled
 	animation_check.toggled.connect(_set_utilities_animation)
 	settings_vbox.add_child(animation_check)
+	performance_profile_option = OptionButton.new()
+	performance_profile_option.theme = ui_theme
+	for key in PerformanceConfig.PROFILE_ORDER:
+		var profile := PerformanceConfig.get_profile(str(key))
+		var profile_index := performance_profile_option.item_count
+		performance_profile_option.add_item(str(profile["label"]))
+		performance_profile_option.set_item_metadata(profile_index, str(key))
+		if str(key) == performance_profile:
+			performance_profile_option.select(profile_index)
+	performance_profile_option.item_selected.connect(_on_performance_profile_selected)
+	settings_vbox.add_child(performance_profile_option)
+	performance_fps_option = OptionButton.new()
+	performance_fps_option.theme = ui_theme
+	for entry in [["Automatique", "auto"], ["30 FPS", "30"], ["60 FPS", "60"], ["Sans limite", "none"]]:
+		var fps_index := performance_fps_option.item_count
+		performance_fps_option.add_item(str(entry[0]))
+		performance_fps_option.set_item_metadata(fps_index, str(entry[1]))
+		if str(entry[1]) == performance_fps_mode:
+			performance_fps_option.select(fps_index)
+	performance_fps_option.item_selected.connect(_on_performance_fps_selected)
+	settings_vbox.add_child(performance_fps_option)
 	var tutorial_button := _make_tool_button("Recommencer le didacticiel", 18)
 	tutorial_button.pressed.connect(_restart_tutorial)
 	settings_vbox.add_child(tutorial_button)
@@ -1822,6 +1918,28 @@ func _refresh_population_panel() -> void:
 	if bonheur < 60:
 		header_color = Color(0.85, 0.15, 0.15)
 	population_header.add_theme_color_override("font_color", header_color)
+	var residential_capacity := _residential_capacity()
+	var free_places := maxi(0, residential_capacity - population)
+	var occupancy := 0.0 if residential_capacity <= 0 else float(population) / float(residential_capacity) * 100.0
+	var service_coverage := _growth_service_coverage(report)
+	var growth_preview := Population.calculate_growth(population_change_progress, 0.0, free_places, bonheur, service_coverage, _residential_building_count(), population)
+	var next_arrival := float(growth_preview["next_arrival_minutes"])
+	var diagnostic_lines := [
+		"DIAGNOSTIC DE CROISSANCE",
+		"Population : %d - Capacité résidentielle : %d - Places libres : %d - Occupation : %.0f %%" % [population, residential_capacity, free_places, occupancy],
+		"Bonheur : %d %% - Couverture des services : %.0f %%" % [bonheur, service_coverage * 100.0],
+		"Croissance théorique : %.2f arrivées/heure de jeu - Progression : %.0f %%" % [float(growth_preview["rate"]) * 60.0, float(growth_preview["progress"]) * 100.0],
+		"Croissance réelle : %d arrivée(s) récente(s)" % population_arrivals_recent,
+		"Prochaine arrivée : %s" % (Construction.format_minutes(next_arrival) if next_arrival >= 0.0 else "non planifiée"),
+		"État : %s - %s" % [growth_preview["state"], growth_preview["reason"]]
+	]
+	for line in diagnostic_lines:
+		var diagnostic_label := _make_label(16)
+		diagnostic_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		diagnostic_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		diagnostic_label.add_theme_color_override("font_color", Color.BLACK)
+		diagnostic_label.text = line
+		population_gauges.add_child(diagnostic_label)
 	var active_count := 0
 	for category in Utilities.SERVICE_CATEGORIES:
 		var coverage: Dictionary = report["coverage"][category]
@@ -1970,6 +2088,7 @@ func _refresh_utility_panel() -> void:
 
 func _update_utility_services(delta: float) -> void:
 	var report: Dictionary = utility_services.calculate_report(buildings, DEFS, population, level)
+	current_utility_report = report
 	var events: Array = utility_services.advance_time(delta, report)
 	_update_constructions()
 	utility_services.update_shortage(report)
@@ -2021,7 +2140,7 @@ func _update_utility_happiness(delta: float, report: Dictionary) -> void:
 
 
 func _animate_utilities(delta: float) -> void:
-	if not utilities_animation_enabled:
+	if not utilities_animation_enabled or not performance_effects_enabled:
 		return
 	for cell in buildings:
 		var b: Dictionary = buildings[cell]
@@ -2245,6 +2364,7 @@ func _create_build_info_panel(layer: CanvasLayer) -> void:
 	header.add_child(build_info_icon)
 	var title_box := VBoxContainer.new()
 	title_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	title_box.add_theme_constant_override("separation", 4)
 	header.add_child(title_box)
 	build_info_title = _make_label(26)
@@ -2263,10 +2383,12 @@ func _create_build_info_panel(layer: CanvasLayer) -> void:
 		build_info_details.add_theme_font_override("font", rubik_medium)
 	var details_scroll := ScrollContainer.new()
 	details_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	details_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	details_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	title_box.add_child(details_scroll)
 	details_scroll.add_child(build_info_details)
 	var actions := HBoxContainer.new()
+	actions.size_flags_vertical = Control.SIZE_SHRINK_END
 	actions.add_theme_constant_override("separation", 10)
 	box.add_child(actions)
 	var place_button := _make_tool_button("PLACER", 20)
@@ -2867,6 +2989,7 @@ func _select_category(cat: String) -> void:
 	_refresh_category_buttons()
 	if cat != "services_publics":
 		current_public_subcategory = ""
+		current_public_main_subcategory = ""
 	if cat != "utilities":
 		current_utility_subcategory = ""
 	_clear_building_grid()
@@ -2996,21 +3119,63 @@ func _select_coastal_group(group: String) -> void:
 
 
 func _show_public_service_groups() -> void:
+	current_public_main_subcategory = ""
 	current_public_subcategory = ""
+	current_utility_subcategory = ""
 	_clear_building_grid()
 	if building_grid == null:
 		return
-	for group in PUBLIC_SERVICE_GROUPS:
+	for entry in [["energy", "ÉNERGIE", "eolienne"], ["population", "SERVICES À LA POPULATION", "caserne_pompiers"], ["transport", "TRANSPORT", "bus_stop_shelter"]]:
+		var button := _make_tool_button(str(entry[1]), 18)
+		_style_menu_button(button)
+		button.icon = _icon_for(str(entry[2]))
+		button.custom_minimum_size = Vector2(144, 96)
+		button.pressed.connect(_show_utility_groups if str(entry[0]) == "energy" else _show_population_service_groups if str(entry[0]) == "population" else _show_public_transport)
+		building_grid.add_child(button)
+
+
+func _show_population_service_groups() -> void:
+	current_public_main_subcategory = "population"
+	current_public_subcategory = ""
+	current_utility_subcategory = ""
+	_clear_building_grid()
+	if building_grid == null:
+		return
+	var back_button := _make_tool_button("RETOUR", 16)
+	_style_menu_button(back_button)
+	back_button.icon = _make_menu_symbol_icon("back")
+	back_button.pressed.connect(_show_public_service_groups)
+	building_grid.add_child(back_button)
+	for group in ["pompiers", "police", "sante", "education"]:
 		var button := _make_tool_button(PUBLIC_SERVICE_GROUPS[group], 18)
 		_style_menu_button(button)
-		button.custom_minimum_size = Vector2(144, 144)
+		button.custom_minimum_size = Vector2(144, 96)
 		var group_keys: Array = CATEGORIES["services_publics"][group]
-		if not group_keys.is_empty():
-			button.icon = _icon_for(group_keys[0])
-		else:
-			button.icon = _icon_for("services_publics")
+		button.icon = _icon_for(group_keys[0] if not group_keys.is_empty() else "services_publics")
 		button.pressed.connect(_select_public_service_group.bind(group))
 		building_grid.add_child(button)
+
+
+func _show_public_transport() -> void:
+	current_public_main_subcategory = "transport"
+	current_public_subcategory = ""
+	current_utility_subcategory = ""
+	_clear_building_grid()
+	if building_grid == null:
+		return
+	var back_button := _make_tool_button("RETOUR", 16)
+	_style_menu_button(back_button)
+	back_button.icon = _make_menu_symbol_icon("back")
+	back_button.pressed.connect(_show_public_service_groups)
+	building_grid.add_child(back_button)
+	var management_button := _make_tool_button("GESTION DES TRANSPORTS", 17)
+	_style_menu_button(management_button)
+	management_button.icon = _icon_for("bus_stop_shelter")
+	management_button.pressed.connect(_show_transport_panel)
+	building_grid.add_child(management_button)
+	for kind in CATEGORIES["amenagement"]:
+		if str(DEFS[kind].get("urban_group", "")) == "transport":
+			_add_building_menu_button(kind)
 
 
 func _select_public_service_group(group: String) -> void:
@@ -3024,7 +3189,7 @@ func _select_public_service_group(group: String) -> void:
 	_style_menu_button(back_button)
 	back_button.icon = _make_menu_symbol_icon("back")
 	back_button.custom_minimum_size = Vector2(144, 72)
-	back_button.pressed.connect(_show_public_service_groups)
+	back_button.pressed.connect(_show_population_service_groups)
 	building_grid.add_child(back_button)
 	var report: Dictionary = utility_services.calculate_report(buildings, DEFS, population, level)
 	var bucket: Dictionary = report["costs"][group]
@@ -3045,6 +3210,8 @@ func _select_public_service_group(group: String) -> void:
 
 
 func _show_utility_groups() -> void:
+	current_public_main_subcategory = "energy"
+	current_public_subcategory = ""
 	current_utility_subcategory = ""
 	_clear_building_grid()
 	if building_grid == null:
@@ -3110,8 +3277,21 @@ func _add_building_menu_button(kind: String) -> void:
 
 
 func _refresh_unlocks() -> void:
-	if current_category == "services_publics" and not current_public_subcategory.is_empty():
-		_select_public_service_group(current_public_subcategory)
+	if current_category == "services_publics":
+		if current_public_main_subcategory == "energy":
+			if current_utility_subcategory.is_empty():
+				_show_utility_groups()
+			else:
+				_select_utility_group(current_utility_subcategory)
+		elif current_public_main_subcategory == "population":
+			if current_public_subcategory.is_empty():
+				_show_population_service_groups()
+			else:
+				_select_public_service_group(current_public_subcategory)
+		elif current_public_main_subcategory == "transport":
+			_show_public_transport()
+		else:
+			_show_public_service_groups()
 	elif current_category == "utilities" and not current_utility_subcategory.is_empty():
 		_select_utility_group(current_utility_subcategory)
 	elif current_category == "residences" and not current_residence_subcategory.is_empty():
@@ -4225,7 +4405,8 @@ func _update_visibility() -> void:
 	if camera == null:
 		return
 	var cam_pos := camera.global_position
-	var max_distance := maxf(300.0, cam_dist * 1.5)
+	var profile := PerformanceConfig.get_profile(performance_profile)
+	var max_distance := maxf(120.0, minf(cam_dist * 1.5, float(profile["visibility_distance"])))
 	var max_dist_sq := max_distance * max_distance
 	for cell in buildings:
 		var b: Dictionary = buildings[cell]
@@ -4239,13 +4420,15 @@ func _update_visibility() -> void:
 
 
 func _process(delta: float) -> void:
+	if not application_active:
+		return
 	clock_timer += delta
-	if clock_timer >= 0.25:
+	if clock_timer >= _performance_interval(0.25):
 		var elapsed := clock_timer
 		clock_timer = 0.0
 		_update_utility_services(elapsed)
 	visibility_timer += delta
-	if visibility_timer >= 0.5:
+	if visibility_timer >= _performance_interval(0.5):
 		visibility_timer = 0.0
 		_update_visibility()
 	if press_active and not long_press_done and moving_ghost == null and not road_stroke_active:
@@ -4287,7 +4470,7 @@ func _process(delta: float) -> void:
 	if notification_hide_timer >= 5.0 and notification_label != null and notification_label.visible:
 		notification_label.visible = false
 	objective_timer += delta
-	if objective_timer >= 1.0:
+	if objective_timer >= _performance_interval(1.0):
 		objective_timer = 0.0
 		_check_objectives()
 	autosave_timer += delta
@@ -4295,19 +4478,19 @@ func _process(delta: float) -> void:
 		autosave_timer = 0.0
 		save_game()
 	growth_timer += delta
-	if growth_timer >= 2.0:
+	if growth_timer >= _performance_interval(2.0):
 		growth_timer = 0.0
 		_update_population()
 	progress_timer += delta
-	if progress_timer >= 0.25:
+	if progress_timer >= _performance_interval(0.25):
 		_update_progress(progress_timer)
 		progress_timer = 0.0
 	produce_timer += delta
-	if produce_timer >= 0.5:
+	if produce_timer >= _performance_interval(0.5):
 		_produce(produce_timer)
 		produce_timer = 0.0
 	notification_timer += delta
-	if notification_timer >= 2.0:
+	if notification_timer >= _performance_interval(2.0):
 		notification_timer = 0.0
 		_update_notification()
 	if info_panel != null and info_panel.visible and info_countdown != null and info_countdown.visible:
@@ -6285,7 +6468,7 @@ func _update_bus(agent: Dictionary, delta: float) -> void:
 
 func _update_transport(delta: float) -> void:
 	transport_refresh_timer += delta
-	if transport_refresh_timer < 0.5:
+	if transport_refresh_timer < _performance_interval(0.5):
 		return
 	var elapsed := transport_refresh_timer
 	transport_refresh_timer = 0.0
@@ -6672,20 +6855,39 @@ func _housing_population(building_level: int) -> int:
 	return HOUSE_BASE_POPULATION + (lvl - 1) * HOUSE_POPULATION_PER_LEVEL
 
 
-func _capacity() -> int:
+func _residential_capacity() -> int:
 	var cap := 0
 	var current := _current_game_minute()
 	for cell in buildings:
 		var b: Dictionary = buildings[cell]
-		if not Construction.is_operational(b, current):
+		if not Construction.is_operational(b, current) or not DEFS.has(b["type"]):
 			continue
-		if b["type"] == "ecole":
+		if DEFS[b["type"]]["cat"] != "habitation":
+			continue
+		if DEFS[b["type"]].get("collective_residence", false):
+			cap += int(DEFS[b["type"]].get("capacity", 0))
+		else:
+			cap += _housing_population(int(b["level"]))
+	return cap
+
+
+func _residential_building_count() -> int:
+	var count := 0
+	var current := _current_game_minute()
+	for cell in buildings:
+		var b: Dictionary = buildings[cell]
+		if Construction.is_operational(b, current) and DEFS.has(b["type"]) and DEFS[b["type"]]["cat"] == "habitation":
+			count += 1
+	return count
+
+
+func _capacity() -> int:
+	var cap := _residential_capacity()
+	var current := _current_game_minute()
+	for cell in buildings:
+		var b: Dictionary = buildings[cell]
+		if b["type"] == "ecole" and Construction.is_operational(b, current):
 			cap += 2
-		if DEFS[b["type"]]["cat"] == "habitation":
-			if DEFS[b["type"]].get("collective_residence", false):
-				cap += int(DEFS[b["type"]].get("capacity", 0))
-			else:
-				cap += _housing_population(int(b["level"]))
 	return cap
 
 
@@ -6694,38 +6896,40 @@ func _sync_population_to_capacity() -> void:
 	protected_population_floor = mini(protected_population_floor, population)
 
 
+func _growth_service_coverage(report: Dictionary) -> float:
+	var total := 0.0
+	var count := 0
+	var coverage_map: Dictionary = report.get("coverage", {})
+	for category in Utilities.SERVICE_CATEGORIES:
+		var coverage: Dictionary = coverage_map.get(category, {})
+		if bool(coverage.get("active", false)):
+			total += clampf(float(coverage.get("ratio", 0.0)), 0.0, 1.0)
+			count += 1
+	return total / float(count) if count > 0 else 1.0
+
+
 func _update_population() -> void:
 	var capacity := _capacity()
+	var residential_capacity := _residential_capacity()
 	population = clampi(population, 0, capacity)
 	if bonheur < 60 and not population_departure_active:
 		population_departure_active = true
 		protected_population_floor = int(floor(population * Construction.MIN_POPULATION_PROTECTED_RATIO))
+		population_change_progress = 0.0
 	elif bonheur >= 60 and population_departure_active:
 		population_departure_active = false
 		protected_population_floor = 0
+		population_change_progress = 0.0
 	protected_population_floor = mini(protected_population_floor, population)
 	var current_minute: float = float(utility_services.day - 1) * Utilities.DAY_MINUTES + utility_services.minute
 	if last_population_game_minute < 0.0:
 		last_population_game_minute = current_minute
 		return
 	var elapsed: float = current_minute - last_population_game_minute
-	if elapsed < 0.0:
-		last_population_game_minute = current_minute
+	if elapsed <= 0.0:
 		return
-	if elapsed < 30.0:
-		return
-	elapsed = minf(elapsed, 120.0)
 	last_population_game_minute = current_minute
-	if bonheur >= 80:
-		population_change_progress += elapsed / 120.0
-		while population_change_progress >= 1.0 and population < capacity:
-			population += 1
-			population_change_progress -= 1.0
-		if population >= capacity:
-			population_change_progress = 0.0
-	elif bonheur >= 60:
-		population_change_progress = 0.0
-	else:
+	if bonheur < 60:
 		var departure_interval := 30.0 + 210.0 * (float(bonheur) / 60.0)
 		population_change_progress += elapsed / departure_interval
 		var minimum_population := mini(protected_population_floor, population)
@@ -6736,12 +6940,27 @@ func _update_population() -> void:
 				_message("Des habitants sont partis progressivement...")
 		if population <= minimum_population:
 			population_change_progress = 0.0
+		_update_stats()
+		return
+	var report := current_utility_report
+	if report.is_empty():
+		report = utility_services.calculate_report(buildings, DEFS, population, level)
+	var service_coverage := _growth_service_coverage(report)
+	var free_places := maxi(0, residential_capacity - population)
+	var result := Population.calculate_growth(population_change_progress, elapsed, free_places, bonheur, service_coverage, _residential_building_count(), population)
+	population_change_progress = float(result["progress"])
+	var arrivals := mini(int(result["arrivals"]), free_places)
+	if arrivals > 0:
+		population += arrivals
+		population_arrivals_recent += arrivals
+		if population >= residential_capacity:
+			population_change_progress = 0.0
 	_update_stats()
 
 
 func _update_stats() -> void:
 	if habitants_value != null:
-		habitants_value.text = "%d / %d" % [population, _capacity()]
+		habitants_value.text = "%d / %d" % [population, _residential_capacity()]
 	argent_value.text = Economy.format_money(argent)
 	if pending_value != null:
 		pending_value.visible = false
@@ -6912,12 +7131,7 @@ func _toggle_menu(open: bool) -> void:
 		if mode == "demolish":
 			mode = "explorer"
 			_clear_demolish_hover()
-		if current_category == "services_publics" and not current_public_subcategory.is_empty():
-			_select_public_service_group(current_public_subcategory)
-		elif current_category == "utilities" and not current_utility_subcategory.is_empty():
-			_select_utility_group(current_utility_subcategory)
-		elif current_category != "explorer" and CATEGORIES.has(current_category):
-			_select_category(current_category)
+		_refresh_unlocks()
 	menu_panel.visible = open
 	if open:
 		_tutorial_action("menu")
@@ -7551,9 +7765,32 @@ func _icon_for(kind: String) -> ImageTexture:
 	return tex
 
 
+func _set_application_active(active: bool) -> void:
+	if application_active == active:
+		return
+	application_active = active
+	if active:
+		RenderingServer.render_loop_enabled = true
+		clock_timer = 0.0
+		visibility_timer = 0.0
+		growth_timer = 0.0
+		progress_timer = 0.0
+		produce_timer = 0.0
+		transport_refresh_timer = 0.0
+		traffic_timer = 0.0
+		last_population_game_minute = _current_game_minute()
+	else:
+		save_game()
+		RenderingServer.render_loop_enabled = false
+
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		save_game()
+	elif what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+		_set_application_active(false)
+	elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED]:
+		_set_application_active(true)
 
 
 func _rivers_to_dict() -> Array:
@@ -7611,6 +7848,8 @@ func save_game() -> void:
 		"currency": Economy.CURRENCY_NAME,
 		"argent": argent,
 		"population": population,
+		"population_change_progress": population_change_progress,
+		"population_arrivals_recent": population_arrivals_recent,
 		"bonheur": bonheur,
 		"level": level,
 		"xp": xp,
@@ -7626,6 +7865,8 @@ func save_game() -> void:
 		"objectives_done": _objectives_done_states(),
 		"utilities": utility_services.to_dict(),
 		"utilities_animation_enabled": utilities_animation_enabled,
+		"performance_profile": performance_profile,
+		"performance_fps_mode": performance_fps_mode,
 		"traffic": _traffic_to_dict(),
 		"transport": transport_system.to_dict(),
 		"saved_at_unix": Time.get_unix_time_from_system(),
@@ -7700,6 +7941,8 @@ func load_game() -> void:
 	var cell_offset := int(round((MAP_CELLS - saved_map_cells) / 2.0)) if map_migrated else 0
 	argent = int(parsed.get("argent", Economy.STARTING_BALANCE))
 	population = int(parsed.get("population", 0))
+	population_change_progress = float(parsed.get("population_change_progress", 0.0))
+	population_arrivals_recent = int(parsed.get("population_arrivals_recent", 0))
 	protected_population_floor = int(parsed.get("protected_population_floor", int(floor(population * Construction.MIN_POPULATION_PROTECTED_RATIO))))
 	population_departure_active = bool(parsed.get("population_departure_active", false))
 	bonheur = clampi(int(parsed.get("bonheur", 100)), 0, 100)
@@ -7843,12 +8086,14 @@ func load_game() -> void:
 			total_collected += int(buildings[cell].get("pending", 0))
 		utility_services.migrate_legacy_money(utility_services.calculate_report(buildings, DEFS, population, level))
 	utilities_animation_enabled = bool(parsed.get("utilities_animation_enabled", true))
+	performance_profile = str(parsed.get("performance_profile", "balanced"))
+	performance_fps_mode = str(parsed.get("performance_fps_mode", "auto"))
+	_apply_performance_profile()
 	if parsed.get("tutorial", null) is Dictionary:
 		tutorial_active = bool(parsed["tutorial"].get("active", false))
 		tutorial_step = int(parsed["tutorial"].get("step", 0))
 		tutorial_flags = parsed["tutorial"].get("flags", {}).duplicate(true)
 	last_population_game_minute = float(utility_services.day - 1) * Utilities.DAY_MINUTES + utility_services.minute
-	population_change_progress = 0.0
 	_update_utility_services(0.0)
 	if not map_migrated and parsed.has("transport") and parsed["transport"] is Dictionary:
 		transport_system.from_dict(parsed["transport"])
@@ -8513,7 +8758,7 @@ func _mairie_population_content(content: VBoxContainer) -> void:
 			residences += 1
 		elif def["cat"] == "habitation":
 			homes += 1
-	_mairie_label(content, "Habitants : %d / %d - logements : %d - résidences collectives : %d" % [population, _capacity(), homes, residences])
+	_mairie_label(content, "Habitants : %d / %d - logements : %d - résidences collectives : %d" % [population, _residential_capacity(), homes, residences])
 	_mairie_label(content, "Bonheur des habitants : %d %% - %s" % [bonheur, _happiness_state()])
 	_mairie_label(content, "Croissance : %s - progression : %.0f %%" % ["possible" if bonheur >= 80 else "ralentie" if bonheur >= 60 else "départs", population_change_progress * 100.0])
 	_mairie_label(content, "Les résidences consomment selon leur taux d'occupation réel.")
