@@ -56,10 +56,25 @@ for test_file in "${TEST_FILES[@]}"; do
 	XDG_CACHE_HOME="$test_home/.cache" \
 	timeout "$TIMEOUT_SECONDS" "$GODOT" --headless --path "$ROOT_DIR" --script "$ROOT_DIR/$test_file" >"$test_log" 2>&1
 	status=$?
+	has_script_error=0
 	if grep -Eq 'SCRIPT ERROR|Parse Error|Compile Error|Failed to load|Failed loading|Error parsing' "$test_log"; then
-		status=1
+		has_script_error=1
 	fi
-	if [[ $status -eq 0 ]]; then
+	marker_count="$(grep -c '^TEST_SKIP:' "$test_log" || true)"
+	skip_reason="$(sed -n 's/^TEST_SKIP:[[:space:]]*//p' "$test_log" | head -n 1)"
+	skip_reason="${skip_reason%$'\r'}"
+	outcome="fail"
+	if [[ $has_script_error -eq 0 ]]; then
+		if [[ $status -eq 77 && $marker_count -eq 1 && "$skip_reason" =~ [^[:space:]] ]]; then
+			outcome="skip"
+		elif [[ $status -eq 0 && $marker_count -eq 0 ]]; then
+			outcome="pass"
+		fi
+	fi
+	if [[ $outcome == "skip" ]]; then
+		printf 'SKIP %s — %s\n' "$test_file" "$skip_reason"
+		skipped=$((skipped + 1))
+	elif [[ $outcome == "pass" ]]; then
 		printf 'PASS %s\n' "$test_file"
 		if [[ "${VERBOSE:-0}" == "1" ]]; then
 			cat "$test_log"
